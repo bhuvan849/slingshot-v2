@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Slingshot space racer</title>
+<meta name="claude:search" content="Slingshot is a multiplayer 3D racing game in the browser. Pilots pick a ship and race anti-gravity circuits across ten worlds: the Moon, Mars, Europa, Saturn's rings, a lava planet, a black hole, a jungle world, an ocean world, the asteroid belt and a nebula. Routes link several worlds with light-speed jumps, and some stretches are free flight through open space. Drift, ride half-pipes, skim gravity wells, and fire wormholes, comets and singularities. Looks like retro space travel posters. Similar to futuristic racers such as F-Zero and Wipeout, or a kart racer in space.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Krona+One&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body class="boot">
+<canvas id="view" aria-label="Race view"></canvas>
+
+<div id="boot"><h1>Slingshot</h1><p id="bootMsg">Loading the flight engine</p></div>
+
+<main id="lobby">
+  <aside>
+    <header><h1>Slingshot</h1><button id="mute" class="ghost" aria-pressed="false">Sound on</button></header>
+    <div class="scrolls">
+      <section>
+        <label for="pilot">Pilot name</label>
+        <input id="pilot" maxlength="16" autocomplete="off" spellcheck="false">
+        <h3>Ship</h3>
+        <div id="ships" class="four"></div>
+        <div id="stats"></div>
+        <div id="colors" role="group" aria-label="Ship colour"></div>
+      </section>
+      <section>
+        <div class="opt"><h3>Rival ships</h3><div class="seg" id="bots"></div></div>
+        <div class="opt"><h3>Rival skill</h3><div class="seg" id="skill"></div></div>
+        <div class="opt"><h3>Laps</h3><div class="seg" id="laps"></div></div>
+        <div class="opt"><h3 id="picLabel">Picture</h3><div class="seg" id="pic" role="group" aria-labelledby="picLabel"></div></div>
+        <p id="picNote"></p>
+      </section>
+      <section>
+        <h3 id="gridName">Open grid</h3>
+        <p id="net">Flying solo</p>
+        <ul id="pilots"></ul>
+        <div class="row"><button id="priv" class="ghost">Make a private grid</button><button id="invite" class="ghost">Copy invite</button><claude-share></claude-share></div>
+        <form id="join" class="row"><input id="code" maxlength="20" placeholder="Grid code" aria-label="Grid code" autocomplete="off" spellcheck="false"><button class="ghost">Join</button></form>
+      </section>
+    </div>
+    <button id="go">Start race</button>
+  </aside>
+  <section id="poster">
+    <div id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><dl id="facts"></dl></div>
+    <div id="picker"><h3>Routes: several worlds, linked at light speed</h3><div id="routes" class="pick" role="group" aria-label="Routes"></div><h3>Single worlds</h3><div id="worlds" class="pick" role="group" aria-label="Single worlds"></div></div>
+  </section>
+  <button id="helpBtn" class="ghost">How to fly</button>
+</main>
+
+<div id="hud" hidden>
+  <div id="rank"><b>1</b><span>of 6</span></div>
+  <div id="lap"><b>Lap 1 of 3</b><span id="clock">0:00.00</span><div id="route"></div></div>
+  <div id="rear" hidden><span>Behind you</span></div>
+  <ol id="board"></ol>
+  <canvas id="map" width="320" height="320"></canvas>
+  <div id="speed"><b>0</b><span>km/h</span><div id="bar"><i></i></div></div>
+  <div id="item"><svg viewBox="0 0 48 48"></svg><p></p></div>
+  <div id="msg" role="status"></div>
+  <div id="count"></div>
+  <button id="menu" class="ghost" aria-label="Race menu">Menu</button>
+  <div id="touch"><div id="stick"><i></i></div><button id="tDrift">Drift</button><button id="tItem">Use</button><button id="tBrake">Brake</button></div>
+</div>
+<div id="dil"></div>
+
+<div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="back" class="ghost">Back to grid</button></div></div></div>
+<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="leave" class="ghost">Leave race</button><button id="mute2" class="ghost">Sound on</button></div></div></div>
+<div id="help" class="over" hidden><div>
+  <h2>How to fly</h2>
+  <table><tbody>
+    <tr><th>Steer</th><td>Left and Right, or A and D</td></tr><tr><th>Thrust</th><td>Up or W. Press it in the last second of the countdown for a rocket start</td></tr><tr><th>Brake</th><td>Down or S. In the air it dives you back to the deck</td></tr>
+    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Look back</th><td>Hold C</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
+  <h3>Physics worth knowing</h3>
+  <p>Banked bends and half-pipe walls give you grip: carry speed through them. Skim the deck beside a small moon and its gravity slings you faster, but that side has no rail. Tuck in behind a ship to ride its wake. Land with the nose straight for a small kick. Violet rifts open and close on a timer and skip part of the lap.</p>
+  <h3>Open space and light speed</h3>
+  <p>Where the deck ends you are in free flight: follow the line of light, fly through the rings for a boost, dodge the asteroids. Shift does a barrel roll to the side. On a route, each circuit ends at a gate that takes you to the next world at light speed.</p>
+  <h3>Items</h3><ul id="itemList"></ul>
+  <div class="row"><button id="helpX" class="big">Got it</button></div>
+</div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

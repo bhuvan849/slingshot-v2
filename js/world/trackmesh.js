@@ -1,0 +1,185 @@
+// Everything that belongs to the circuit itself: the deck, its rails and underside, boost pads, jump ramps, the
+// light-speed gate, free-flight rings and markers, item crystals, gravity wells, rifts, hazards, supports, arches.
+import * as THREE from 'three';
+import { clamp, mod, smooth } from '../util.js';
+import { hazardOn, hazardX, riftOpen, FLY_W, FLY_H } from '../physics.js';
+import * as kit from './kit.js';
+import { V, C, hdr, ADD, D2, surface, std, glowMat, add, lump, glow, Mirror, REFLECT_PARS, reflectGlsl, scatter } from './kit.js';
+
+// A strip of surface laid along the loop. a and b give [x, h] of its left and right edge for a deck sample;
+// `across` extra columns follow the curve of a half-pipe. len = 0 lays it round the whole lap.
+export function ribbon(lp, s0, len, a, b, mask, across = 1, step = 0) {
+  const full = !len, n = full ? lp.N : Math.max(2, Math.ceil(len / (step || 1.5))), pos = [], nor = [], uv = [], ex = [], ix = [], p = new V(), fr = { R: new V(), T: new V(), U: new V() }, o = {}, cols = across + 1;
+  for (let i = 0; i <= n; i++) {
+    const s = full ? (i % lp.N) * lp.ds : s0 + (len * i) / n; lp.sample(s, o); const sv = full ? i * lp.ds : s, l = a(o, i / n), r = b(o, i / n);
+    for (let c = 0; c < cols; c++) {
+      const k = c / across, x = l[0] + (r[0] - l[0]) * k, h = l[1] + (r[1] - l[1]) * k;
+      lp.pos(s, x, h, p, fr); pos.push(p.x, p.y, p.z); nor.push(fr.U.x, fr.U.y, fr.U.z); uv.push(k, sv); ex.push(x, o.w, o.kh);
+    }
+    if (i < n && (!mask || mask(o))) for (let c = 0; c < across; c++) { const q = i * cols + c; ix.push(q, q + 1, q + cols, q + 1, q + cols + 1, q + cols); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aE', new THREE.Float32BufferAttribute(ex, 3)); g.setIndex(ix); return g;
+}
+const AE = { vpars: 'attribute vec3 aE;varying vec3 vE;', vert: 'vE = aE;' };
+
+export function buildTrack(w, opt) {
+  const lp = w.loop, l = w.look, S = w.scene, tick = w.tick;
+  w.deckHide = []; // flat things lying on the deck: hidden while the deck's own mirror is drawn
+  const flat = (m) => { w.deckHide.push(m); m.frustumCulled = false; return m; };
+
+  // ---------------------------------------------------------------- deck
+  w.deckMirror = w.q > 0 ? new Mirror(...(w.q > 1 ? [960, 540] : [640, 360])) : null;
+  const noMirror = { tRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflP: { value: new V() }, uReflN: { value: new V(0, 1, 0) }, uReflOn: { value: 0 } };
+  const uni = { uA: { value: C(l.track) }, uB: { value: C(l.edge) }, uG: { value: hdr(l.glow, 2.2) }, uLen: { value: lp.L }, uFin: { value: opt.finish ? 1 : 0 }, uReflK: { value: l.deckMirror ?? 0.55 }, uGlint: { value: l.deckGlint ?? 2.4 }, ...(w.deckMirror ? w.deckMirror.u : noMirror) };
+  // physical material so the sun's glare can be held back (specularIntensity) while the mirror stays strong
+  const deckMat = surface(w, new THREE.MeshPhysicalMaterial({ color: l.track, roughness: l.deckRough ?? 0.32, metalness: l.deckMetal ?? 0.2, specularIntensity: l.deckSpec ?? 0.45 }), {
+    uniforms: uni, key: 'deck', ...AE,
+    fpars: 'varying vec3 vE;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint;float dkSeam,dkGlow;vec2 dkCell;' + REFLECT_PARS,
+    color: `
+      float dkx = vE.x, dkw = vE.y, dks = vU.y, dka = abs(dkx), dfw = fwidth(dkx) + .001, dfs = fwidth(dks) + .001;
+      dkCell = vec2(floor(dks / 14.), floor((dkx + dkw) / (dkw * .3334)));
+      vec3 dkc = uA * (.84 + .22 * hs(vec3(dkCell, 2.))) * (.9 + .2 * ns(vec3(vWp.xz * .07, 1.)));
+      dkSeam = smoothstep(.2 + dfs, .06, abs(mod(dks + 7., 14.) - 7.)) + smoothstep(.13 + dfw, .03, abs(mod(dkx + dkw + dkw * .1667, dkw * .3334) - dkw * .1667));
+      dkSeam = clamp(dkSeam, 0., 1.) * smoothstep(1.6, .3, dfs); dkc *= 1. - .4 * dkSeam;
+      float dkEdge = smoothstep(dkw - 1.9 - dfw, dkw - 1.9 + dfw, dka); dkc = mix(dkc, uB, dkEdge * .92);
+      float dkDash = smoothstep(.24 + dfw, .24, dka) * step(fract(dks / 18.), .42); dkc = mix(dkc, uB, dkDash * .8);
+      float dkk = vE.z; // arrows painted on the outside of bends, pointing the way you are going
+      if (abs(dkk) > .0032 && dka < dkw - 2.4 && dkx * sign(dkk) < -dkw * .35) { float aa = fract((dks + dka * 1.2) / 10. - uT * 1.2); dkc = mix(dkc, uB, step(.62, aa) * .7 * smoothstep(.0032, .005, abs(dkk))); }
+      float dkst = min(dks, uLen - dks); if (dkst < 4.5 && uFin > .5) { vec2 qq = floor(vec2(dkx / 1.8, dks / 1.8)); dkc = mix(vec3(.02), vec3(.95), mod(qq.x + qq.y, 2.)); dkSeam = 1.; }
+      diffuseColor.rgb = dkc;
+      // light strips inside each edge band, and studs along the lane lines
+      dkGlow = smoothstep(.2 + dfw, .1, abs(dka - (dkw - 2.5)));
+      dkGlow += smoothstep(.34, .12, length(vec2(mod(dks, 9.) - 4.5, mod(dkx + dkw * .5, dkw * .3334) - dkw * .1667))) * step(dka, dkw - 3.) * smoothstep(1.2, .4, dfs);`,
+    rough: 'roughnessFactor = clamp(mix(roughnessFactor + .12 * hs(vec3(dkCell, 4.)) - .04, .6, dkSeam), .04, 1.);',
+    emissive: 'totalEmissiveRadiance += uG * dkGlow;',
+    // The sun's own glint on the deck is held to uGlint times white (look.deckGlint), with a soft shoulder from half
+    // of that: toward a low sun it is otherwise hundreds of times white, a sheet that hides the road. This comes
+    // before the mirror image is blended in, and the result is never negative (the tone curve turns that white).
+    final: '{ vec3 dkS = reflectedLight.directSpecular; float dkM = max(dkS.r, max(dkS.g, dkS.b)), dkT = uGlint * .5; if (dkM > dkT) { float dkN = dkT + (uGlint - dkT) * (1. - exp(-(dkM - dkT) / (uGlint - dkT))); outgoingLight = max(outgoingLight - dkS * (1. - dkN / dkM), vec3(0.)); } }' + reflectGlsl('uReflK * (1. - .7 * dkSeam)', 'vec3(hs(vec3(dkCell, 5.)) - .5, 0., hs(vec3(dkCell, 9.)) - .5) * .35', 0.006),
+  });
+  const deck = add(S, ribbon(lp, 0, 0, (o) => [-o.w, 0], (o) => [o.w, 0], (o) => o.surf, 12), deckMat); deck.receiveShadow = true; flat(deck); w.deck = deck;
+
+  // underside: a slab with chamfered sides and a light running beneath
+  const under = std(w, C(l.track).multiplyScalar(0.45), { roughness: 0.6, metalness: 0.5, side: D2 }, { key: 'under', ...AE, uniforms: { uG: uni.uG }, fpars: 'varying vec3 vE;uniform vec3 uG;', emissive: 'totalEmissiveRadiance += uG * .5 * smoothstep(.06, .02, abs(fract(vU.y / 24.) - .5)) * step(.4, vU.x) * step(vU.x, .6);' });
+  for (const [a, b] of [[(o) => [o.w, 0], (o) => [o.w * 0.6, -2.8]], [(o) => [o.w * 0.6, -2.8], (o) => [-o.w * 0.6, -2.8]], [(o) => [-o.w * 0.6, -2.8], (o) => [-o.w, 0]]]) add(S, ribbon(lp, 0, 0, a, b, (o) => o.surf, 4), under).frustumCulled = false;
+
+  // rails: a low kerb with a light on it, and a see-through holographic barrier above
+  const kerb = std(w, C(l.track).multiplyScalar(0.6), { roughness: 0.5, metalness: 0.5, side: D2 }, { key: 'kerb', uniforms: { uG: uni.uG }, fpars: 'uniform vec3 uG;', emissive: 'totalEmissiveRadiance += uG * smoothstep(.78, .9, vU.x);' });
+  const holo = glowMat(w, `float y=vUv.x,bars=step(.5,fract(vUv.y/3.)),scan=smoothstep(.8,1.,fract(vUv.y/90.-uT*1.4));float d=distance(vW,cameraPosition);
+    vec3 c=uG*(.05+.16*bars*(1.-y)+1.1*smoothstep(.9,.985,y)+scan*.5*(1.-y))*smoothstep(900.,120.,d);gl_FragColor=vec4(c,1.);`, { uG: { value: hdr(l.glow, 0.9) } }, { pre: 'uniform vec3 uG;', p: { transparent: true, blending: ADD, depthWrite: false, side: D2 } });
+  for (const sd of [-1, 1]) {
+    const on = (o) => (sd < 0 ? o.rl : o.rr);
+    add(S, ribbon(lp, 0, 0, (o) => [sd * o.w, 0], (o) => [sd * (o.w + 0.9), 0.8], on), kerb).frustumCulled = false;
+    const h = add(S, ribbon(lp, 0, 0, (o) => [sd * (o.w + 0.9), 0.8], (o) => [sd * (o.w + 0.9), 2.6], on), holo); h.frustumCulled = false; h.renderOrder = 3;
+  }
+
+  // ---------------------------------------------------------------- boost pads and jump ramps: chevrons point forward
+  const padU = { uC: { value: hdr(l.pad, 1.5) } };
+  const pad = glowMat(w, `float q=fract((vUv.y+abs(vUv.x-.5)*7.)/3.6-uT*3.);float e=smoothstep(0.,.1,vUv.x)*smoothstep(1.,.9,vUv.x);
+    vec3 c=uC*(.18+1.1*smoothstep(.45,.55,q)*smoothstep(1.,.9,q));gl_FragColor=vec4(c,.94*e);`, padU, { pre: 'uniform vec3 uC;', p: { transparent: true, side: D2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 } });
+  for (const q of lp.pads) flat(add(S, ribbon(lp, q.s - 9, 22, () => [q.x - 5, 0.08], () => [q.x + 5, 0.08], null, 4), pad));
+  for (const j of lp.jumps) add(S, ribbon(lp, j.s - 9, 17, (o, u) => [-o.w + 1.8, 0.1 + u * u * 2.1], (o, u) => [o.w - 1.8, 0.1 + u * u * 2.1], null, 6), pad).frustumCulled = false;
+
+  // ---------------------------------------------------------------- start line: a gantry, and on routes the light-speed gate
+  {
+    const g = new THREE.Group(), wd = lp.sample(0).w, m = std(w, l.prop || l.track, { roughness: 0.45, metalness: 0.6 }); w.place(g, 0, 0, 0); S.add(g);
+    for (const sd of [-1, 1]) { const q = add(g, new THREE.BoxGeometry(2, 19, 3), m); q.position.set(sd * (wd + 3), 8.5, 0); q.castShadow = true; add(g, new THREE.BoxGeometry(0.5, 15, 0.5), new THREE.MeshBasicMaterial({ color: hdr(l.glow, 3) })).position.set(sd * (wd + 1.9), 8.5, 1.6); }
+    const beam = add(g, new THREE.BoxGeometry(wd * 2 + 8, 4, 2.4), glowMat(w, `vec2 q=floor(vUv*vec2(26.,3.));vec3 c=mix(vec3(.02),vec3(.9),mod(q.x+q.y,2.));if(abs(vN.y)>.5)c=vec3(.06);gl_FragColor=vec4(c*(.55+.5*max(dot(normalize(vN),vec3(.3,.8,.5)),0.)),1.);`)); beam.position.y = 17; beam.castShadow = true;
+    if (opt.gate) { // the ring you fly into at the end of the lap
+      const R = wd + 11, ringM = std(w, '#1b1e26', { roughness: 0.3, metalness: 0.9 });
+      const ring = add(g, new THREE.TorusGeometry(R, 2.2, 10, 72), ringM); ring.position.y = 7; ring.castShadow = true;
+      const lit = add(g, new THREE.TorusGeometry(R - 2.4, 0.35, 6, 96), new THREE.MeshBasicMaterial({ color: hdr(l.accent, 3.2) })); lit.position.y = 7;
+      const fins = new THREE.Group(); fins.position.y = 7; g.add(fins);
+      for (let i = 0; i < 12; i++) { const f = add(fins, new THREE.BoxGeometry(1.4, 6.5, 5), ringM), a = (i / 12) * 6.283; f.position.set(Math.cos(a) * (R + 2.6), Math.sin(a) * (R + 2.6), 0); f.rotation.z = a - Math.PI / 2; }
+      w.gateU = { uO: { value: 0 }, uC: { value: hdr(l.accent, 1.6) } };
+      const mem = add(g, new THREE.CircleGeometry(R - 1.6, 72), glowMat(w, `vec2 p=(vUv-.5)*2.;float r=length(p),a=atan(p.y,p.x);
+        float s=ns(vec3(cos(a+r*4.-uT*2.5)*2.6,sin(a+r*4.-uT*2.5)*2.6,r*5.-uT*4.)),st=pow(ns(vec3(cos(a)*30.,sin(a)*30.,r*3.-uT*9.)),5.);
+        vec3 c=mix(uC*.25,uC*1.6+vec3(.5,.7,1.),pow(s,2.)*smoothstep(0.,.5,r))+vec3(1.,1.,1.2)*st*3.*smoothstep(.1,.8,r)+vec3(1.)*smoothstep(.25,0.,r)*2.5+uC*3.*smoothstep(.9,1.,r);
+        gl_FragColor=vec4(c,uO*smoothstep(1.,.96,r)*(.55+.45*s));`, w.gateU, { pre: 'uniform vec3 uC;uniform float uO;', p: { transparent: true, side: D2, depthWrite: false } }));
+      mem.position.y = 7; mem.renderOrder = 4; tick.push((t) => { fins.rotation.z = t * 0.25; mem.visible = w.gateU.uO.value > 0.01; });
+    }
+  }
+
+  // ---------------------------------------------------------------- free flight: ring gates, corridor buoys, a guide line
+  if (lp.flights.length) {
+    const ringM = new THREE.MeshBasicMaterial({ color: hdr(l.pad, 2.6) }), hubM = std(w, '#20242c', { roughness: 0.35, metalness: 0.85 });
+    for (const r of lp.rings) {
+      const g = new THREE.Group(); w.place(g, r.s, r.x, FLY_H); S.add(g);
+      add(g, new THREE.TorusGeometry(8.6, 0.42, 8, 56), ringM); const outer = add(g, new THREE.TorusGeometry(9.9, 0.5, 6, 6), hubM); outer.rotation.z = 0.52;
+      const halo = glow(l.pad, 17, 0.45); g.add(halo); // the halo fades as the camera reaches the ring, or flying through it would veil the whole picture
+      tick.push((t, cam) => { outer.rotation.z = t * 0.6 + r.i; halo.material.opacity = (0.6 + 0.3 * Math.sin(t * 4 + r.i)) * (cam ? clamp((cam.position.distanceTo(g.position) - 18) / 55, 0, 1) : 1); });
+    }
+    const line = glowMat(w, `float q=fract(vUv.y/26.-uT*2.4);vec3 c=uC*(.25+1.2*smoothstep(.55,.7,q)*smoothstep(1.,.9,q))*smoothstep(0.,.2,vUv.x)*smoothstep(1.,.8,vUv.x);gl_FragColor=vec4(c*.3,1.);`, padU, { pre: 'uniform vec3 uC;', p: { transparent: true, blending: ADD, depthWrite: false, side: D2 } });
+    add(S, ribbon(lp, 0, 0, () => [-0.4, FLY_H - 3], () => [0.4, FLY_H - 3], (o) => o.fly), line).frustumCulled = false;
+    const spots = []; for (const f of lp.flights) for (let d = 20; d < f.len; d += 55) for (const sd of [-1, 1]) spots.push([f.s + d, sd * (FLY_W + 2)]);
+    let k = 0; scatter(w, new THREE.OctahedronGeometry(0.9, 0), new THREE.MeshBasicMaterial({ color: hdr(l.glow, 2.4) }), spots.length, (o) => { const [s, x] = spots[k++]; w.place(o, s, x, FLY_H); o.scale.set(1, 2.2, 1); return true; }, { receive: false });
+    for (const f of lp.flights) for (const s of [f.s - 1.2, f.s + f.len + 0.2]) flat(add(S, ribbon(lp, s, 1.2, (o) => [-o.w, 0.06], (o) => [o.w, 0.06], null, 4), new THREE.MeshBasicMaterial({ color: hdr(l.pad, 2.2), side: D2 })));
+  }
+
+  // ---------------------------------------------------------------- item crystals
+  {
+    const rows = lp.items, n = rows.length * rows[0]?.xs.length || 0; w.taken = new Float32Array(rows.length * 8);
+    if (n) {
+      const cm = glowMat(w, `vec3 v=normalize(cameraPosition-vW),n=normalize(vN);float f=1.-abs(dot(n,v));vec3 c=mix(uC*.45,uC*2.8,f*f)+vec3(1.)*pow(max(dot(reflect(-v,n),normalize(vec3(.3,.8,.4))),0.),14.)*1.5;gl_FragColor=vec4(c,1.);`, { uC: { value: C(l.accent) } }, { pre: 'uniform vec3 uC;' });
+      const im = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1.5, 0).scale(0.8, 1.25, 0.8), cm, n), o = new THREE.Object3D(), base = [], id = [], spin = new THREE.Quaternion(), Y = new V(0, 1, 0); im.frustumCulled = false; S.add(im);
+      rows.forEach((r, ri) => r.xs.forEach((x, ci) => { w.place(o, r.s, x, 2.3); base.push([o.position.clone(), o.quaternion.clone()]); id.push(ri * 8 + ci); }));
+      tick.push((t) => { spin.setFromAxisAngle(Y, t * 1.8); for (let i = 0; i < n; i++) { const tk = w.taken[id[i]]; o.position.copy(base[i][0]); o.position.y += Math.sin(t * 2 + i) * 0.25; o.quaternion.copy(base[i][1]).multiply(spin); o.scale.setScalar(tk ? clamp((t - tk) * 2.5 - 5, 0, 1) : 1); o.updateMatrix(); im.setMatrixAt(i, o.matrix); } im.instanceMatrix.needsUpdate = true; });
+    }
+  }
+
+  // ---------------------------------------------------------------- gravity wells: a small moon, and streaks where the pull pays
+  for (const q of lp.wells) {
+    const mk = glowMat(w, `float k=fract(vUv.y/26.-uT*2.2);float x=uSd>0.?vUv.x:1.-vUv.x;float ln=smoothstep(.5,.95,k)*smoothstep(.25,.4,abs(fract(vUv.x*4.)-.5)+.12);float en=smoothstep(0.,.18,vA)*smoothstep(1.,.82,vA);gl_FragColor=vec4(uC*(ln*1.5+.18)*x*x*en,1.);`,
+      { uC: { value: C(l.pad) }, uSd: { value: q.side }, uS0: { value: q.s - q.len * 0.5 }, uLn: { value: q.len } }, { pre: 'uniform vec3 uC;uniform float uSd;varying float vA;', vpars: 'uniform float uS0,uLn;varying float vA;', vmain: 'vA=(uv.y-uS0)/uLn;', p: { transparent: true, blending: ADD, depthWrite: false, side: D2, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } });
+    flat(add(S, ribbon(lp, q.s - q.len * 0.5, q.len, (o) => [q.side > 0 ? o.w * 0.1 : -o.w, 0.07], (o) => [q.side > 0 ? o.w : -o.w * 0.1, 0.07], null, 4), mk));
+    const g = new THREE.Group(); w.place(g, q.s, q.side * (lp.sample(q.s).w + 34), 3); S.add(g);
+    const moon = add(g, lump(20, 3, 0.35), std(w, l.prop || '#888', { roughness: 0.9, emissive: l.pad, emissiveIntensity: 0.1 })), rings = []; moon.castShadow = true;
+    for (let i = 0; i < 3; i++) { const t = add(g, new THREE.TorusGeometry(25, 0.2, 4, 64), new THREE.MeshBasicMaterial({ color: hdr(l.pad, 1.8), transparent: true })); t.rotation.x = 1.3 + i * 0.35; rings.push(t); }
+    tick.push((t) => { moon.rotation.y = t * 0.15; rings.forEach((r, i) => { const k = mod(t * 0.5 + i / 3, 1); r.scale.setScalar(1.5 - k * 0.65); r.material.opacity = Math.sin(k * Math.PI); }); });
+  }
+  for (const q of lp.rifts) { const a = w.portal('#8f7bff', 4.6), b = w.portal('#8f7bff', 4.6); w.place(a, q.s, q.x, 3.6); w.place(b, q.s + q.jump, 0, 4); b.scale.setScalar(0.8); S.add(a, b); tick.push((t) => { const on = riftOpen(q, t), k = a.scale.x + ((on ? 1 : 0.12) - a.scale.x) * 0.12; a.scale.setScalar(k); b.scale.setScalar(k * 0.8); }); }
+  for (const z of lp.hazards) hazard(w, z, flat);
+
+  // ---------------------------------------------------------------- supports down to the ground, and arches
+  if (w.ground) {
+    const cols = []; for (let i = 8; i < lp.N; i += 22) if (lp.surf[i] && lp.U[i].y > 0.75) { const p = lp.P[i], g0 = w.ground(p.x, p.z) - 6, h = p.y - 2.8 - g0; if (h > 3) cols.push([p, g0, h]); }
+    let c = 0; if (cols.length) scatter(w, new THREE.CylinderGeometry(1.1, 2.2, 1, 8), std(w, C(l.track).multiplyScalar(0.55), { roughness: 0.5, metalness: 0.6 }), cols.length, (o) => { const [p, g0, h] = cols[c++]; o.position.set(p.x, g0 + h / 2, p.z); o.scale.set(1.5, h, 1.5); return true; }, { cast: true });
+  }
+  const arch = opt.arch || defaultArch;
+  for (const s of lp.arches) { const g = new THREE.Group(); w.place(g, s, 0, 0); S.add(g); arch(w, g, lp.sample(s).w, kit, s); }
+}
+
+// a plain gantry: two legs, a curved top, a line of light. Locations can supply their own.
+function defaultArch(w, g, wd) {
+  const l = w.look, m = std(w, l.prop || l.track, { roughness: 0.45, metalness: 0.6 }), R = wd + 9;
+  const top = add(g, new THREE.TorusGeometry(R, 1.4, 8, 40, Math.PI), m); top.castShadow = true;
+  add(g, new THREE.TorusGeometry(R - 1.7, 0.24, 6, 48, Math.PI), new THREE.MeshBasicMaterial({ color: hdr(l.glow, 2.6) }));
+  for (const sd of [-1, 1]) { const f = add(g, new THREE.CylinderGeometry(1.6, 2.6, 6, 8), m); f.position.set(sd * R, -3, 0); }
+}
+
+function hazard(w, z, flat) {
+  const lp = w.loop, l = w.look, S = w.scene, tick = w.tick;
+  if (z.t === 'wind') return;
+  if (z.t === 'ice') { flat(add(S, ribbon(lp, z.s, z.len, () => [z.x - z.hw, 0.05], () => [z.x + z.hw, 0.05], null, 4), glowMat(w, `vec3 v=normalize(cameraPosition-vW),n=normalize(vN);float a=fb(vec3(vW.xz*.25,2.));float e=smoothstep(0.,.12,vUv.x)*smoothstep(1.,.88,vUv.x);float cr=smoothstep(.03,.0,abs(a-.5));vec3 c=mix(vec3(.5,.8,.86),vec3(1.),cr+.3*a)*.8;c+=vec3(1.)*pow(max(dot(reflect(-v,n),normalize(vec3(.3,.7,.4))),0.),30.)*1.6;gl_FragColor=vec4(c,e*.8);`, {}, { p: { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } }))); return; }
+  const g = new THREE.Group(); S.add(g);
+  const warn = new THREE.MeshBasicMaterial({ color: hdr(z.t === 'geyser' ? l.pad : l.edge, 2) });
+  if (z.t === 'asteroid') { // drifts across the flight corridor
+    const m = add(g, lump(z.r, 2, 0.7), std(w, l.rock || l.prop || '#776', { roughness: 0.95 })); m.castShadow = true; const halo = add(g, new THREE.TorusGeometry(z.r + 1.2, 0.14, 4, 40), warn);
+    tick.push((t, cam) => { w.place(g, z.s, hazardX(z, t), FLY_H); m.rotation.set(t * 0.3 + z.ph, t * 0.45, 0); halo.quaternion.copy(g.quaternion).invert().multiply(cam.quaternion); }); return;
+  }
+  const ring = add(g, new THREE.TorusGeometry(z.r + 0.6, 0.18, 4, 36).rotateX(Math.PI / 2), warn); ring.position.y = 0.2;
+  if (z.t === 'rock') { const m = add(g, lump(z.r, 2, 0.6), std(w, l.rock || l.prop || '#776', { roughness: 0.9 })); m.position.y = z.r * 0.8; m.castShadow = true; tick.push((t) => { w.place(g, z.s, hazardX(z, t), 0); m.rotation.set(t * 0.5, t * 0.8, z.amp ? -hazardX(z, t) / z.r : 0); }); if (!z.amp) w.place(g, z.s, z.x, 0); return; }
+  if (z.t === 'bomb') { // a target that fills as the eruption nears, then a burst of fire
+    const u = { uP: { value: 0 }, uC: { value: hdr('#ff6a1e', 2.4) } };
+    const disc = add(g, new THREE.CircleGeometry(z.r + 1.5, 48).rotateX(-Math.PI / 2), glowMat(w, `float r=length(vUv-.5)*2.;float fill=step(r,uP);vec3 c=uC*(.25*fill+1.2*smoothstep(.06,.0,abs(r-.94))+.8*smoothstep(.05,.0,abs(r-uP)))*(.7+.3*sin(uT*12.));gl_FragColor=vec4(c,smoothstep(1.,.97,r)*.9*(fill*.5+.5*step(.88,r)+step(abs(r-uP),.05)));`, u, { pre: 'uniform vec3 uC;uniform float uP;', p: { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 } })); disc.position.y = 0.12;
+    const fu = { uO: { value: 0 }, uC: { value: C('#ff7a1e') } }, h = 34;
+    const fire = add(g, new THREE.CylinderGeometry(z.r * 1.5, z.r * 0.9, h, 24, 1, true), glowMat(w, `float a=vUv.x*6.283;float n=fb(vec3(cos(a)*2.2,sin(a)*2.2,vUv.y*4.-uT*7.));float k=smoothstep(.3,.6,n)*(1.-vUv.y*vUv.y)*uO;gl_FragColor=vec4(uC*(1.4+2.6*n),k*.95);`, fu, { pre: 'uniform vec3 uC;uniform float uO;', p: { transparent: true, side: D2, depthWrite: false } })); fire.position.y = h / 2;
+    w.place(g, z.s, z.x, 0); ring.visible = false;
+    tick.push((t) => { const ph = mod(t + z.ph, z.per) / z.per, on = ph < z.duty; u.uP.value = on ? 1 : smooth(z.duty, 1, ph); fu.uO.value += ((on ? 1 : 0) - fu.uO.value) * 0.25; fire.scale.y = 0.1 + fu.uO.value * 0.9; fire.position.y = (h * fire.scale.y) / 2; fire.visible = fu.uO.value > 0.02; }); return;
+  }
+  const hot = z.t === 'jet', dev = z.t === 'devil' || z.t === 'spout', wet = z.t === 'spout';
+  const u = { uO: { value: 0 }, uC: { value: C(hot ? '#ff7a1e' : wet ? '#d8f6ff' : dev ? l.dust || '#e9a06a' : '#e8ffff') } };
+  const h = wet ? 60 : dev ? 30 : 24, m = add(g, new THREE.CylinderGeometry(dev ? z.r * 2.4 : z.r * 1.25, dev ? z.r * 0.5 : z.r * 0.8, h, 24, 1, true), glowMat(w, `float a=vUv.x*6.283;float n=fb(vec3(cos(a${dev ? '+vUv.y*5.-uT*7.' : ''})*2.2,sin(a${dev ? '+vUv.y*5.-uT*7.' : ''})*2.2,vUv.y*${dev ? '3.' : '4.-uT*6.'}));float k=smoothstep(.32,.62,n)*(1.-vUv.y*vUv.y)*uO;gl_FragColor=vec4(uC*(${hot ? '1.2+2.4*n' : '.7+.55*n'}),k*${dev ? '.8' : '.9'});`, u, { pre: 'uniform vec3 uC;uniform float uO;', p: { transparent: true, side: D2, depthWrite: false } })); m.position.y = h / 2;
+  w.place(g, z.s, z.x, 0);
+  tick.push((t) => { if (dev) { w.place(g, z.s, hazardX(z, t), 0); u.uO.value = 1; return; } const on = hazardOn(z, t); u.uO.value += ((on ? 1 : 0) - u.uO.value) * 0.2; m.scale.y = 0.15 + u.uO.value * 0.85; m.position.y = (h * m.scale.y) / 2; const ph = mod(t + z.ph, z.per) / z.per; ring.scale.setScalar(on ? 1 : 0.6 + 0.4 * smooth(z.duty, 1, ph)); });
+}

@@ -1,0 +1,95 @@
+// The page around the 3D view: lobby, heads-up display, minimap, results. Text is set with textContent only.
+import { COURSES, LOCATIONS } from './courses.js';
+import { SHIPS, ITEMS } from './physics.js';
+import { COLORS } from './ships.js';
+import { fmtTime } from './util.js';
+
+export const $ = (id) => document.getElementById(id);
+const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const a in p) a in e ? (e[a] = p[a]) : e.setAttribute(a, p[a]); e.append(...k); return e; };
+export const ICON = {
+  worm: '<g fill="none" stroke="#9d8bff" stroke-width="3.4" stroke-linecap="round"><path d="M24 24c0-4 6-4 6 1 0 7-12 7-12-2 0-11 19-11 19 3 0 15-27 15-27-4C10 6 30 3 38 11"/></g><circle cx="24" cy="24" r="2.6" fill="#fff"/>',
+  burn: '<path d="M8 20h17l6 4-6 4H8z" fill="#f4eee0"/><path d="M31 15c9 1 13 5 15 9-2 4-6 8-15 9 3-6 3-12 0-18z" fill="#ff7a2a"/><path d="M32 19c5 1 7 3 8 5-1 2-3 4-8 5 2-3 2-7 0-10z" fill="#ffe26a"/><path d="M4 12h12M2 36h14" stroke="#f4eee0" stroke-width="3"/>',
+  hole: '<ellipse cx="24" cy="24" rx="22" ry="7" fill="none" stroke="#ff9a3c" stroke-width="4"/><circle cx="24" cy="24" r="10.5" fill="#050308" stroke="#ffd9a0" stroke-width="2"/><path d="M3 26c6 6 36 6 42 0" fill="none" stroke="#ffc06a" stroke-width="4"/>',
+  comet: '<path d="M6 42 27 14l7 7z" fill="#46b7ff" opacity=".65"/><path d="M12 44 31 17l5 6z" fill="#bfeaff"/><circle cx="34" cy="14" r="9" fill="#fff"/><circle cx="31" cy="12" r="2.6" fill="#9ac7dd"/><circle cx="37" cy="17" r="1.9" fill="#9ac7dd"/>',
+  shield: '<path d="M24 5C9 5 3 15 3 24s6 19 21 19 21-10 21-19S39 5 24 5z" fill="none" stroke="#5fe0ff" stroke-width="3"/><path d="M24 11c-8 0-12 6-12 13s4 13 12 13 12-6 12-13-4-13-12-13z" fill="none" stroke="#5fe0ff" stroke-width="2.4" opacity=".7"/><path d="m24 15 6 15-6-3-6 3z" fill="#f4eee0"/>',
+  time: '<path d="M12 5h24v5c0 8-8 10-8 14s8 6 8 14v5H12v-5c0-8 8-10 8-14s-8-6-8-14z" fill="none" stroke="#f4eee0" stroke-width="3.2" stroke-linejoin="round"/><path d="M17 12h14c-1 5-6 7-7 9-1-2-6-4-7-9zM16 39c1-6 6-6 8-9 2 3 7 3 8 9z" fill="#ff5a6e"/>',
+};
+// a small picture of each world, drawn in a 44 x 44 box
+const DISC = {
+  moon: '<circle cx="22" cy="22" r="20" fill="#d9d2c4"/><path d="M31 5a20 20 0 1 1-26 27A22 22 0 0 0 31 5z" fill="#a39b8e" opacity=".55"/><circle cx="16" cy="15" r="4.5" fill="#aaa294"/><circle cx="28" cy="25" r="6" fill="#aaa294"/><circle cx="14" cy="29" r="2.6" fill="#aaa294"/>',
+  mars: '<circle cx="22" cy="22" r="20" fill="#d9663a"/><path d="M3 17c8 3 14-2 21 1s12 1 17-1v7c-9 5-15-1-22 1s-11 1-17-1z" fill="#a83e23"/><path d="M14 4c5 2 11 2 16 0a20 20 0 0 0-16 0z" fill="#fbe9d8"/>',
+  europa: '<circle cx="22" cy="22" r="20" fill="#d6f2ef"/><g fill="none" stroke="#b4552f" stroke-width="1.8"><path d="M4 14c12 2 22 12 36 12M10 6c4 14 8 22 22 34M2 27c14-4 24-14 36-17"/></g>',
+  rings: '<circle cx="22" cy="22" r="13" fill="#e9bd80"/><path d="M9.5 19h25M9.5 25h25" stroke="#c48a4e" stroke-width="3"/><ellipse cx="22" cy="22" rx="21" ry="6" fill="none" stroke="#f7e2bd" stroke-width="3.2" transform="rotate(-18 22 22)"/><path d="M10 17a13 13 0 0 1 24 0z" fill="#e9bd80"/>',
+  janssen: '<circle cx="22" cy="22" r="20" fill="#3a1518"/><g fill="none" stroke="#ff7a2a" stroke-width="2.6"><path d="M4 18l9 3 5-8 9 6 6-8M7 33l9-5 8 6 7-9 9 3M18 13l-2 15M31 25l2-14"/></g>',
+  horizon: '<ellipse cx="22" cy="22" rx="21" ry="6.5" fill="none" stroke="#ff9a3c" stroke-width="4"/><circle cx="22" cy="22" r="11" fill="#050308" stroke="#ffe0b0" stroke-width="2.4"/><path d="M2 24c6 6 34 6 40 0" fill="none" stroke="#ffc06a" stroke-width="4"/>',
+  trappist: '<circle cx="22" cy="22" r="20" fill="#143f3d"/><path d="M4 26c5-9 10 2 16-8s9 4 20-3v9a20 20 0 0 1-36 2z" fill="#0b2a2c"/><g fill="#5ff5e0"><circle cx="13" cy="15" r="2.2"/><circle cx="27" cy="11" r="1.6"/><circle cx="31" cy="24" r="2"/><circle cx="18" cy="31" r="1.5"/></g><circle cx="35" cy="9" r="5" fill="#ff7a4a"/>',
+  hycean: '<circle cx="22" cy="22" r="20" fill="#1aa7c9"/><path d="M3 20c6-4 9 3 15 0s9-4 15-1 7 1 9 0a20 20 0 0 1-39 7z" fill="#0d5f94"/><path d="M8 13c4-3 8 1 12-1s8-3 14 1" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="30" cy="30" r="3" fill="#ffd66a"/>',
+  belt: '<circle cx="22" cy="22" r="20" fill="#191b22"/><g fill="#8d857b"><path d="M8 18l5-4 6 2 1 6-6 4-6-3z"/><path d="M25 9l5-1 3 4-3 4-5-2z"/><path d="M24 27l7-2 5 5-3 6-8-1z"/><path d="M12 31l4-1 2 4-4 2z"/></g><circle cx="35" cy="17" r="1.6" fill="#ffb02e"/>',
+  nebula: '<circle cx="22" cy="22" r="20" fill="#10262b"/><path d="M9 38c1-12 2-22 6-28 2 6 1 14 4 19 2-7 3-13 7-17 1 8 0 16 3 22 2-4 4-6 6-7a20 20 0 0 1-26 11z" fill="#e0a24a"/><circle cx="31" cy="12" r="2" fill="#bfe9ff"/><circle cx="12" cy="10" r="1.3" fill="#fff"/>',
+};
+const disc = (id, size) => `<svg viewBox="0 0 44 44" width="${size}" height="${size}" aria-hidden="true">${DISC[id]}</svg>`;
+export function theme(l) { const s = document.documentElement.style; s.setProperty('--ui', l.ui); s.setProperty('--ink', l.ink); s.setProperty('--accent', l.accent); s.setProperty('--on', l.on); }
+const places = (c) => c.sectors.map((id) => LOCATIONS[id].place.replace(/^(The|A) /, (m) => m.toLowerCase())).join(', ').replace(/^./, (m) => m.toUpperCase());
+
+export function buildLobby(G) {
+  $('ships').append(...SHIPS.map((s, i) => el('button', { type: 'button', textContent: s.name, onclick: () => G.setMe({ kind: i }) })));
+  $('colors').append(...COLORS.map((c, i) => { const b = el('button', { type: 'button', onclick: () => G.setMe({ color: i }) }); b.style.background = c; b.setAttribute('aria-label', 'Colour ' + (i + 1)); return b; }));
+  const seg = (id, key, opts) => $(id).append(...opts.map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setSel({ [key]: v }) }); b.dataset.v = v; return b; }));
+  $('pic').append(...[['auto', 'Auto'], [2, 'High'], [1, 'Medium'], [0, 'Low']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setPic(v) }); b.dataset.v = v; return b; })); // this player's own setting: not shared with the grid
+  seg('bots', 'b', [[0, 'None'], [3, '3'], [5, '5'], [7, '7']]); seg('skill', 'k', [[0, 'Cadet'], [1, 'Pilot'], [2, 'Ace']]); seg('laps', 'l', [[1, '1'], [2, '2'], [3, '3'], [5, '5']]);
+  COURSES.forEach((c, i) => {
+    const b = el('button', { type: 'button', onclick: () => G.setSel({ c: i }) }); b.dataset.c = i;
+    if (c.kind === 'route') { b.innerHTML = `<span class="chain">${c.sectors.slice(0, 5).map((id) => disc(id, 30)).join('')}${c.sectors.length > 5 ? '<i></i>' : ''}</span>`; b.append(el('span', {}, el('b', { textContent: c.name }), el('small', { textContent: `${c.sectors.length} worlds` }))); $('routes').append(b); }
+    else { b.innerHTML = disc(c.sectors[0], 36); b.append(el('span', { textContent: c.name })); $('worlds').append(b); }
+  });
+  $('itemList').append(...Object.entries(ITEMS).map(([k, v]) => { const li = el('li'); li.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${ICON[k]}</svg>`; li.append(el('div', {}, el('b', { textContent: v.name }), v.hint)); return li; }));
+}
+const press = (id, on) => [...$(id).children].forEach((b, i) => b.setAttribute('aria-pressed', on(b, i)));
+let shown = -1;
+export function drawLobby(G) {
+  const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], s = SHIPS[G.me.kind], route = c.kind === 'route';
+  press('ships', (b, i) => i === G.me.kind); press('colors', (b, i) => i === G.me.color); press('bots', (b) => +b.dataset.v === G.sel.b); press('skill', (b) => +b.dataset.v === G.sel.k); press('laps', (b) => +b.dataset.v === G.sel.l);
+  for (const id of ['routes', 'worlds']) press(id, (b) => +b.dataset.c === G.sel.c);
+  { const p = G.dev.post, name = ['Low', 'Medium', 'High'][p.q]; press('pic', (b) => b.dataset.v === String(G.pic)); $('picNote').textContent = G.pic !== 'auto' ? `Stays on ${name}` : p.lowered ? `Auto lowered it to ${name}: frames were slow` : `Auto is using ${name}`; }
+  if (shown !== G.sel.c) { shown = G.sel.c; const b = document.querySelector(`[data-c="${shown}"]`), l = b?.parentElement; if (l) l.scrollLeft = b.offsetLeft - l.offsetLeft - (l.clientWidth - b.offsetWidth) / 2; }
+  const bars = [['Top speed', (s.top - 110) / 16], ['Launch', (s.acc - 36) / 30], ['Handling', (s.turn - 1.4) / 0.9], ['Boost', (s.boost - 0.6) / 0.75]];
+  $('stats').replaceChildren(el('em', { textContent: s.note }), ...bars.flatMap(([n, v]) => { const f = el('b'); f.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; return [el('span', { textContent: n }), el('i', {}, f)]; }));
+  $('cName').textContent = c.name; $('cPlace').textContent = route ? c.blurb : loc.place; const best = G.best[c.id];
+  const facts = route ? [['Worlds', places(c)], ['How', 'Finish a circuit, fly into its gate, and light speed takes you to the next'], ['Your best lap', best ? fmtTime(best) : 'Not flown yet']]
+    : [['Gravity', loc.gravity], ['Air', loc.air], ['Watch for', loc.twist], ['Your best lap', best ? fmtTime(best) : 'Not flown yet']];
+  $('facts').replaceChildren(...facts.flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
+  const live = G.net.state === 'live', ps = [{ n: G.me.name, c: G.me.color, pts: G.pts, me: 1 }, ...G.pilots()];
+  $('gridName').textContent = G.net.grid === 'open' ? 'Open grid' : 'Private grid ' + G.net.grid; $('priv').textContent = G.net.grid === 'open' ? 'Make a private grid' : 'Back to the open grid';
+  $('net').textContent = (!live ? 'Not connected to other pilots. You can still race the rivals.' : ps.length === 1 ? 'Connected. Anyone who opens this page joins you here.' : `${ps.length} pilots here. Anyone can pick the course and start.`) + (live && G.net.kind === 'p2p' ? ' Pilots here are linked browser to browser, so they can see each other\'s network address.' : '');
+  $('pilots').replaceChildren(...ps.map((p) => { const i = el('i'); i.style.background = COLORS[p.c]; return el('li', {}, i, el('span', { textContent: p.n + (p.me ? ' (you)' : p.busy ? ' (racing)' : '') }), el('b', { textContent: p.pts + ' pts' })); }));
+  const w = G.watchable(); $('go').textContent = w ? 'Watch the race' : ps.length > 1 ? `Start race for ${ps.length}` : 'Start race';
+}
+let cur = '', routeKey = '';
+export function drawHud(G, list, me) {
+  const n = list.length, r = Math.max(0, list.indexOf(me)), $q = (s) => document.querySelector(s), T = G.T, p = me.p; $q('#rank b').textContent = r + 1; $q('#rank span').textContent = 'of ' + n;
+  const lap = Math.min(G.race.l, Math.max(1, Math.floor(p.d / T.L) + 1)), lapText = me.fin ? 'Finished' : lap === G.race.l && G.race.l > 1 ? 'Final lap' : `Lap ${lap} of ${G.race.l}`;
+  $q('#lap b').textContent = T.multi && !me.fin ? LOCATIONS[T.loops[p.sec].id].place : lapText; $('clock').textContent = fmtTime(me.fin || Math.max(1, G.t * 1000));
+  // the route as a row of dots, the current world filled in
+  const key = T.multi ? `${G.race.i}|${p.sec}|${lap}|${me.fin ? 1 : 0}` : ''; if (key !== routeKey) { routeKey = key; $('route').replaceChildren(...(T.multi ? [...T.loops.map((_, k) => el('i', { className: k === p.sec ? 'on' : k < p.sec ? 'done' : '' })), ...(G.race.l > 1 ? [el('span', { textContent: lapText })] : [])] : [])); }
+  $q('#speed b').textContent = p.hyp > 0 ? '299 792' : Math.round(p.vs * 10); $q('#speed span').textContent = p.hyp > 0 ? 'km/s' : 'km/h'; const b = $q('#bar i'); b.style.width = (p.drift ? p.charge / 2.4 : Math.min(1, p.boost / 1.4)) * 100 + '%'; b.style.background = p.drift ? (p.charge > 1.9 ? '#b48bff' : p.charge > 1.15 ? '#5fe0ff' : p.charge > 0.5 ? '#ffe26a' : '#ffffff') : 'var(--accent)';
+  $('board').replaceChildren(...list.slice(0, 8).map((e, i) => { const q = el('i'); q.style.background = COLORS[e.color]; return el('li', { className: e === me ? 'me' : '' }, `${i + 1}`, q, e.name); }));
+  const it = G.spec ? '' : p.item || '-'; if (it !== cur) { cur = it; $('item').hidden = !it; const s = $q('#item svg'); s.innerHTML = ICON[it] || ''; const d = $q('#item p'); d.replaceChildren(ITEMS[it]?.name || '', el('small', { textContent: ITEMS[it] ? (matchMedia('(pointer:coarse)').matches ? 'Tap Use' : 'Press Space') : 'Fly through a crystal' })); if (ITEMS[it]) { $('item').classList.remove('pop'); void $('item').offsetWidth; $('item').classList.add('pop'); } }
+}
+let mt; export function say(t, ms = 1500) { const m = $('msg'); m.textContent = t; m.classList.add('on'); clearTimeout(mt); mt = setTimeout(() => m.classList.remove('on'), ms); }
+// minimap of the circuit the camera's ship is on
+let base;
+export function mapInit(lp) {
+  const c = $('map'), P = lp.P; let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const p of P) { a = Math.min(a, p.x); b = Math.max(b, p.x); d = Math.min(d, p.z); e = Math.max(e, p.z); }
+  const k = 284 / Math.max(b - a, e - d), ox = (320 - (b - a) * k) / 2 - a * k, oy = (320 - (e - d) * k) / 2 - d * k; base = document.createElement('canvas'); base.width = base.height = 320; const x = base.getContext('2d'); x.lineCap = x.lineJoin = 'round';
+  const path = (on) => { x.beginPath(); let pen = false; P.forEach((p, i) => { if (!on(i)) { pen = false; return; } if (pen) x.lineTo(p.x * k + ox, p.z * k + oy); else x.moveTo(p.x * k + ox, p.z * k + oy); pen = true; }); };
+  path(() => true); x.strokeStyle = '#0009'; x.lineWidth = 17; x.stroke(); path((i) => !lp.fly[i]); x.strokeStyle = '#fff'; x.lineWidth = 7; x.stroke();
+  path((i) => lp.fly[i]); x.setLineDash([3, 12]); x.strokeStyle = '#fff'; x.lineWidth = 5; x.stroke(); x.setLineDash([]); // free flight is dotted
+  x.fillStyle = '#111'; x.fillRect(P[0].x * k + ox - 9, P[0].z * k + oy - 3, 18, 6); base.f = (p) => [p.x * k + ox, p.z * k + oy]; base.lp = lp; c.getContext('2d').clearRect(0, 0, 320, 320);
+}
+export function mapDraw(T, list, me) { const x = $('map').getContext('2d'), lp = base.lp; x.clearRect(0, 0, 320, 320); x.drawImage(base, 0, 0); for (const e of [...list.filter((q) => q !== me).reverse(), me]) { if (T.loops[e.p.sec] !== lp) continue; const [a, b] = base.f(lp.P[lp.idx(T.local(e.p.d, e.p.sec))]); x.beginPath(); x.arc(a, b, e === me ? 14 : 10, 0, 7); x.fillStyle = COLORS[e.color]; x.fill(); x.lineWidth = e === me ? 5 : 3; x.strokeStyle = e === me ? '#fff' : '#111'; x.stroke(); } }
+export const POINTS = [15, 12, 10, 8, 6, 5, 4, 3, 2, 1];
+export function drawResults(G, list, me) {
+  const lead = list[0]?.fin, c = COURSES[G.race.c]; $('rSub').textContent = `${c.name}, ${G.race.l} ${G.race.l === 1 ? 'lap' : 'laps'}` + (me?.best ? `. Your best lap ${fmtTime(me.best)}` : '');
+  $('results').replaceChildren(...list.map((e, i) => { const q = el('i'); q.style.background = COLORS[e.color]; return el('li', { className: e === me ? 'me' : '' }, el('b', { textContent: i + 1 }), q, el('em', { textContent: e.name }), el('span', { textContent: e.fin ? (i ? '+' + ((e.fin - lead) / 1000).toFixed(2) + ' s' : fmtTime(e.fin)) : e.gone ? 'Out' : 'Racing' }), el('span', { textContent: e.gone && !e.fin ? '' : `${POINTS[i] || 0} pts` })); }));
+  const w = G.waiting(); $('again').disabled = w.length > 0; $('again').textContent = w.length ? 'Waiting for ' + (w.length > 1 ? w.length + ' pilots' : w[0]) : 'Fly ' + COURSES[(G.race.c + 1) % COURSES.length].name;
+}

@@ -1,0 +1,239 @@
+// Ship physics in the track's own moving frame: d = race distance, x = metres right of centre (measured along the
+// deck surface), h = height off the deck, psi = yaw relative to the track, vs / vx / vh = speed along, across, up.
+// Because the frame turns with the track, bends throw you outward, crests launch you and dips press you down.
+// Fixed step, no randomness, no clocks: the same inputs always give the same result.
+import { clamp, lerp, mod } from './util.js';
+import { FLY_H } from './track.js';
+
+export const HOVER = 1.1; // ride height
+export const WARP = 1.3; // seconds inside a wormhole
+export const HYPER = 2.6; // seconds at light speed between sectors: the same for every ship
+export const ASSIST = 0.55; // share of the track's turning that the nose follows by itself
+export const HOLD = 3.5; // how firmly the nose swings back to the track line (tuned with test/keys.mjs)
+export const FLY_W = 30; // half-width of the free-flight corridor
+export { FLY_H };
+
+export const SHIPS = [
+  { name: 'Kestrel', note: 'Balanced', top: 118, acc: 50, turn: 1.95, grip: 6.2, lat: 104, boost: 1, mass: 1 },
+  { name: 'Anvil', note: 'Fastest flat out, heavy', top: 124, acc: 42, turn: 1.7, grip: 5.8, lat: 98, boost: 0.95, mass: 1.35 },
+  { name: 'Mayfly', note: 'Quick off the line, light', top: 115, acc: 62, turn: 2.2, grip: 6.8, lat: 112, boost: 1, mass: 0.8 },
+  { name: 'Halo', note: 'Long boosts', top: 116, acc: 48, turn: 2.0, grip: 5.4, lat: 100, boost: 1.28, mass: 0.95 },
+];
+export const ITEMS = {
+  worm: { name: 'Wormhole', hint: 'Opens ahead of you and skips 400 m' },
+  burn: { name: 'Afterburner', hint: 'Two seconds of full thrust' },
+  hole: { name: 'Singularity', hint: 'Drops a small black hole up the track' },
+  comet: { name: 'Comet', hint: 'Homes in on the ship ahead' },
+  shield: { name: 'Magnetosphere', hint: 'Blocks one hit and rams rivals' },
+  time: { name: 'Time dilation', hint: 'Slows every ship ahead of you' },
+};
+export function rollItem(rank, n, r = Math.random()) {
+  const back = n > 1 ? rank / (n - 1) : 0.5; // 0 leader, 1 last
+  const w = { worm: 0.5 + back * 1.6, burn: 1.4, hole: 1, comet: rank === 0 ? 0 : 1.2, shield: 1.4 - back * 0.6, time: back > 0.6 ? 0.7 : 0 };
+  let s = 0; for (const k in w) s += w[k]; r *= s; for (const k in w) if ((r -= w[k]) <= 0) return k; return 'burn';
+}
+
+// Steering gets calmer with speed, so a tap at 1200 km/h is a lane change and not a spin.
+export const turnRate = (K, v) => K.turn * 0.92 * (0.55 + 0.45 * Math.min(1, v / 60)) * (1 - 0.2 * clamp((v - 50) / 60, 0, 1));
+// Drift: the nose swings in by itself (swing / hold radians), grip drops, steering widens or tightens the slide.
+export const DR = { turn: 1.4, hold: 3, grip: 0.42, lat: 0.85, base: 0.6, swing: 0.5 };
+
+export const newShip = (kind = 0) => ({
+  kind, d: 0, x: 0, h: HOVER, psi: 0, vs: 0, vx: 0, vh: 0, steer: 0,
+  sec: 0, gate: Infinity, hyp: 0, // sector, race distance of its light-speed gate, seconds of light speed left
+  boost: 0, over: 0, shield: 0, spin: 0, dil: 0, inv: 0, got: 0, scr: 0, bumpT: 0, rollCd: 0, // timers (seconds)
+  charge: 0, drift: 0, draft: 0, air: 0, fall: 0, warp: 0, wa: 0, wb: 0, roll: 0, dk: false,
+  item: null, safe: 0, sling: 0, top: 1, lift: 1, ground: true, fly: false, falls: 0,
+});
+const TIMERS = ['boost', 'shield', 'spin', 'dil', 'inv', 'got', 'scr', 'bumpT', 'rollCd'];
+
+// put a ship on the track (grid slots, respawns in tests): sets its sector bookkeeping
+export function place(p, T, d, x = 0, sec = 0) { p.d = d; p.x = x; p.sec = sec; p.gate = T.gateAfter(Math.max(d, T.S[sec]), sec); p.safe = d; p.h = HOVER; p.hyp = 0; p.warp = 0; p.fall = 0; return p; } // (a ship that is put somewhere is no longer in a wormhole or falling)
+
+export const hazardOn = (z, t) => (z.per ? mod(t + z.ph, z.per) / z.per < z.duty : true);
+export const hazardX = (z, t) => z.x + (z.amp ? z.amp * Math.sin(t * z.w + z.ph) : 0);
+export const riftOpen = (q, t) => mod(t, 7) < 4.2;
+const crossed = (a, b, s, L) => Math.floor((b - s) / L) > Math.floor((a - s) / L);
+const near = (d, s, L) => mod(d - s + L / 2, L) - L / 2; // signed distance along the loop
+
+export function hit(p, cb) {
+  if (p.inv > 0 || p.warp > 0 || p.fall > 0 || p.hyp > 0) return false;
+  if (p.shield > 0) { p.shield = 0; p.inv = 0.8; cb('block'); return false; }
+  p.spin = 1.05; p.inv = 2.6; p.vs *= 0.42; p.vx *= 0.3; p.boost = 0; p.over = 0; p.drift = 0; p.charge = 0; cb('spin'); return true;
+}
+// A wormhole or rift carries the ship `len` metres on, but never through a light-speed gate.
+export function enterWarp(p, len, cb) {
+  if (p.warp > 0 || p.fall > 0 || p.hyp > 0) return;
+  const to = Math.min(p.d + len, p.gate - 10); if (to - p.d < 40) return;
+  p.warp = WARP; p.wa = p.d; p.wb = to; p.drift = 0; p.charge = 0; cb('warpin');
+}
+function respawn(p, T, cb) {
+  const lp = T.loops[p.sec]; let d = p.safe;
+  const a = lp.gapLeft(T.local(p.safe + 6, p.sec));
+  if (a) d = p.safe + 6 + a; else { const b = lp.gapLeft(T.local(p.d, p.sec)); if (b) d = Math.max(p.d + b, p.safe); }
+  p.d = Math.min(d, p.gate - 6); p.x = 0; p.h = HOVER + 3; p.psi = 0; p.vs = 62; p.vx = 0; p.vh = 0; p.inv = 2; p.fall = 0; p.air = 0; p.drift = 0; p.charge = 0; p.safe = p.d; p.falls++; cb('respawn');
+}
+// leaving light speed: the ship is now in the next sector, just past its gate
+function arrive(p, T, cb) {
+  p.hyp = 0; p.sec = (p.sec + 1) % T.n; const lp = T.loops[p.sec], w = lp.w[0] - 4;
+  p.d = p.gate + 2; p.gate += lp.L; p.x = clamp(p.x, -w, w); p.h = HOVER; p.vh = 0; p.vx = 0; p.psi = 0; p.steer = 0;
+  p.vs = Math.max(p.vs, 100); p.boost = Math.max(p.boost, 0.7); p.inv = Math.max(p.inv, 1.2); p.safe = p.d; p.air = 0; cb('arrive', p.sec);
+}
+
+const O = {};
+export function step(p, inp, dt, T, t, cb) {
+  const K = SHIPS[p.kind];
+  for (const k of TIMERS) if (p[k] > 0) p[k] = Math.max(0, p[k] - dt);
+  if (p.hyp > 0) { p.hyp -= dt; if (p.hyp <= 0) arrive(p, T, cb); return; } // in transit: nothing else happens
+  if (p.dil > 0) dt *= 0.55;
+  const lp = T.loops[p.sec], F = lp.phys, L = lp.L, d0 = p.d;
+  if (p.warp > 0) {
+    p.warp -= dt; p.d = lerp(p.wb, p.wa, clamp(p.warp / WARP, 0, 1)); p.x *= 1 - dt * 3; p.psi *= 1 - dt * 5; p.h = HOVER + 1; p.vh = 0;
+    if (p.warp <= 0) { p.warp = 0; p.d = Math.min(p.wb + lp.gapLeft(T.local(p.wb, p.sec)), p.gate - 4); p.vs = Math.max(p.vs, 128); p.vx = 0; p.boost = Math.max(p.boost, 0.5); p.inv = 1; p.safe = p.d; cb('warpout'); }
+    return;
+  }
+  if (p.fall > 0) { p.fall -= dt; p.vh -= 40 * dt; p.h += p.vh * dt; p.d = Math.min(p.d + p.vs * 0.5 * dt, p.gate - 6); if (p.fall <= 0) respawn(p, T, cb); return; }
+
+  const s0 = T.local(p.d, p.sec), o = lp.sample(s0, O), fly = (p.fly = o.fly === 1);
+  const th = p.x * o.cs; // wall angle under the ship on a curled deck
+  // Over the deck, unless it has dropped well below it (falling past the lip of a gap): then the deck cannot catch it.
+  const onDeck = o.surf && Math.abs(p.x) < o.w + 0.4 && p.h > -1.5;
+  if (onDeck && p.h < 0.3) { p.h = 0.3; if (p.vh < 0) p.vh = 0; } // clipped the deck from below: sit on it
+  const z = p.h - HOVER;
+  // Hover field, relative to the ship's weight: 1 at ride height, stiffer as it is squeezed, gone 1.2 m up.
+  const lift = (p.lift = !onDeck ? 0 : z <= 0 ? Math.exp(-z / 0.35) : z < 1.2 ? (1 - z / 1.2) ** 2 : 0);
+  const g = (p.ground = lift > 0.08);
+  // Traction follows how hard the deck is pushing back: dips, banked bends and half-pipe walls grip, crests go light.
+  const trac = fly ? 0.7 : g ? clamp(0.45 + 0.55 * lift, 0.45, 1.7) : 1;
+
+  // ---- steering and drift
+  const st = p.spin > 0 ? 0 : clamp(inp.steer, -1, 1); p.steer += (st - p.steer) * Math.min(1, dt * 9);
+  let cs = Math.cos(p.psi), sn = Math.sin(p.psi), vF = p.vs * cs + p.vx * sn, vL = -p.vs * sn + p.vx * cs;
+  if (fly) { // no deck to slide on: the drift key is a barrel-roll dodge
+    p.drift = 0; p.charge = 0;
+    if (inp.drift && !p.dk && p.rollCd <= 0 && p.spin <= 0) { const sd = Math.sign(st) || (p.x > 0 ? -1 : 1); p.vx += sd * 26; p.roll = 0.55 * sd; p.rollCd = 1.1; p.inv = Math.max(p.inv, 0.4); cb('roll', sd); }
+  } else {
+    if (inp.drift && !p.drift && g && Math.abs(st) > 0.25 && vF > 55 && p.spin <= 0) { p.drift = Math.sign(st); p.charge = 0; cb('drift', p.drift); }
+    if (p.drift && (!inp.drift || vF < 42 || p.spin > 0)) {
+      const tier = p.charge > 1.9 ? 3 : p.charge > 1.15 ? 2 : p.charge > 0.5 ? 1 : 0;
+      if (tier && p.spin <= 0) { addBoost(p, [0, 0.5, 0.9, 1.4][tier] * K.boost); cb('turbo', tier); }
+      p.drift = 0; p.charge = 0;
+    }
+    if (p.drift && g) p.charge = Math.min(2.4, p.charge + dt * (DR.base + Math.abs(vL) / 26));
+  }
+  p.dk = !!inp.drift; if (p.roll) p.roll = Math.abs(p.roll) <= dt ? 0 : p.roll - Math.sign(p.roll) * dt;
+  // how fast the surface under the ship turns, and how far the ship is from the centre of the bend
+  const xh = o.cs > 1e-6 ? Math.sin(th) / o.cs : p.x, sdot = p.vs / Math.max(0.55, 1 - xh * o.kh), om = (o.kh * Math.cos(th) + o.kv * Math.sin(th)) * sdot;
+  const turn = turnRate(K, vF) * (g ? 1 : fly ? 0.9 : 0.6) * (p.drift ? DR.turn : 1);
+  const follow = fly ? 0.8 : ASSIST; // in free flight the nose follows the flight path more
+  p.psi += (p.steer * turn - om * (1 - follow) + p.drift * DR.swing - p.psi * (Math.abs(st) < 0.1 ? 4 : p.drift ? DR.hold : HOLD)) * dt;
+  const pm = p.drift ? 0.95 : 0.7; p.psi = clamp(p.psi, -pm, pm);
+
+  // ---- engine
+  if (p.over > 0) p.over = Math.max(0, p.over - dt * 0.5);
+  const bo = p.boost > 0, top = K.top * F.top * p.top * (bo ? 1.34 + 0.1 * p.over : 1) * (1 + 0.09 * p.draft), A = K.acc * (bo ? 2.5 : 1) * (g || fly ? 1 : 0.7);
+  let a = p.spin > 0 ? -vF * 0.5 : inp.gas ? A * (1 - (vF * vF) / (top * top)) : -vF * 0.3;
+  if (inp.brake && (g || fly) && vF > 0) a -= 75;
+  vF += a * dt;
+  // ---- grip: the ship's sideways speed is pulled back to its nose, up to what traction allows
+  let gr = K.grip * F.grip * (p.drift ? DR.grip : 1) * (g || fly ? 1 : 0.12) * (fly ? 0.6 : 1), lat = K.lat * F.grip * (p.drift ? DR.lat : 1) * trac;
+  for (const zn of lp.hazards) if (zn.t === 'ice' && g) { const q = near(s0, zn.s, L); if (q > 0 && q < zn.len && Math.abs(p.x - zn.x) < zn.hw) { gr *= 0.25; lat *= 0.4; } }
+  vL -= clamp(vL * gr, -lat, lat) * dt;
+
+  cs = Math.cos(p.psi); sn = Math.sin(p.psi); p.vs = vF * cs - vL * sn; p.vx = vF * sn + vL * cs;
+  const vs = p.vs; p.vs += om * p.vx * dt - (fly ? 0 : F.G * o.ty * 0.5 * dt); p.vx -= om * vs * dt * (g ? 1 : fly ? 0.6 : 0.35);
+  // Deck gravity across the surface: a banked bend leans you into the turn, a half-pipe pulls you back to its trough.
+  const Gd = F.G + F.mag, tilt = o.bk - th;
+  if (!fly) p.vx += Gd * Math.sin(tilt) * (g ? 1 : 0.3) * dt;
+  // gravity wells: they drag you sideways, and pay you in speed for skimming them
+  p.sling = 0;
+  for (const q of lp.wells) {
+    const k = Math.abs(near(s0, q.s, L)) / (q.len / 2); if (k >= 1) continue;
+    const f = (1 - k * k) * (1 - k * k); p.vx += q.side * q.str * f * dt * 0.62;
+    const c = clamp((q.side * p.x) / o.w, 0, 1); if (c > 0.15) { p.vs += 72 * c * f * dt; p.sling = c * f; }
+  }
+  if (F.pull) { const P = lp.P[o.i], R = lp.R[o.i], r = Math.hypot(P.x, P.y, P.z); p.vx += (-(P.x * R.x + P.y * R.y + P.z * R.z) / r) * F.pull * (g ? 1 : 0.5) * dt; }
+  for (const zn of lp.hazards) {
+    if (zn.t === 'wind') { const q = near(s0, zn.s, L); if (q > 0 && q < zn.len) p.vx += Math.sin(t * 0.9 + zn.ph) * zn.str * dt * (g ? 1 : 1.6); continue; }
+    if (zn.t === 'ice') continue;
+    if (Math.abs(near(s0, zn.s, L)) > zn.r + 1.5 || Math.abs(p.x - hazardX(zn, t)) > zn.r + 1.4 || !hazardOn(zn, t)) continue;
+    if (zn.t === 'geyser') { if (p.h < 7 && p.vh < 5) { p.vh = Math.sqrt(2 * F.G * 9); p.h = Math.max(p.h, HOVER + 1.3); addBoost(p, 0.4); cb('geyser'); } }
+    else if (zn.t === 'devil' || zn.t === 'spout') {
+      if (p.inv <= 0 && p.h < 9) { p.vx += (p.x > hazardX(zn, t) ? 1 : -1) * 20; p.vs *= 0.86; p.psi += 0.35 * Math.sign(p.vx); p.inv = 0.7; if (zn.t === 'spout') { p.vh = Math.max(p.vh, 8); p.h = Math.max(p.h, HOVER + 1.3); } cb(zn.t); }
+    } else if (zn.t === 'asteroid' ? Math.abs(p.h - FLY_H) < zn.r + 2 : p.h < 5) hit(p, cb); // rock, jet, bomb, asteroid
+  }
+  p.vs = clamp(p.vs, 0, 215);
+  p.d += (p.vs / Math.max(0.55, 1 - xh * o.kh)) * dt; p.x += p.vx * dt;
+
+  // ---- edges
+  if (fly) { // a corridor, not a wall: outside it you lose speed and are nudged back
+    const ex = Math.abs(p.x) - FLY_W; if (ex > 0) { p.vx -= Math.sign(p.x) * ex * 2.4 * dt; p.vs *= 1 - Math.min(0.5, ex * 0.025) * dt; }
+  } else {
+    const lim = o.w - 2.1, side = Math.sign(p.x);
+    if (Math.abs(p.x) > lim && (side > 0 ? o.rr : o.rl)) {
+      const im = p.vx * side; p.x = side * lim; p.scr = 0.12;
+      if (im > 0) { // glancing contact scrapes along the rail; only a square hit costs real speed
+        p.vx = -im * 0.08 * side; p.vs *= 1 - Math.min(0.22, im / 170); if (p.psi * side > 0) p.psi *= 0.55;
+        if (im > 6) cb('wall', im);
+      }
+      p.vs *= 1 - 0.1 * dt;
+    }
+  }
+
+  // ---- height: a sprung hover field over the deck, ballistic above it, a soft flight line in free flight
+  if (fly) {
+    const fl = lp.flightAt(s0), ease = fl ? Math.min(1, fl[0] / 70, fl[1] / 70) : 1; // settle toward ride height near each end
+    p.vh += ((lerp(HOVER + 0.5, FLY_H + 2.2 * Math.abs(p.steer), ease) - p.h) * 7 - p.vh * 4) * dt; p.h += p.vh * dt; p.air = 0;
+  } else {
+    const m = onDeck ? 1 - clamp((z - 0.4) / 1.2, 0, 1) : 0; // how strongly the deck's pull and its curvature still act up here
+    const curv = sdot * sdot * (o.kv * Math.cos(th) - o.kh * Math.sin(th)); // the deck curving up into the ship (or away from it)
+    const pull = (F.G * (!g && inp.brake ? 2.6 : 1) + F.mag * m) * Math.cos(tilt) + lerp(clamp(curv * 0.2, -F.G / 2, F.G / 2), curv, m);
+    p.vh += (Gd * lift - pull - (lift > 0 ? 9 * p.vh : 0)) * dt; p.h += p.vh * dt;
+    if (onDeck && p.h < 0.3) { if (p.vh < -7) cb('bottom', -p.vh); p.h = 0.3; p.vh = Math.max(0, p.vh); }
+    if (g) {
+      if (p.air > 0.35) { cb('land', p.air); if (Math.abs(p.psi) < 0.15 && p.spin <= 0) { addBoost(p, 0.35); cb('clean'); } } // nose straight on touchdown: a small kick
+      p.air = 0; p.safe = p.d;
+    } else { p.air += dt; if (p.h < -3) { p.fall = 0.85; p.drift = 0; p.boost = 0; cb('fall'); return; } }
+  }
+
+  // ---- things on the deck
+  const s1 = s0 + (p.d - d0);
+  for (const q of lp.jumps) if (crossed(s0, s1, q.s, L) && p.h < HOVER + 1.5) { p.vh = q.vh; p.h = HOVER + 1.3; cb('jump'); }
+  if (p.h < HOVER + 2) for (const q of lp.pads) if (crossed(s0, s1, q.s, L) && Math.abs(p.x - q.x) < 5.5) { addBoost(p, 0.85 * K.boost); cb('pad'); }
+  for (const q of lp.rings) if (crossed(s0, s1, q.s, L) && Math.hypot(p.x - q.x, p.h - FLY_H) < 9) { addBoost(p, 0.9 * K.boost); cb('ring', q.i); }
+  if (!p.item && p.got <= 0) for (let r = 0; r < lp.items.length; r++) if (crossed(s0, s1, lp.items[r].s, L)) { const xs = lp.items[r].xs; for (let c = 0; c < xs.length; c++) if (Math.abs(p.x - xs[c]) < 2.8 && p.h < 5) { p.got = 0.5; cb('crate', r * 8 + c); break; } }
+  for (const q of lp.rifts) if (crossed(s0, s1, q.s, L) && Math.abs(p.x - q.x) < 4.6 && p.h < 7 && riftOpen(q, t)) enterWarp(p, q.jump, cb);
+  // ---- the light-speed gate at the end of the sector
+  if (p.d >= p.gate) { p.d = p.gate; p.hyp = HYPER; p.drift = 0; p.charge = 0; p.spin = 0; cb('hyper', p.sec); }
+}
+// boosts stack: a second boost while one is burning lifts the top speed a little further for a moment
+function addBoost(p, s) { if (p.boost > 0.05) p.over = Math.min(1, p.over + 0.5); p.boost = Math.max(p.boost, s); }
+export const boost = addBoost;
+
+// Things other pilots put on the track, and the other ships. `mine` is the id of ship p. Objects carry the sector
+// they are in (o.sec); ships only meet what is in their own sector, and nothing touches a ship at light speed.
+export function interact(p, mine, objs, others, dt, T, cb) {
+  p.draft = Math.max(0, p.draft - dt * 1.5);
+  if (p.hyp > 0) return;
+  for (const o of objs) {
+    if (o.dead || o.sec !== p.sec) continue; const q = o.d - p.d;
+    if (o.k === 'worm' && Math.abs(q) < 3.5 && Math.abs(p.x - o.x) < 6 && p.h < 9) enterWarp(p, o.len, cb);
+    if (o.k === 'hole' && o.owner !== mine && p.warp <= 0 && p.fall <= 0) {
+      const r = Math.hypot(q, p.x - o.x); if (r < 55 && p.inv <= 0) { const f = 1 - r / 55; p.vx += Math.sign(o.x - p.x) * 70 * f * dt; if (q < 0) p.vs -= 60 * f * dt; if (r < 5) hit(p, cb); }
+    }
+    if (o.k === 'comet' && o.target === mine && Math.abs(q) < 5 && Math.abs(p.x - o.x) < 5) { o.dead = 1; hit(p, cb); }
+  }
+  if (p.warp > 0 || p.fall > 0) return;
+  const mass = SHIPS[p.kind].mass;
+  for (const e of others) {
+    const b = e.p; if (b === p || b.sec !== p.sec || b.warp > 0 || b.fall > 0 || b.hyp > 0) continue; const dq = b.d - p.d, dx = b.x - p.x, dh = b.h - p.h;
+    if (dq > 6 && dq < 50 && Math.abs(dx) < 3.6 && Math.abs(dh) < 5 && p.vs > 60) p.draft = Math.min(1, p.draft + dt * 3);
+    if (Math.abs(dq) < 5.8 && Math.abs(dx) < 4.2 && Math.abs(dh) < 3) {
+      if (b.shield > 0 && p.shield <= 0) { hit(p, cb); continue; }
+      const push = SHIPS[b.kind].mass / mass, s = Math.sign(p.x - b.x) || (mine > e.id ? 1 : -1); // heavier ships shove lighter ones further
+      p.vx += s * (4.2 - Math.abs(dx)) * 26 * push * dt; p.x += s * (4.2 - Math.abs(dx)) * 2.5 * dt;
+      if (Math.abs(dx) < 2.6) p.vs += (dq > 0 ? -1 : 1) * 24 * dt;
+      if (p.bumpT <= 0) { p.bumpT = 0.35; cb('bump'); }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+// One World per sector of a race: a scene holding one location (sky, light, land, scenery) and its circuit.
+// The game shows the world that the camera's ship is in.
+import * as THREE from 'three';
+import { rng, clamp, smooth } from '../util.js';
+import * as kit from './kit.js';
+import { buildTrack } from './trackmesh.js';
+
+const V = THREE.Vector3;
+const mods = new Map(); // location modules, loaded on demand
+export async function loadLocation(id) { if (!mods.has(id)) mods.set(id, await import(`./loc/${id}.js`)); return mods.get(id); }
+export const lookOf = (id) => mods.get(id)?.look;
+
+export class World {
+  // loop: the circuit (track.js Loop). loc: its module from world/loc. q: quality tier 0..2.
+  // opt: { gate: there is a light-speed gate (routes), finish: draw the chequered line (first sector) }
+  constructor(loop, loc, q = 2, opt = {}) {
+    const l = (this.look = loc.look);
+    this.id = loop.id; this.loop = loop; this.q = q; this.opt = opt; this.rand = rng(9173 + loop.N);
+    this.scene = new THREE.Scene(); this.far = new THREE.Group(); this.scene.add(this.far);
+    this.tick = []; this.cull = []; this.mirrors = []; this.frame = 0;
+    this.u = { uT: { value: 0 }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 } };
+    this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
+    this.scene.fog = new THREE.FogExp2(l.fogc || l.hor, l.fog);
+    // key light with one shadow map that follows the camera's ship
+    const sun = (this.sun = new THREE.DirectionalLight(l.sun, l.sunK ?? 3)); this.sunDir = new V(...l.sunDir).normalize(); sun.position.copy(this.sunDir).multiplyScalar(300);
+    if (q > 0) { sun.castShadow = true; const s = sun.shadow, r = q > 1 ? 85 : 60; s.mapSize.setScalar(q > 1 ? 2048 : 1024); Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 20, far: 700 }); s.camera.updateProjectionMatrix(); s.bias = -0.0005; s.normalBias = 0.35; this.shadowR = r; }
+    this.scene.add(sun, sun.target, new THREE.HemisphereLight(l.skyFill || l.hor, l.groundFill || l.low, l.amb ?? 1));
+    // A soft light that rides with the camera (main.js moves it) so ships never go dark from behind. It lives in the
+    // world, not in the game, so that every world has the same set of lights whether it is on screen or being
+    // prepared: three.js builds its shader programs for a given set of lights, and a light arriving with the ships
+    // would make every material compile again in the first frame after a light-speed jump.
+    this.fill = new THREE.DirectionalLight('#fff4e6', 0.5); this.scene.add(this.fill, this.fill.target);
+    if (!loop.space || loc.needsField) this.field = kit.field(loop);
+    loc.build(this, kit); // sky, far bodies, land, scenery
+    this.scene.traverse((o) => { o.userData.loc = 1; }); // what the location put there, as opposed to the circuit's own parts (for tools/audit.mjs)
+    buildTrack(this, { ...opt, arch: loc.arch });
+  }
+  // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
+  place(o, s, x, h) { const fr = this.fr; this.loop.pos(s, x, h, o.position, fr); this.m4.makeBasis(fr.R, fr.U, fr.T.clone().negate()); o.quaternion.setFromRotationMatrix(this.m4); return o; }
+  // a swirling disc: rifts, wormholes
+  portal(color, r = 5) {
+    const g = new THREE.Group(), u = { uC: { value: kit.C(color) }, uO: { value: 1 } }; g.uO = u.uO;
+    kit.add(g, new THREE.CircleGeometry(r, 48), kit.glowMat(this, `vec2 p=(vUv-.5)*2.;float r=length(p),a=atan(p.y,p.x);float s=ns(vec3(cos(a+r*5.-uT*4.)*2.4,sin(a+r*5.-uT*4.)*2.4,r*4.-uT*3.));vec3 c=mix(vec3(.01,.01,.04),uC*2.2,pow(s,2.)*smoothstep(0.,.6,r));c+=vec3(1.)*smoothstep(.2,0.,r)*1.6;c+=uC*3.*smoothstep(.86,1.,r);gl_FragColor=vec4(c,uO*smoothstep(1.,.97,r));`, u, { pre: 'uniform vec3 uC;uniform float uO;', p: { transparent: true, side: kit.D2, depthWrite: false } }));
+    kit.add(g, new THREE.TorusGeometry(r + 0.3, 0.35, 6, 40), new THREE.MeshBasicMaterial({ color: kit.hdr(color, 2.4) })); return g;
+  }
+  // The sky and far bodies as an environment map, so every glossy surface reflects this place.
+  bake(gl) {
+    const pm = new THREE.PMREMGenerator(gl), s = new THREE.Scene(); s.add(this.far); this.far.position.set(0, 0, 0);
+    this.env = pm.fromScene(s, 0.02, 1, 12000); this.scene.add(this.far); pm.dispose();
+    this.scene.environment = this.env.texture; this.scene.environmentIntensity = this.look.envK ?? 0.8;
+  }
+  // t: race clock. cam: the camera. f: what the camera's ship is doing { s, x, gateDist } (or null in menus).
+  update(t, cam, f) {
+    this.u.uT.value = t; this.far.position.copy(cam.position); if (this.veiled) return;
+    for (const fn of this.tick) fn(t, cam);
+    for (const c of this.cull) c.m.visible = c.c.distanceToSquared(cam.position) < c.r * c.r;
+    if (f) this.loop.pos(f.s, f.x, 0, this.focus, this.fr); else this.focus.copy(cam.position);
+    if (this.sun.castShadow) { // keep the shadow box on the ship, moving in whole texels so shadows do not shimmer
+      const k = (this.shadowR * 2) / this.sun.shadow.mapSize.x, p = this.sun.target.position.copy(this.focus); p.set(Math.round(p.x / k) * k, Math.round(p.y / k) * k, Math.round(p.z / k) * k);
+      this.sun.position.copy(p).addScaledVector(this.sunDir, 300);
+    }
+    if (this.deckMirror) { this.deckMirror.point.copy(this.focus); this.deckMirror.normal.copy(f ? this.fr.U : this.fr.U.set(0, 1, 0)); }
+    if (this.gateU) { const d = f?.gateDist ?? 1e9, want = d < 900 ? smooth(900, 350, d) : 0; this.gateU.uO.value += (want - this.gateU.uO.value) * 0.08; }
+  }
+  // mirrors are drawn before the main picture; on the middle tier they take turns
+  prerender(gl, cam) {
+    this.u.uPx.value = gl.domElement.height / 720; if (this.q < 1 || this.veiled) return; this.frame++;
+    const list = this.deckMirror ? [{ mir: this.deckMirror, hide: this.deckHide }, ...this.mirrors] : this.mirrors;
+    list.forEach((m, i) => { if (this.q > 1 || list.length === 1 || this.frame % list.length === i) m.mir.render(gl, this.scene, cam, m.hide); });
+  }
+  // At light speed the world is hidden: only the ship, the effects and the lights stay (they are marked userData.keep).
+  veil(on) {
+    if (!!this.veiled === on) return; this.veiled = on;
+    for (const o of this.scene.children) { if (o.isLight || o.userData.keep) continue; if (on) { o.userData.was = o.visible; o.visible = false; } else if ('was' in o.userData) { o.visible = o.userData.was; delete o.userData.was; } }
+  }
+  // change quality while running: mirrors and shadows switch on or off
+  setQ(q) { this.q = q; this.sun.castShadow = q > 0 && !!this.shadowR; if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
+  dispose() {
+    this.scene.traverse((o) => { o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
+    this.gone = true; this.env?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose();
+  }
+}
+export { clamp };

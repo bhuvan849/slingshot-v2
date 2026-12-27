@@ -1,0 +1,360 @@
+// Shared builders for every location: materials with procedural detail, sky, far bodies, terrain, scattering,
+// water and mirrors, simple generated shapes. A location module (world/loc/<id>.js) composes these into a place.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clamp, lerp, smooth, noise2 } from '../util.js';
+
+export const V = THREE.Vector3;
+export const C = (h) => new THREE.Color(h);
+export const hdr = (h, k) => new THREE.Color(h).multiplyScalar(k); // emissive colours above 1 are what bloom picks up
+export const ADD = THREE.AdditiveBlending, D2 = THREE.DoubleSide;
+export { mergeGeometries };
+
+export const NOISE = `
+float hs(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hs(i),hs(i+vec3(1,0,0)),f.x),mix(hs(i+vec3(0,1,0)),hs(i+vec3(1,1,0)),f.x),f.y),mix(mix(hs(i+vec3(0,0,1)),hs(i+vec3(1,0,1)),f.x),mix(hs(i+vec3(0,1,1)),hs(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fb(vec3 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(p);p=p*2.03+7.1;a*=.5;}return s;}`;
+
+// Fog that is thicker low down and thins with height: gives valleys mist and keeps peaks and sky objects clear.
+const FOG = `
+#ifdef USE_FOG
+  { float fd = length(vWp - cameraPosition), fh = exp(-max(vWp.y - uFogY, 0.) * uFogH);
+    float ff = 1. - exp(-fd * fd * fogDensity * fogDensity * mix(.2, 1., fh));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, ff); }
+#endif`;
+
+// A lit, shadowed, reflective three.js material with our own procedural detail spliced in.
+// Snippets run in the standard material's shader with these extra names available:
+//   vWp world position, vWn world normal, vOp object position, vU uv, uT time, the noise functions above.
+//   color:    may change diffuseColor.rgb          rough:  roughnessFactor      metal: metalnessFactor
+//   emissive: totalEmissiveRadiance                normal: normal (view space)  final: outgoingLight
+//   vert:     may move `transformed` (object space) before the world position is taken
+export function surface(w, mat, o = {}) {
+  const uniforms = { ...w.u, ...(o.uniforms || {}) };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH;\n${NOISE}\n${o.fpars || ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough || ''}`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${o.metal || ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}`)
+      .replace('#include <opaque_fragment>', `${o.final || ''}\n{ outgoingLight = max(outgoingLight, vec3(0.)); float sfMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); if (sfMax > 10.) outgoingLight *= 10. / sfMax; } // no surface is more than ten times white: a low sun on a smooth one gives glints in the hundreds, and the bloom then floods the picture\n#include <opaque_fragment>`)
+      .replace('#include <fog_fragment>', FOG);
+  };
+  mat.customProgramCacheKey = () => o.key || (o.key = 'k' + Math.random().toString(36).slice(2));
+  return mat;
+}
+// Wind for plants: merge into a surface() option object. Bends each instance more the higher a vertex is above its
+// root, with a phase that differs from plant to plant. amount is metres of sway per metre of height.
+export const sway = (amount = 0.04, speed = 1.3) => ({
+  vert: `{ float swH = max(position.y, 0.);
+#ifdef USE_INSTANCING
+    vec3 swO = instanceMatrix[3].xyz;
+#else
+    vec3 swO = vec3(0.);
+#endif
+    float swP = uT * ${speed.toFixed(2)} + swO.x * .05 + swO.z * .07;
+    transformed.x += sin(swP) * swH * ${amount.toFixed(4)}; transformed.z += cos(swP * .8 + 1.) * swH * ${(amount * 0.6).toFixed(4)}; }`,
+});
+// the usual lit material; colour detail is optional
+export const std = (w, color, p = {}, o) => surface(w, new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.05, ...p }), o || { key: 'std' });
+export const phys = (w, color, p = {}, o) => surface(w, new THREE.MeshPhysicalMaterial({ color, roughness: 0.4, metalness: 0.1, ...p }), o || { key: 'phys' });
+
+// Unlit shader material for skies, glows, holograms and other things that make their own light.
+const VERT = `varying vec3 vW,vN,vO;varying vec2 vUv;
+void main(){vUv=uv;vO=position;vec4 p=vec4(position,1.);
+#ifdef USE_INSTANCING
+p=instanceMatrix*p;vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);
+#else
+vN=normalize(mat3(modelMatrix)*normal);
+#endif
+p=modelMatrix*p;vW=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`;
+export function glowMat(w, frag, uniforms = {}, o = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...w.u, ...uniforms },
+    vertexShader: o.vert || VERT.replace('void main(){', (o.vpars || '') + 'void main(){' + (o.vmain || '')),
+    fragmentShader: `uniform float uT;varying vec3 vW,vN,vO;varying vec2 vUv;${NOISE}${o.pre || ''}\nvoid main(){${frag}\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+    ...(o.p || {}),
+  });
+}
+export const add = (parent, geo, mat) => { const m = new THREE.Mesh(geo, mat); parent.add(m); return m; };
+
+// ------------------------------------------------------------------------------------------------ sky
+// look: { top, mid, hor, low, sun, sunDir, stars, neb, nebc, nebc2, haze, cloud, cloudc, aurora, aurc, aurc2, band }
+export function sky(w, l) {
+  const sun = new V(...l.sunDir).normalize();
+  const u = {
+    uTop: { value: C(l.top) }, uMid: { value: C(l.mid) }, uHor: { value: C(l.hor) }, uLow: { value: C(l.low) }, uSun: { value: sun }, uSunC: { value: C(l.sun) },
+    uStars: { value: l.stars ?? 0 }, uNeb: { value: (l.neb ?? 0) * 2 }, uNebC: { value: C(l.nebc || '#000') }, uNebC2: { value: C(l.nebc2 || l.nebc || '#000') }, uHaze: { value: l.haze ?? 0.25 },
+    uCloud: { value: l.cloud ?? 0 }, uCloudC: { value: C(l.cloudc || '#fff') }, uAur: { value: l.aurora ?? 0 }, uAurC: { value: C(l.aurc || '#3f9') }, uAurC2: { value: C(l.aurc2 || '#a5f') }, uBand: { value: l.band ?? 0 }, uDisc: { value: l.disc ?? 1 },
+  };
+  const dome = add(w.far, new THREE.SphereGeometry(7000, 48, 32), glowMat(w, `
+    vec3 d=normalize(vW-cameraPosition);float y=d.y;
+    vec3 c=mix(uHor,uMid,smoothstep(0.,.3,y));c=mix(c,uTop,smoothstep(.22,.85,y));c=mix(c,uLow,smoothstep(0.,-.35,y));
+    float sd=max(dot(d,uSun),0.);
+    c+=uSunC*pow(sd,5.)*uHaze*smoothstep(-.25,.25,y+.1);
+    float gb=0.;if(uBand>0.){float bd=dot(d,normalize(vec3(.35,.8,-.48)))*5.5;gb=exp(-bd*bd)*uBand;float bn=fb(d*6.+3.),lane=smoothstep(.3,.62,fb(d*17.+7.));c+=mix(vec3(.3,.36,.66),vec3(.8,.68,.56),bn)*gb*.1*(.3+bn)*lane;} // the galaxy: a faint glow broken by dust lanes, and more stars (below)
+    if(uNeb>0.){float nb=smoothstep(.42,.85,fb(d*2.6+vec3(3.,1.,8.)))*uNeb;c+=mix(uNebC,uNebC2,smoothstep(.3,.7,fb(d*4.+2.)))*nb*(.5+fb(d*9.));}
+    if(uStars>0.){vec3 q=d*170.,i=floor(q),f=fract(q)-.5;float h=hs(i);float tw=.8+.2*sin(uT*2.5+h*90.);
+      c+=mix(vec3(1.,.86,.72),vec3(.78,.88,1.),hs(i+7.))*step(.982-.01*gb,h)*smoothstep(.34,0.,length(f))*uStars*(.5+1.6*hs(i+3.))*tw*smoothstep(-.25,.25,y+.25);
+      q=d*420.;i=floor(q);f=fract(q)-.5;h=hs(i);c+=vec3(.9,.93,1.)*step(.975-.06*gb,h)*smoothstep(.3,0.,length(f))*uStars*.45*smoothstep(-.2,.3,y+.25);}
+    if(uAur>0.){float az=atan(d.z,d.x);float band=smoothstep(.3,.7,fb(vec3(az*2.5,uT*.03,1.)));float cur=smoothstep(.3,.8,fb(vec3(az*11.+uT*.08,y*2.5,4.)));
+      c+=mix(uAurC,uAurC2,smoothstep(.1,.55,y))*smoothstep(.06,.22,y)*smoothstep(.8,.3,y)*band*cur*uAur*1.8;}
+    if(uCloud>0.){vec2 p=d.xz/max(d.y+.1,.04);float cl=fb(vec3(p*1.3+uT*.003,1.))+.35*fb(vec3(p*4.,3.));float m=smoothstep(1.05-uCloud*.55,1.25-uCloud*.4,cl)*smoothstep(-.02,.12,y);
+      vec3 cc=mix(uCloudC*.5,uCloudC,smoothstep(.55,1.1,cl+ .4*dot(d,uSun)))+uSunC*.45*pow(sd,3.);c=mix(c,cc,m*.92);}
+    c+=uSunC*(pow(sd,900.)*3.+pow(sd,30.)*.22)*uDisc;
+    gl_FragColor=vec4(c,1.);`, u, { pre: 'uniform vec3 uTop,uMid,uHor,uLow,uSun,uSunC,uNebC,uNebC2,uCloudC,uAurC,uAurC2;uniform float uStars,uNeb,uHaze,uCloud,uAur,uBand,uDisc;', p: { side: THREE.BackSide, depthWrite: false, fog: false } }));
+  dome.renderOrder = -10; dome.frustumCulled = false; w.skyU = u; return dome;
+}
+
+// A planet, moon or star far away. It rides with the camera, so it never gets closer.
+// b: { k: earth | gas | ringed | rock | star | ocean | ice, dir, r, c, c2, tilt, ring: [inner, outer] }
+const SURF = {
+  earth: `float a=fb(n*2.3+1.7);vec3 c=mix(vec3(.02,.12,.42),vec3(.08,.34,.62),smoothstep(.4,.5,a));c=mix(c,mix(vec3(.1,.3,.1),vec3(.5,.38,.2),fb(n*6.)),smoothstep(.515,.53,a));c=mix(c,vec3(.95),smoothstep(.5,.72,fb(n*vec3(3.,6.,3.)+uT*.004+9.)));c=mix(c,vec3(.95),smoothstep(.86,.92,abs(n.y)));vec3 rim=vec3(.3,.65,1.);`,
+  gas: `float y=n.y+.035*(fb(n*vec3(4.,14.,4.)+uT*.004)-.5);float b=sin(y*24.)*.5+.5;b=mix(b,ns(vec3(y*17.,2.,1.)),.55);vec3 c=mix(uC,uC2,b);c=mix(c,vec3(.98,.93,.84),.5*smoothstep(.62,.8,ns(vec3(y*9.,7.,3.))));vec2 sp=vec2((n.x-.1)*2.2,(n.y+.3)*4.6);c=mix(c,uC*.8+vec3(.2,0.,0.),smoothstep(.42,.3,length(sp))*step(0.,n.z+1.));vec3 rim=mix(uC2,vec3(1.),.3);`,
+  rock: `float a=fb(n*3.);vec3 c=uC*(.55+.75*smoothstep(.3,.65,a));c*=1.-.35*smoothstep(.62,.7,ns(n*7.));c=mix(c,uC2,smoothstep(.72,.8,fb(n*9.+4.))*.8);vec3 rim=uC;`,
+  ocean: `float a=fb(n*2.+3.);vec3 c=mix(uC*.5,uC,smoothstep(.3,.6,a));c=mix(c,vec3(.97),smoothstep(.48,.7,fb(n*vec3(3.,5.,3.)+uT*.004+2.)));vec3 rim=mix(uC2,vec3(1.),.4);`,
+  ice: `float a=fb(n*3.+1.);vec3 c=mix(uC*.75,uC,a);float cr=smoothstep(.04,.0,abs(ns(n*6.)+.4*ns(n*17.)-.7));c=mix(c,uC2,cr*.8);vec3 rim=vec3(.8,.95,1.);`,
+  star: `float a=fb(n*5.+uT*.03);vec3 c=uC*(1.3+2.2*a)+uC2*smoothstep(.55,.8,fb(n*11.-uT*.05))*1.5;vec3 rim=uC*2.5;`,
+};
+export function body(w, b) {
+  const dir = new V(...b.dir).normalize(), sun = w.skyU.uSun.value, L = sun.clone().multiplyScalar(0.9).addScaledVector(dir, -0.75).normalize();
+  const kind = b.k === 'ringed' ? 'gas' : b.k, uni = { uC: { value: C(b.c || '#b98a5a') }, uC2: { value: C(b.c2 || b.c || '#f0d8b0') }, uL: { value: L }, uHz: { value: b.haze ?? 0 }, uHor: w.skyU.uHor };
+  const g = new THREE.Group(); g.position.copy(dir).multiplyScalar(5200); g.rotation.set(0.25, 0, b.tilt ?? 0.16); w.far.add(g);
+  const m = add(g, new THREE.SphereGeometry(b.r, 64, 40), glowMat(w, `vec3 n=normalize(vO);${SURF[kind]}vec3 wn=normalize(vN),v=normalize(cameraPosition-vW);
+    float day=${kind === 'star' ? '1.' : 'smoothstep(-.12,.5,dot(wn,uL))'};c*=.04+day;c+=rim*pow(clamp(1.-dot(wn,v),0.,1.),3.)*.6*day;
+    gl_FragColor=vec4(mix(c,uHor,${kind === 'star' ? '0.' : 'smoothstep(.25,-.05,normalize(vW-cameraPosition).y)*uHz'}),1.);`, uni, { pre: 'uniform vec3 uC,uC2,uL,uHor;uniform float uHz;', p: { depthWrite: false, fog: false } }));
+  m.renderOrder = -8;
+  if (kind === 'star') { // corona
+    const q = add(g, new THREE.PlaneGeometry(b.r * 7, b.r * 7), glowMat(w, `float r=length(vUv-.5)*2.;float a=atan(vUv.y-.5,vUv.x-.5);float ray=.75+.25*ns(vec3(a*6.,uT*.1,1.));gl_FragColor=vec4(uC*pow(max(1.-r,0.),2.4)*1.6*ray,1.);`, uni, { pre: 'uniform vec3 uC;', p: { blending: ADD, depthWrite: false, transparent: true, fog: false } }));
+    q.renderOrder = -9; w.tick.push((t, cam) => q.lookAt(cam.position));
+  }
+  if (b.ring) {
+    const [r0, r1] = b.ring, q = add(g, new THREE.RingGeometry(b.r * r0, b.r * r1, 128, 1), glowMat(w, `float r=length(vO.xy)/${b.r.toFixed(1)};float a=.35+.65*ns(vec3(r*26.,1.,4.));a*=smoothstep(${r0.toFixed(2)},${(r0 + 0.07).toFixed(2)},r)*smoothstep(${r1.toFixed(2)},${(r1 - 0.1).toFixed(2)},r)*(1.-.92*smoothstep(1.92,1.95,r)*smoothstep(2.03,2.,r));
+      vec3 c=mix(uC*.7,uC2,ns(vec3(r*15.,8.,2.)));gl_FragColor=vec4(c,a*.95);`, uni, { pre: 'uniform vec3 uC,uC2;', p: { transparent: true, side: D2, depthWrite: false, fog: false } }));
+    q.rotation.x = -Math.PI / 2 + 0.12; q.renderOrder = -7;
+  }
+  return g;
+}
+
+// a soft round light, always facing the camera: lamps, beacons, distant suns
+let glowTex;
+export function glow(color, size, k = 2) {
+  if (!glowTex) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(0.25, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); glowTex = new THREE.CanvasTexture(c); }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: hdr(color, k), blending: ADD, depthWrite: false, transparent: true, fog: false })); s.scale.setScalar(size); return s;
+}
+
+// ------------------------------------------------------------------------------------------------ ground
+// A coarse map of "how far is the deck from here, and how high is it", so terrain and scenery can keep clear of it.
+export function field(loop, margin = 1500, cell = 30) {
+  const pts = []; for (let i = 0; i < loop.N; i += 5) pts.push([loop.P[i].x, loop.P[i].y, loop.P[i].z, i]);
+  const box = new THREE.Box3().setFromPoints(loop.P), x0 = box.min.x - margin, z0 = box.min.z - margin, nx = Math.ceil((box.max.x - box.min.x + 2 * margin) / cell) + 1, nz = Math.ceil((box.max.z - box.min.z + 2 * margin) / cell) + 1;
+  const D = new Float32Array(nx * nz), Y = new Float32Array(nx * nz), Lo = new Float32Array(nx * nz), I = new Int32Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + i * cell, z = z0 + j * cell; let dm = 1e12, ym = 0, im = 0, lo = 1e9;
+    for (const p of pts) { const q = (p[0] - x) ** 2 + (p[2] - z) ** 2; if (q < dm) { dm = q; ym = p[1]; im = p[3]; } if (q < 12000 && p[1] < lo) lo = p[1]; }
+    const k = j * nx + i; D[k] = Math.sqrt(dm); Y[k] = ym; Lo[k] = lo; I[k] = im;
+  }
+  const at = (A, x, z) => { const fx = clamp((x - x0) / cell, 0, nx - 1.001), fz = clamp((z - z0) / cell, 0, nz - 1.001), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, k = j * nx + i; return lerp(lerp(A[k], A[k + 1], a), lerp(A[k + nx], A[k + nx + 1], a), b); };
+  const near = (A, x, z) => A[Math.round(clamp((z - z0) / cell, 0, nz - 1)) * nx + Math.round(clamp((x - x0) / cell, 0, nx - 1))];
+  return { box, mid: box.getCenter(new V()), dist: (x, z) => at(D, x, z), y: (x, z) => at(Y, x, z), low: (x, z) => near(Lo, x, z), idx: (x, z) => near(I, x, z), u: (x, z) => near(I, x, z) / loop.N, zone: (x, z) => loop.zone(near(I, x, z) * loop.ds) };
+}
+
+// Terrain under and around the circuit. o.height(x, z) is the land as the location imagines it; near the deck it is
+// pulled down to `clear` metres under it (or up to it, for a deck laid on the ground) so the two never fight.
+// o: { height, clear = 18, near = 40, far = 240, size = 7000, seg, color (glsl), rough (glsl), uniforms, base, p }
+export function terrain(w, o) {
+  const f = w.field, nearD = o.near ?? 40, farD = o.far ?? 240, clearOf = typeof o.clear === 'function' ? o.clear : () => o.clear ?? 18; // clear may vary along the lap: (u, zoneTag) => metres
+  w.ground = (x, z) => { const d = f.dist(x, z), h = o.height(x, z, d), lo = f.low(x, z), clear = clearOf(f.u(x, z), f.zone(x, z)); return Math.min(lerp(f.y(x, z) - clear, h, smooth(nearD, farD, d)), lo < 1e8 ? lo - clear * 0.8 : 1e9); };
+  const size = o.size ?? 7000, seg = o.seg ?? [128, 200, 288][w.q], g = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + f.mid.x, z = p.getZ(i) + f.mid.z; p.setXYZ(i, x, w.ground(x, z), z); }
+  g.computeVertexNormals();
+  const m = add(w.scene, g, surface(w, new THREE.MeshStandardMaterial({ color: o.base || '#888', roughness: 0.95, metalness: 0, ...(o.p || {}) }), { uniforms: o.uniforms, fpars: o.fpars, color: o.color, rough: o.rough, emissive: o.emissive, normal: o.normal, key: 'terrain-' + w.id }));
+  m.receiveShadow = true; m.frustumCulled = false; w.land = m;
+  if (o.rim !== false) { // a far, coarse apron so the horizon is never the edge of the world
+    const R = o.rimSize ?? 26000, n = 72, gg = new THREE.PlaneGeometry(R, R, n, n).rotateX(-Math.PI / 2), q = gg.attributes.position, half = size / 2 - 60;
+    for (let i = 0; i < q.count; i++) { const x = q.getX(i) + f.mid.x, z = q.getZ(i) + f.mid.z, inside = Math.max(Math.abs(x - f.mid.x), Math.abs(z - f.mid.z)) < half; q.setXYZ(i, x, inside ? -400 : o.height(x, z, 9999) * (o.rimLift ?? 1.6) - 20, z); }
+    gg.computeVertexNormals(); const far = add(w.scene, gg, m.material); far.frustumCulled = false;
+  }
+  return m;
+}
+
+// ------------------------------------------------------------------------------------------------ scattering
+const dummy = new THREE.Object3D();
+// n instances of one shape; place(dummy, rand) positions each and returns false to skip. One draw call.
+export function scatter(w, geo, mat, n, place, o = {}) {
+  const m = new THREE.InstancedMesh(geo, mat, n); let c = 0;
+  for (let i = 0; i < n * 6 && c < n; i++) { dummy.position.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); if (place(dummy, w.rand)) { dummy.updateMatrix(); m.setMatrixAt(c++, dummy.matrix); } }
+  m.count = c; m.instanceMatrix.needsUpdate = true; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.computeBoundingSphere(); (o.parent || w.scene).add(m); return m;
+}
+// Places along the lap, beside the deck: the raw material for scenery. Returns a list of spots
+// { s, u, side, x, y, z, d, zone, rot, a, b, c } (a, b, c are random numbers 0..1 for variety).
+// o: { every: metres between tries, tries: per step, off: [min, max] metres beyond the deck edge, pow: bias toward
+//      the deck (2 = denser near it), zone: tag, list of tags or fn(tag, u), side: -1 | 1, keep: fn(spot) -> bool }
+// Is this point inside the space ships use? On a deck: within its width (plus `margin`) and between half a metre
+// under and 14 m over its surface, measured in the deck's own frame, so a banked deck is judged as banked. In free
+// flight: within 38 m of the centreline. The nearest part of the lap is found through a coarse grid of its samples.
+export function inRaceSpace(lp, x, y, z, margin = 1) {
+  const cell = 60, key = (a, b, c) => `${Math.floor(a / cell)},${Math.floor(b / cell)},${Math.floor(c / cell)}`;
+  if (!lp.nearGrid) { lp.nearGrid = new Map(); for (let i = 0; i < lp.N; i++) { const p = lp.P[i], k = key(p.x, p.y, p.z); let l = lp.nearGrid.get(k); if (!l) lp.nearGrid.set(k, (l = [])); l.push(i); } }
+  let best = 1e12, bi = -1; const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const l = lp.nearGrid.get(`${cx + a},${cy + b},${cz + c}`); if (l) for (const i of l) { const p = lp.P[i], d = (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2; if (d < best) { best = d; bi = i; } } }
+  if (bi < 0) return false; if (lp.fly[bi]) return best < 38 * 38; if (!lp.surf[bi]) return false;
+  const P = lp.P[bi], R = lp.R[bi], U = lp.U[bi], dx = x - P.x, dy = y - P.y, dz = z - P.z, xt = dx * R.x + dy * R.y + dz * R.z, ht = dx * U.x + dy * U.y + dz * U.z;
+  return Math.abs(xt) < lp.w[bi] + margin && ht > -0.5 && ht < 14;
+}
+export function spots(w, o) {
+  const lp = w.loop, out = [], P = new V(), R = w.rand, zones = o.zone && typeof o.zone !== 'function' ? [].concat(o.zone) : null;
+  for (let s = 0; s < lp.L; s += o.every) for (let k = 0; k < (o.tries ?? 1); k++) {
+    const ss = s + R() * o.every, u = ss / lp.L, zone = lp.zone(ss), i = lp.idx(ss); if (zones ? !zones.includes(zone) : o.zone && !o.zone(zone, u)) continue;
+    if (o.deck && !lp.surf[i]) continue; if (o.flight && !lp.fly[i]) continue;
+    const side = o.side ?? (R() < 0.5 ? -1 : 1), wd = lp.w[i], off = o.off[0] + Math.pow(R(), o.pow ?? 2) * (o.off[1] - o.off[0]);
+    lp.pos(ss, side * (wd + off), 0, P); const x = P.x, z = P.z, d = w.ground ? w.field.dist(x, z) : wd + off;
+    if (w.ground && d < wd + o.off[0] * 0.8) continue; // another part of the lap passes here
+    const sp = { s: ss, u, side, x, z, y: w.ground ? w.ground(x, z) : P.y, py: P.y, d, off, zone, rot: R() * 6.283, a: R(), b: R(), c: R() };
+    if (w.sea !== undefined && o.land && sp.y < w.sea + (o.land === true ? 0.5 : o.land)) continue; // dry ground only
+    // On a banked bend the low edge of the deck dips toward the ground, and another stretch of the lap may pass close
+    // by: something that stands clear of its own stretch on the map can still stick up through a deck. Foot and top
+    // are judged against whichever part of the lap is nearest (see inRaceSpace).
+    if (w.ground && (inRaceSpace(lp, x, sp.y, z) || inRaceSpace(lp, x, sp.y + (o.tall ?? 2.5), z))) continue;
+    if (o.keep && !o.keep(sp)) continue; out.push(sp);
+  }
+  return out;
+}
+// Places in a shell around the path, for worlds in open space: between r[0] and r[1] metres from the centreline in
+// any direction (flat < 1 squashes the shell toward the deck plane). Kept clear of every part of the lap.
+// o: { every, tries, r: [min, max], pow, flat, zone, keep }
+export function around(w, o) {
+  const lp = w.loop, out = [], P = new V(), R = w.rand, zones = o.zone ? [].concat(o.zone) : null, clear = o.r[0] * o.r[0] * 0.8;
+  for (let s = 0; s < lp.L; s += o.every) for (let k = 0; k < (o.tries ?? 1); k++) {
+    const ss = s + R() * o.every, a = R() * 6.283, r = o.r[0] + Math.pow(R(), o.pow ?? 1.5) * (o.r[1] - o.r[0]), zone = lp.zone(ss); if (zones && !zones.includes(zone)) continue;
+    lp.pos(ss, Math.cos(a) * r, Math.sin(a) * r * (o.flat ?? 1), P); let ok = true; for (let i = 0; i < lp.N; i += 10) if (lp.P[i].distanceToSquared(P) < clear) { ok = false; break; } if (!ok) continue;
+    const sp = { s: ss, u: ss / lp.L, x: P.x, y: P.y, z: P.z, py: P.y, d: r, zone, rot: R() * 6.283, a: R(), b: R(), c: R() }; if (o.keep && !o.keep(sp)) continue; out.push(sp);
+  }
+  return out;
+}
+// One shape drawn at every spot, in chunks along the lap so the parts you cannot see cost nothing.
+// set(dummy, spot) adjusts the transform (dummy starts at the spot, turned by spot.rot); return false to skip.
+// o: { cast, receive, chunk: metres, range: draw distance }
+export function instances(w, geo, mat, list, set, o = {}) {
+  const chunk = o.chunk ?? 450, groups = new Map(), out = [];
+  for (const sp of list) {
+    dummy.position.set(sp.x, sp.y, sp.z); dummy.rotation.set(0, sp.rot, 0); dummy.scale.set(1, 1, 1);
+    if (set && set(dummy, sp) === false) continue; dummy.updateMatrix();
+    const k = Math.floor(sp.s / chunk); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(dummy.matrix.clone());
+  }
+  for (const mats of groups.values()) {
+    const m = new THREE.InstancedMesh(geo, mat, mats.length); mats.forEach((mm, i) => m.setMatrixAt(i, mm)); m.instanceMatrix.needsUpdate = true;
+    m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.computeBoundingSphere(); w.scene.add(m); out.push(m);
+    if (o.range) w.cull.push({ m, c: m.boundingSphere.center.clone(), r: o.range + m.boundingSphere.radius });
+  }
+  return out;
+}
+export const along = (w, geo, mat, o) => instances(w, geo, mat, spots(w, o), o.place, o);
+
+// Many small lights in one draw call: lamps, beacons, windows. pts: Vector3 list. blink 0..1 share that blink.
+export function lights(w, pts, color, size = 6, k = 2.5, blink = 0) {
+  const g = new THREE.BufferGeometry(), a = new Float32Array(pts.length * 3), ph = new Float32Array(pts.length); pts.forEach((p, i) => { a.set([p.x, p.y, p.z], i * 3); ph[i] = (i * 0.618) % 1; });
+  g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.setAttribute('ph', new THREE.BufferAttribute(ph, 1));
+  const m = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { uT: w.u.uT, uPx: w.u.uPx, uC: { value: hdr(color, k) }, uS: { value: size }, uB: { value: blink } }, transparent: true, depthWrite: false, blending: ADD, fog: false,
+    vertexShader: 'attribute float ph;uniform float uS,uT,uB,uPx;varying float vA;void main(){vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=clamp(uS*420.*uPx/-p.z,2.,56.*uPx);vA=mix(1.,step(.5,fract(uT*.7+ph)),step(ph,uB))*smoothstep(0.,uS*2.,-p.z)*smoothstep(4500.,2500.,-p.z);gl_Position=projectionMatrix*p;}',
+    fragmentShader: 'uniform vec3 uC;varying float vA;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(uC*vA*pow(max(1.-r,0.),2.4),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
+  m.frustumCulled = false; m.renderOrder = 6; w.scene.add(m); return m;
+}
+
+// ------------------------------------------------------------------------------------------------ shapes
+// a rock: a ball pushed about by noise. Smooth normals by default; flat = true for a faceted look.
+export function lump(r, det = 2, amp = 0.6, flat = false, seed = 0) {
+  const g = new THREE.IcosahedronGeometry(r, det), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 1 - amp / 2 + amp * noise2((x * 1.7) / r + 5 + z / r + seed, (y * 1.7) / r + 3 - z / r); p.setXYZ(i, x * f, y * f, z * f); }
+  if (flat) { const q = g.index ? g.toNonIndexed() : g; q.computeVertexNormals(); return q; }
+  const m = mergeVertices(g); m.computeVertexNormals(); return m;
+}
+// icosahedra come unindexed; weld them so normals can be smooth
+function mergeVertices(g) {
+  const p = g.attributes.position, map = new Map(), pos = [], idx = [];
+  for (let i = 0; i < p.count; i++) { const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`; let j = map.get(k); if (j === undefined) { j = pos.length / 3; map.set(k, j); pos.push(p.getX(i), p.getY(i), p.getZ(i)); } idx.push(j); }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setIndex(idx); return o;
+}
+// a faceted crystal standing on its base
+export function crystal(h = 1, r = 0.22, sides = 6) {
+  const g = new THREE.CylinderGeometry(r * 0.55, r, h * 0.78, sides, 1).translate(0, h * 0.39, 0), tip = new THREE.ConeGeometry(r * 0.55, h * 0.22, sides).translate(0, h * 0.89, 0);
+  const m = mergeGeometries([g.toNonIndexed(), tip.toNonIndexed()]); m.computeVertexNormals(); return m;
+}
+// paint a whole geometry one colour (for merged shapes drawn with vertexColors)
+export function tint(g, color) { const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
+export const merged = (parts) => mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+
+// ------------------------------------------------------------------------------------------------ mirrors
+// A flat mirror: renders the scene reflected in a plane into a texture. The deck uses one that follows the ship,
+// water and ice use fixed ones. Sampled in the main pass with uReflM * worldPosition.
+const _n = new V(), _view = new V(), _look = new V(), _tgt = new V(), _rot = new THREE.Matrix4(), _plane = new THREE.Plane(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
+export class Mirror {
+  constructor(w = 768, h = 432) {
+    this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.cam = new THREE.PerspectiveCamera(); this.m = new THREE.Matrix4(); this.point = new V(); this.normal = new V(0, 1, 0); this.ok = false;
+    this.u = { tRefl: { value: this.rt.texture }, uReflM: { value: this.m }, uReflP: { value: this.point }, uReflN: { value: this.normal }, uReflOn: { value: 0 } };
+  }
+  render(gl, scene, camera, hide = []) {
+    const n = _n.copy(this.normal).normalize(), p = this.point, v = this.cam;
+    _view.subVectors(p, camera.position); this.ok = _view.dot(n) < 0; this.u.uReflOn.value = this.ok ? 1 : 0; if (!this.ok) return; // camera is under the mirror
+    _view.reflect(n).negate().add(p);
+    _rot.extractRotation(camera.matrixWorld); _look.set(0, 0, -1).applyMatrix4(_rot).add(camera.position);
+    _tgt.subVectors(p, _look).reflect(n).negate().add(p);
+    v.position.copy(_view); v.up.set(0, 1, 0).applyMatrix4(_rot).reflect(n); v.lookAt(_tgt); v.far = camera.far; v.updateMatrixWorld(); v.projectionMatrix.copy(camera.projectionMatrix);
+    v.projectionMatrix.elements[8] *= -1; // the mirrored view is flipped left to right, so an off-centre window (the lobby shifts the picture clear of its panel) must be flipped too
+    this.m.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(v.projectionMatrix).multiply(v.matrixWorldInverse);
+    // tilt the near plane onto the mirror so nothing behind it is drawn (Lengyel's oblique frustum)
+    _plane.setFromNormalAndCoplanarPoint(n, p).applyMatrix4(v.matrixWorldInverse); _clip.set(_plane.normal.x, _plane.normal.y, _plane.normal.z, _plane.constant);
+    const e = v.projectionMatrix.elements; _q.set((Math.sign(_clip.x) + e[8]) / e[0], (Math.sign(_clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); _clip.multiplyScalar(2 / _clip.dot(_q));
+    e[2] = _clip.x; e[6] = _clip.y; e[10] = _clip.z + 1 - 0.003; e[14] = _clip.w;
+    const was = hide.map((o) => o.visible); for (const o of hide) o.visible = false;
+    const cur = gl.getRenderTarget(); gl.setRenderTarget(this.rt); gl.clear(); gl.render(scene, v); gl.setRenderTarget(cur);
+    hide.forEach((o, i) => (o.visible = was[i])); // as they were: something culled for distance stays culled
+  }
+  dispose() { this.rt.dispose(); }
+}
+// shader snippet for a `final` hook: blends the mirror into a surface. k = strength, wob = distortion in world units
+// reflTap: one sample of the mirror, with very bright things (the sun's disc, lamps) pressed down to about three
+// times white. Without that, the blur below spreads a forty-times-white sun into a flat white blot with a hard edge.
+export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform vec3 uReflP,uReflN;uniform float uReflOn;vec3 reflTap(vec2 uv){vec3 c=clamp(texture2D(tRefl,clamp(uv,0.,1.)).rgb,0.,40.);float m=max(c.r,max(c.g,c.b));return m>1.5?c*((1.5+(m-1.5)/(1.+(m-1.5)*.6))/m):c;}';
+const glslNum = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? v.toFixed(1) : String(v)) : v); // 1 -> "1.0": a bare 1 is an int in GLSL
+export const reflectGlsl = (k, wob, blur = 0.004) => `
+  if (uReflOn > .5) {
+    float dev = abs(dot(vWp - uReflP, uReflN)), al = dot(normalize(vWn), uReflN);
+    float valid = smoothstep(4., .6, dev) * smoothstep(.8, .97, al);
+    vec4 rq = uReflM * vec4(vWp + ${wob}, 1.);
+    if (valid > .001 && rq.w > .001) { // outside the mirror's view the lookup is meaningless (and must never reach the bloom)
+      vec3 vd = normalize(cameraPosition - vWp); float fr = pow(1. - clamp(dot(vd, normalize(vWn)), 0., 1.), 4.);
+      vec2 ruv = rq.xy / rq.w; float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);
+      vec2 rb = vec2(${blur.toFixed(4)}) * (.6 + 2.4 * (1. - fr)); // rougher (more spread) where you look straight down, sharp at a glancing angle
+      vec3 rc = (reflTap(ruv) * 2. + reflTap(ruv + vec2(rb.x, 0.)) + reflTap(ruv - vec2(rb.x, 0.)) + reflTap(ruv + vec2(0., rb.y)) + reflTap(ruv - vec2(0., rb.y))) / 6.;
+      rc = clamp(rc, 0., 40.);
+      outgoingLight = mix(outgoingLight, outgoingLight * .55 + rc, valid * edge * (${glslNum(k)}) * mix(.22, 1., fr));
+    }
+  }`;
+
+// Still or moving water (or ice) with a real reflection. o: { y, size, deep, shallow, ripple, speed, rough, k, frozen }
+export function water(w, o) {
+  const y = o.y ?? 0, size = o.size ?? 9000, mir = w.q > 0 ? new Mirror(...(w.q > 1 ? [960, 540] : [640, 360])) : null;
+  const uni = { uDeep: { value: C(o.deep || '#06324a') }, uShal: { value: C(o.shallow || '#19b7b0') }, uRip: { value: o.ripple ?? 1 }, uSpd: { value: o.speed ?? 1 }, ...(o.uniforms || {}), ...(mir ? mir.u : { uReflOn: { value: 0 }, tRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflP: { value: new V() }, uReflN: { value: new V(0, 1, 0) } }) };
+  const mat = surface(w, new THREE.MeshStandardMaterial({ color: o.deep || '#06324a', roughness: o.rough ?? 0.06, metalness: 0.0, ...(o.p || {}) }), {
+    uniforms: uni, key: 'water-' + w.id + (o.frozen ? 'f' : ''),
+    fpars: REFLECT_PARS + 'uniform vec3 uDeep,uShal;uniform float uRip,uSpd;vec3 wob;' + (o.fpars || ''),
+    color: `{ float tt = uT * uSpd; vec2 p = vWp.xz;
+      float n1 = fb(vec3(p * .05 + vec2(tt * .25, tt * .1), tt * .06)), n2 = fb(vec3(p * .19 - vec2(tt * .2, -tt * .31), 3. + tt * .1));
+      float e = .6; float nx = fb(vec3((p + vec2(e, 0.)) * .19 - vec2(tt * .2, -tt * .31), 3. + tt * .1)) - n2, nz = fb(vec3((p + vec2(0., e)) * .19 - vec2(tt * .2, -tt * .31), 3. + tt * .1)) - n2;
+      wob = vec3(nx, 0., nz) * 26. * uRip + vec3(n1 - .5, 0., n1 - .5) * 2. * uRip;
+      diffuseColor.rgb = mix(uDeep, uShal, smoothstep(.35, .75, n1) * .35); ${o.color || ''} }`,
+    normal: 'normal = normalize(normal + mat3(viewMatrix) * vec3(wob.x, 0., wob.z) * .045);',
+    final: (o.final || '') + reflectGlsl(o.k ?? 0.95, 'wob'),
+  });
+  const m = add(w.scene, new THREE.PlaneGeometry(size, size, 1, 1).rotateX(-Math.PI / 2), mat); m.position.set(w.field.mid.x, y, w.field.mid.z); m.receiveShadow = true; m.frustumCulled = false;
+  if (mir) { mir.point.set(0, y, 0); mir.normal.set(0, 1, 0); w.mirrors.push({ mir, hide: [m], every: 1 }); }
+  w.sea = y; return m;
+}
