@@ -163,7 +163,7 @@ export function buildTrack(w, opt) {
     for (let i = 0; i < 3; i++) { const t = add(g, new THREE.TorusGeometry(25, 0.2, 4, 64), new THREE.MeshBasicMaterial({ color: hdr(l.pad, 1.8), transparent: true })); t.rotation.x = 1.3 + i * 0.35; rings.push(t); }
     tick.push((t) => { moon.rotation.y = t * 0.15; rings.forEach((r, i) => { const k = mod(t * 0.5 + i / 3, 1); r.scale.setScalar(1.5 - k * 0.65); r.material.opacity = Math.sin(k * Math.PI); }); });
   }
-  for (const q of lp.rifts) { const a = w.portal('#8f7bff', 4.6), b = w.portal('#8f7bff', 4.6); w.place(a, q.s, q.x, 3.6); w.place(b, q.s + q.jump, 0, 4); b.scale.setScalar(0.8); S.add(a, b); tick.push((t) => { const on = riftOpen(q, t), k = a.scale.x + ((on ? 1 : 0.12) - a.scale.x) * 0.12; a.scale.setScalar(k); b.scale.setScalar(k * 0.8); }); }
+  for (const q of lp.rifts) { const a = w.portal('#8f7bff', 4.6, 'entry'), b = w.portal('#57d9ff', 4.6, 'exit'); w.place(a, q.s, q.x, 3.6); w.place(b, q.s + q.jump, 0, 4); b.scale.setScalar(0.8); S.add(a, b); tick.push((t) => { const on = riftOpen(q, t), k = a.scale.x + ((on ? 1 : 0.12) - a.scale.x) * 0.12; a.scale.setScalar(k); b.scale.setScalar(k * 0.8); }); }
   for (const z of lp.hazards) hazard(w, z, flat);
 
   // ---------------------------------------------------------------- supports down to the ground, and arches

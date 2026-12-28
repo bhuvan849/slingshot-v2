@@ -20,6 +20,9 @@ const FOG = `
 #ifdef USE_FOG
   { float fd = length(vWp - cameraPosition), fh = exp(-max(vWp.y - uFogY, 0.) * uFogH);
     float ff = 1. - exp(-fd * fd * fogDensity * fogDensity * mix(.2, 1., fh));
+    float lowAir = exp(-max(vWp.y - (uFogY - 14.), 0.) * uFogH * 1.8);
+    float veil = 1. - exp(-fd * fogDensity * .35 * lowAir);
+    ff = clamp(ff + veil * (1. - ff) * .22, 0., .92);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, ff); }
 #endif`;
 
@@ -104,6 +107,8 @@ export function sky(w, l) {
     vec3 d=normalize(vW-cameraPosition);float y=d.y;
     vec3 c=mix(uHor,uMid,smoothstep(0.,.3,y));c=mix(c,uTop,smoothstep(.22,.85,y));c=mix(c,uLow,smoothstep(0.,-.35,y));
     float sd=max(dot(d,uSun),0.);
+    float hz=exp(-abs(y)*10.)*uHaze*.22;
+    c=mix(c,mix(uHor,uSunC*.35,smoothstep(-.1,.55,sd)),hz); // a thin, world-tinted atmosphere gives distant silhouettes a clear depth cue
     c+=uSunC*pow(sd,5.)*uHaze*smoothstep(-.25,.25,y+.1);
     float gb=0.;if(uBand>0.){float bd=dot(d,normalize(vec3(.35,.8,-.48)))*5.5;gb=exp(-bd*bd)*uBand;float bn=fb(d*6.+3.),lane=smoothstep(.3,.62,fb(d*17.+7.));c+=mix(vec3(.3,.36,.66),vec3(.8,.68,.56),bn)*gb*.1*(.3+bn)*lane;} // the galaxy: a faint glow broken by dust lanes, and more stars (below)
     if(uNeb>0.){float nb=smoothstep(.42,.85,fb(d*2.6+vec3(3.,1.,8.)))*uNeb;c+=mix(uNebC,uNebC2,smoothstep(.3,.7,fb(d*4.+2.)))*nb*(.5+fb(d*9.));}

@@ -152,7 +152,7 @@ function addObj(o) {
   const w = G.worlds[o.sec]; o.t0 = G.t; o.life = o.k === 'comet' ? 7 : 6;
   if (w) { // drawn only in a world that is built; the rules apply either way
     const s = G.T.local(o.d, o.sec);
-    if (o.k === 'worm') { o.m = w.portal('#7f8bff', 6); w.place(o.m, s, o.x, 4.4); const b = w.portal('#7f8bff', 6); w.place(b, s + o.len, 0, 4.4); w.scene.add(o.m, b); o.m2 = b; }
+    if (o.k === 'worm') { o.m = w.portal('#8f7bff', 6, 'entry'); w.place(o.m, s, o.x, 4.4); const b = w.portal('#57d9ff', 6, 'exit'); w.place(b, s + o.len, 0, 4.4); w.scene.add(o.m, b); o.m2 = b; }
     if (o.k === 'hole') { // unmistakably a weapon: a black core in a bright spinning accretion ring, with a warning circle on the deck
       o.m = new THREE.Group(); o.m.add(new THREE.Mesh(new THREE.SphereGeometry(2.6, 24, 16), new THREE.MeshBasicMaterial({ color: 0, fog: false })));
       const r = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff9a3c').multiplyScalar(3.2), side: THREE.DoubleSide });

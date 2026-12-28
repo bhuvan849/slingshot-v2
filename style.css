@@ -166,6 +166,9 @@ aside header h1{letter-spacing:-1.5px}
 #ctitle h2{text-shadow:0 3px 24px #050814aa,0 0 36px color-mix(in srgb,var(--accent) 18%,transparent)}
 #cPlace{color:color-mix(in srgb,var(--ink) 78%,var(--accent))}
 #picker{padding:12px 14px 14px;border-left:2px solid color-mix(in srgb,var(--accent) 70%,transparent);background:linear-gradient(90deg,#10162d9c,#10162d24 80%,transparent);backdrop-filter:blur(5px)}
+#worlds button[aria-pressed=true],#routes button[aria-pressed=true]{background:linear-gradient(135deg,#17213a,#263552);color:#fff7e9;border:1px solid var(--accent);box-shadow:inset 3px 0 var(--accent),0 5px 18px #03061188}
+#worlds button[aria-pressed=true]:hover,#routes button[aria-pressed=true]:hover{background:linear-gradient(135deg,#202c4a,#304566)}
+#worlds button[aria-pressed=true] svg,#routes button[aria-pressed=true] svg{filter:drop-shadow(0 0 5px color-mix(in srgb,var(--accent) 48%,transparent))}
 #speed[data-state=boost] b{color:#ffd29a;text-shadow:0 0 22px #ff9c4c88}
 #speed[data-state=drift] b{color:#d6c5ff;text-shadow:0 0 22px #a786ff88}
 #speed[data-state=boost] #bar i{filter:drop-shadow(0 0 8px #ff985f)}

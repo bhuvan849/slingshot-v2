@@ -42,10 +42,22 @@ export class World {
   // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
   place(o, s, x, h) { const fr = this.fr; this.loop.pos(s, x, h, o.position, fr); this.m4.makeBasis(fr.R, fr.U, fr.T.clone().negate()); o.quaternion.setFromRotationMatrix(this.m4); return o; }
   // a swirling disc: rifts, wormholes
-  portal(color, r = 5) {
-    const g = new THREE.Group(), u = { uC: { value: kit.C(color) }, uO: { value: 1 } }; g.uO = u.uO;
-    kit.add(g, new THREE.CircleGeometry(r, 48), kit.glowMat(this, `vec2 p=(vUv-.5)*2.;float r=length(p),a=atan(p.y,p.x);float s=ns(vec3(cos(a+r*5.-uT*4.)*2.4,sin(a+r*5.-uT*4.)*2.4,r*4.-uT*3.));vec3 c=mix(vec3(.01,.01,.04),uC*2.2,pow(s,2.)*smoothstep(0.,.6,r));c+=vec3(1.)*smoothstep(.2,0.,r)*1.6;c+=uC*3.*smoothstep(.86,1.,r);gl_FragColor=vec4(c,uO*smoothstep(1.,.97,r));`, u, { pre: 'uniform vec3 uC;uniform float uO;', p: { transparent: true, side: kit.D2, depthWrite: false } }));
-    kit.add(g, new THREE.TorusGeometry(r + 0.3, 0.35, 6, 40), new THREE.MeshBasicMaterial({ color: kit.hdr(color, 2.4) })); return g;
+  portal(color, r = 5, role = 'entry') {
+    const exit = role === 'exit', tint = exit ? '#57d9ff' : color;
+    const g = new THREE.Group(), u = { uC: { value: kit.C(color) }, uExit: { value: exit ? 1 : 0 }, uO: { value: 1 } }; g.uO = u.uO; g.userData.portalRole = role;
+    kit.add(g, new THREE.CircleGeometry(r, 48), kit.glowMat(this, `
+      vec2 p=(vUv-.5)*2.;float rr=length(p),a=atan(p.y,p.x),dir=mix(1.,-1.,uExit);
+      float spiral=ns(vec3(cos(a+rr*6.+uT*2.7*dir)*2.7,sin(a+rr*6.+uT*2.7*dir)*2.7,rr*5.-uT*3.2*dir));
+      float strands=pow(max(spiral,0.),2.2)*smoothstep(.08,.68,rr);
+      float rings=1.-smoothstep(.02,.13,abs(sin(rr*28.-uT*4.2*dir)));
+      float core=1.-smoothstep(0.,.32,rr),rim=smoothstep(.78,.98,rr);
+      vec3 entry=mix(vec3(.008,.012,.04),uC*(.35+2.1*strands+1.3*rings),smoothstep(.02,.9,rr));
+      vec3 exitC=mix(vec3(.012,.028,.06),mix(uC,vec3(.4,.88,1.2),.62)*(.55+1.5*strands+1.1*rings),smoothstep(.02,.9,rr));
+      vec3 c=mix(entry,exitC,uExit);c+=mix(uC,vec3(.72,.94,1.4),uExit)*(core*(.9+1.7*uExit)+rim*1.8);
+      float alpha=1.-smoothstep(.96,1.,rr);gl_FragColor=vec4(c,uO*alpha);`, u, { pre: 'uniform vec3 uC;uniform float uExit,uO;', p: { transparent: true, side: kit.D2, depthWrite: false } }));
+    kit.add(g, new THREE.TorusGeometry(r + 0.3, 0.35, 6, 40), new THREE.MeshBasicMaterial({ color: kit.hdr(tint, exit ? 3 : 2.4) }));
+    if (exit) { const halo = kit.add(g, new THREE.TorusGeometry(r + 1.05, 0.12, 5, 48), new THREE.MeshBasicMaterial({ color: kit.hdr('#b8f2ff', 1.8), transparent: true, opacity: 0.72 })); halo.rotation.z = Math.PI / 12; }
+    return g;
   }
   // The sky and far bodies as an environment map, so every glossy surface reflects this place.
   bake(gl) {
