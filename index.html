@@ -18,7 +18,7 @@
 <div id="boot"><h1>Slingshot</h1><p id="bootMsg">Loading the flight engine</p></div>
 
 <main id="lobby">
-  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="gfxBtn" class="ghost">Graphics</button><button id="mute" class="ghost" aria-pressed="false">Sound on</button></div></header>
+  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="gfxBtn" class="ghost">Graphics</button><button id="mute" class="ghost">Sound</button></div></header>
   <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><dl id="facts"></dl></section>
   <div id="stage" aria-hidden="true"></div>
   <aside id="panel">
@@ -80,8 +80,12 @@
 <div id="filmBar"><b id="filmTag">Replay</b><label id="lensL">Lens <input id="lensR" type="range" min="14" max="90" value="44"></label><div class="seg" id="looks" role="group" aria-label="Look"></div><button id="snap" class="big">Save photo</button><button id="filmPhoto" class="ghost">Photo mode</button><button id="filmX" class="ghost">Close</button></div>
 
 <div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Back to grid</button></div></div></div>
-<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="cam2" class="ghost">Change camera</button><button id="gfx2" class="ghost">Graphics</button><button id="photo" class="ghost">Photo mode</button><button id="mute2" class="ghost">Sound on</button><button id="leave" class="ghost">Leave race</button></div></div></div>
+<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="cam2" class="ghost">Change camera</button><button id="gfx2" class="ghost">Graphics</button><button id="photo" class="ghost">Photo mode</button><button id="mute2" class="ghost">Sound</button><button id="leave" class="ghost">Leave race</button></div></div></div>
 <div id="gfx" class="over" hidden><div><h2 id="gfxH">Graphics</h2><p id="picNote"></p><div id="pic" role="group" aria-labelledby="gfxH"></div><div class="row"><button id="gfxX" class="big">Done</button></div></div></div>
+<div id="snd" class="over" hidden><div><h2 id="sndH">Sound</h2>
+  <div class="seg" role="group" aria-labelledby="sndH"><button id="sndOn" type="button">On</button><button id="sndOff" type="button">Off</button></div>
+  <div class="vols"><label for="v_music">Music</label><input id="v_music" type="range" min="0" max="100"><output></output><label for="v_fx">Effects</label><input id="v_fx" type="range" min="0" max="100"><output></output><label for="v_engine">Engines</label><input id="v_engine" type="range" min="0" max="100"><output></output></div>
+  <div class="row"><button id="sndX" class="big">Done</button></div></div></div>
 <div id="help" class="over" hidden><div>
   <h2>How to fly</h2>
   <table><tbody>

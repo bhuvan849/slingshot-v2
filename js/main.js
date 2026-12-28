@@ -14,7 +14,7 @@ import { Post } from './post.js';
 import { Cinema, INTRO, COUNT } from './cinema.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
-import { $, buildLobby, drawLobby, drawGfx, drawHud, drawResults, count, theme, say, mapInit, mapDraw, POINTS } from './ui.js';
+import { $, buildLobby, drawLobby, drawGfx, drawSound, drawHud, drawResults, count, theme, say, mapInit, mapDraw, POINTS } from './ui.js';
 
 const V = THREE.Vector3, now = () => performance.now();
 const touch = matchMedia('(pointer:coarse)').matches;
@@ -28,6 +28,7 @@ const G = {
   sel: { c: 0, b: 5, k: 1, l: COURSES[0].laps, t: 0, ...store.get('sel', {}) }, net: new Net(), sound: new Sound(),
   T: null, worlds: [], world: null, sec: 0, ts: 1, buildQ: [], hyFade: 0, errors: [],
 };
+{ const s = store.get('snd', {}); G.sound.on = s.on !== false; for (const k in G.sound.vol) if (Number.isFinite(s[k])) G.sound.vol[k] = clamp(s[k], 0, 1); }
 G.calm = store.get('calm', matchMedia('(prefers-reduced-motion:reduce)').matches); G.sel.t = 0; G.sel.c = clamp(G.sel.c | 0, 0, COURSES.length - 1); window.slingshot = G; // slingshot.lab has hooks for testing
 addEventListener('error', (e) => G.errors.push(String(e.message)));
 
@@ -76,7 +77,7 @@ function setActive(k) {
   const w = getWorld(k); G.world?.veil(false); w.veil(false); G.sec = k; G.world = w; post.setScene(w.scene); w.scene.add(fx.o);
   const air = w.look.ambient;
   fx.setAmbient(air ? { ...air, count: Math.round(air.count * (post.q > 1 ? 1 : post.q > 0 ? 0.65 : 0.35)) } : null);
-  theme(w.look); mapInit(w.loop); G.sound.song = LOCATIONS[w.id].music; G.sound.atmosphere(w.id); director.cue('cut');
+  theme(w.look); mapInit(w.loop); G.sound.atmosphere(w.id); director.cue('cut');
   for (const e of G.ents.values()) e.trail?.reset();
 }
 // the worlds a route needs after its first: queued, and built where a hitch cannot be seen (see frame())
@@ -96,7 +97,7 @@ G.setPic = (v) => {
     for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.contact?.removeFromParent(); e.wake?.o.removeFromParent(); e.tag?.removeFromParent(); }
     if (G.mode === 'lobby') { showCourse(G.sel.c); lobbyShips(); }
     else { // in a race: the same place, built again, with what is lying on the track put back into it
-      G.worlds = []; const song = G.sound.song; setActive(G.sec); G.sound.song = song; if (taken) G.world.taken?.set(taken);
+      G.worlds = []; setActive(G.sec); if (taken) G.world.taken?.set(taken);
       for (const o of G.objs) if (o.m) { o.m.removeFromParent(); o.m2?.removeFromParent(); if (o.sec === G.sec) { G.world.scene.add(o.m); if (o.m2) G.world.scene.add(o.m2); } }
       if (G.T.multi) { const nx = (G.sec + 1) % G.T.n; if (nx !== G.sec) G.buildQ = [nx]; } last = now();
     }
@@ -219,7 +220,7 @@ function apply([, k, owner, d, x, target, len, sec]) {
   if (!['worm', 'hole', 'comet'].includes(k) || G.objs.length > 40) return;
   addObj({ k, owner, d, x, target, sec, len: clamp(num(len, 400), 50, 600) });
   if (sec === G.sec && (!G.my || Math.abs(G.my.p.d - d) < 300)) G.sound.play(k === 'worm' ? 'respawn' : k);
-  if (k === 'comet' && target === G.net.id) say('Comet inbound');
+  if (k === 'comet' && target === G.net.id) { say('Comet inbound'); G.sound.play('alert'); }
 }
 function useItem(e, list) {
   const p = e.p, k = p.item, T = G.T; if (!k || p.warp > 0 || p.fall > 0 || p.spin > 0 || p.hyp > 0) return;
@@ -272,7 +273,7 @@ const keys = new Set(), inp = { steer: 0, gas: false, brake: false, drift: false
 const MAP = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ShiftLeft: 's', ShiftRight: 's', KeyX: 's', KeyC: 'c' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return; const m = MAP[e.code]; if (G.mode === 'race' && (m || e.code === 'Space')) e.preventDefault();
-  if (m) keys.add(m); if (e.repeat) return; if (e.code === 'KeyM') toggleSound(); if (e.code === 'KeyV' && G.mode === 'race') G.cycleView(); if (e.code === 'Escape') { if (!$('gfx').hidden) $('gfx').hidden = true; else if (!$('help').hidden) $('help').hidden = true; else if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); else if (cinema.kind === 'intro') skipIntro(); else if (G.mode === 'race' && $('sheet').hidden) pause($('pause').hidden); }
+  if (m) keys.add(m); if (e.repeat) return; if (e.code === 'KeyM') toggleSound(); if (e.code === 'KeyV' && G.mode === 'race') G.cycleView(); if (e.code === 'Escape') { if (!$('gfx').hidden) $('gfx').hidden = true; else if (!$('snd').hidden) $('snd').hidden = true; else if (!$('help').hidden) $('help').hidden = true; else if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); else if (cinema.kind === 'intro') skipIntro(); else if (G.mode === 'race' && $('sheet').hidden) pause($('pause').hidden); }
   if (e.code === 'Space' && G.mode === 'race' && cinema.kind === 'intro') skipIntro(); else if (e.code === 'Space' && G.mode === 'race' && !G.spec && !cinema.kind) fireMine(); if (G.mode === 'race' && G.spec && (m === 'l' || m === 'r')) { const l = ranking(); G.focus = l[mod(l.indexOf(G.focus) + (m === 'r' ? 1 : -1), l.length)]; }
 });
 addEventListener('keyup', (e) => { const m = MAP[e.code]; if (m) keys.delete(m); }); addEventListener('blur', () => keys.clear());
@@ -304,7 +305,7 @@ function newRace(c = G.sel.c) {
   for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } begin({ i: id, c, l: G.sel.l, k: G.sel.k, g: ids, o: G.net.id }, now() + (COUNT + (G.calm ? 0 : INTRO)) * 1000);
 }
 function begin(race, go, watch) {
-  cinema.end();  $('sheet').hidden = $('pause').hidden = $('help').hidden = $('gfx').hidden = true; clearEnts(); clearObjs();
+  cinema.end();  $('sheet').hidden = $('pause').hidden = $('help').hidden = $('gfx').hidden = $('snd').hidden = true; clearEnts(); clearObjs();
   G.T = new Track(COURSES[race.c]); G.worlds = []; setActive(0); G.buildQ = aheadOf(G.T); G.world.taken.fill(0);
   cinema.podDone = false; Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, awarded: false, hyFade: 0, rear: false, calmTill: 12, auth: race.o });
   G.seen.clear(); for (const [k, q] of humans()) G.seen.set(k, Math.max(0, ...(q.pr.ev || []).filter(() => q.pr.R === race.i).map((e) => num(e[0]))));
@@ -315,12 +316,12 @@ function begin(race, go, watch) {
     else { const q = G.net.peers.get(id)?.pr || {}; e = ent(id, q.n, q.k, q.c); }
     place(e.p, G.T, -14 - n * 8, n % 2 ? 6.5 : -6.5); G.ents.set(id, e);
   });
-  G.spec = !G.my; G.focus = G.my || [...G.ents.values()][0]; $('lobby').hidden = true; $('hud').hidden = false; $('touch').hidden = G.spec; $('rear').hidden = true; frameView(); director.cue('cut'); G.sound.drive = 1; G.sound.boot(); document.activeElement?.blur(); send(true);
+  G.spec = !G.my; G.focus = G.my || [...G.ents.values()][0]; $('lobby').hidden = true; $('hud').hidden = false; $('touch').hidden = G.spec; $('rear').hidden = true; frameView(); director.cue('cut'); G.sound.drive = 0; G.sound.boot(); document.activeElement?.blur(); send(true);
   cinema.start(); if (go - now() > (COUNT + 1) * 1000) { /* the fly-past has its own title */ } else if (G.spec) say(touch ? 'Watching the race' : 'Watching. Left or Right changes ship', 3000); else say(COURSES[race.c].name, Math.max(600, Math.min(1800, go - now() - 3100))); // gone before the countdown numbers appear
 }
 function toLobby() {
   if (G.race && G.sel.c === G.race.c && G.done) setSel({ c: (G.sel.c + 1) % COURSES.length }); cinema.end(); clearObjs(); clearEnts(); Object.assign(G, { mode: 'lobby', race: null, my: null, focus: null, spec: false, rear: false });
-  $('sheet').hidden = $('pause').hidden = true; $('hud').hidden = true; $('lobby').hidden = false; $('dil').style.opacity = 0; $('rear').hidden = true; G.sound.drive = 0; G.sound.engine(0, 0, 0, false); showCourse(G.sel.c); frameView(); lobbyShips(); drawLobby(G); send(true);
+  $('sheet').hidden = $('pause').hidden = true; $('hud').hidden = true; $('lobby').hidden = false; $('dil').style.opacity = 0; $('rear').hidden = true; G.sound.rest(); showCourse(G.sel.c); frameView(); lobbyShips(); drawLobby(G); send(true);
 }
 const alone = () => ![...G.ents.values()].some((e) => !e.bot && e !== G.my && !e.gone);
 function pause(on) { G.paused = on && alone(); $('pause').hidden = !on; $('pNote').textContent = on ? (G.paused ? 'The race is paused.' : 'Other pilots are still racing, so the clock keeps running.') : ''; }
@@ -398,8 +399,8 @@ function simulate(dt) {
     for (const e of all) {
       if (!isMine(e)) continue; const p = e.p, me = e === G.my, cb = (k, v) => cue(e, k, v), auto = !me || e.fin || G.auto; p.top = e.bot ? e.sk * (lead ? 1 + clamp((lead.p.d - p.d) / 1600, -0.07, 0.07) : 1) : 1;
       const i = auto ? drive(p, T, t, me ? 0.2 : e.lane, me ? 1 : e.sk) : inp; if (e.fin) { p.top = 0.7; p.item = null; } step(p, i, DT, T, t, cb); if (!e.fin) interact(p, e.id, G.objs, all, DT, T, cb);
-      const lap = Math.floor(p.d / T.L); if (lap > e.lap) { const lt = t - e.lapT; if (e.lap >= 0 && t > 3) { e.best = Math.min(e.best || 9e9, lt * 1000); if (me && !G.auto) { const id = COURSES[G.race.c].id; if (lt * 1000 < (G.best[id] || 9e9)) { G.best[id] = Math.round(lt * 1000); store.set('best', G.best); } } if (me && lap < G.race.l) { G.sound.play('lap'); say(lap === G.race.l - 1 ? 'Final lap' : `Lap ${lap + 1}`, 1300); } } e.lap = lap; e.lapT = t; }
-      if (!e.fin && p.d >= G.race.l * T.L) { e.fin = Math.round(t * 1000); if (me) { const r = 1 + all.filter((q) => q !== e && q.fin && q.fin < e.fin).length; say(r === 1 ? 'You win' : `Finished ${r}${[, 'st', 'nd', 'rd'][r] || 'th'}`, 2600); G.sound.play('win'); send(true); } }
+      const lap = Math.floor(p.d / T.L); if (lap > e.lap) { const lt = t - e.lapT; if (e.lap >= 0 && t > 3) { e.best = Math.min(e.best || 9e9, lt * 1000); if (me && !G.auto) { const id = COURSES[G.race.c].id; if (lt * 1000 < (G.best[id] || 9e9)) { G.best[id] = Math.round(lt * 1000); store.set('best', G.best); } } if (me && lap < G.race.l) { G.sound.play(lap === G.race.l - 1 ? 'final' : 'lap'); G.sound.play('cheer', 1); say(lap === G.race.l - 1 ? 'Final lap' : `Lap ${lap + 1}`, 1300); } } e.lap = lap; e.lapT = t; }
+      if (!e.fin && p.d >= G.race.l * T.L) { e.fin = Math.round(t * 1000); if (me) { const r = 1 + all.filter((q) => q !== e && q.fin && q.fin < e.fin).length; say(r === 1 ? 'You win' : `Finished ${r}${[, 'st', 'nd', 'rd'][r] || 'th'}`, 2600); G.sound.play(r === 1 ? 'win' : 'done'); G.sound.play('cheer', 1); send(true); } }
     }
   }
   for (const e of all) { if (e.bot && isMine(e) && e.p.item && G.t > e.use && !e.fin) useItem(e, list); if (G.auto && e === G.my && e.p.item && G.t > e.use) useItem(e, list); if (!isMine(e)) glide(e, dt); }
@@ -426,7 +427,10 @@ function frame() {
       const lp = G.T.loops[p.sec], s = G.T.local(p.d, p.sec); let k = 0; for (const [s0, len] of G.world.runs || []) if (s > s0 - 1 && s < s0 + len + 20) k = 1 + Math.floor((s - s0 + 1) / 21) + Math.round(s0) * 100;
       for (const a of lp.arches) if (s > a && s < a + 40) k = -1 - Math.round(a); if (k !== G.gate0) { G.gate0 = k; if (k && p.vs > 50 && p.hyp <= 0 && !G.paused) G.sound.play('gate', clamp(p.vs / 130, 0.3, 1.2)); }
     }
-    G.sound.engine(p.vs, p.boost > 0, !p.ground, !G.paused && $('sheet').hidden && p.hyp <= 0);
+    { // what the ears get: your engine, the wind, the rail, the two rivals nearest to you
+      const riv = []; for (const e of G.ents.values()) { const o = e.p, q = o.d - p.d; if (e !== G.focus && !e.gone && o.sec === p.sec && Math.abs(q) < 110 && o.hyp <= 0 && o.warp <= 0) riv.push({ id: e.id, kind: e.kind, q, x: o.x - p.x, dv: o.vs - p.vs, v: o.vs }); } riv.sort((a, b) => Math.abs(a.q) - Math.abs(b.q));
+      G.sound.frame({ on: !G.paused && $('sheet').hidden && p.hyp <= 0 && cinema.kind !== 'photo' && cinema.kind !== 'intro', t: G.t, v: p.vs, boost: p.boost > 0, air: !p.ground && !p.fly, thr: G.t < 0 ? (inp.gas && !touch ? 0.9 : 0.15) : cinema.kind === 'replay' ? 1 : p.thr, drift: p.drift, charge: p.charge, scr: p.scr, kind: G.focus.kind, draft: p.draft, last: G.race.l > 1 && p.d >= (G.race.l - 1) * G.T.L && !G.done, hyper: p.hyp > 0, quiet: G.paused, riv });
+    }
   } else { G.t = 0; lobbySync(); }
   // Worlds that will be needed soon are prepared where a pause cannot be seen: the lobby, the countdown, the
   // light-speed tunnel. One at a time: the build blocks for a moment, the shaders then compile in the background,
@@ -467,8 +471,13 @@ function frame() {
 }
 
 // ------------------------------------------------------------------ page wiring
-function toggleSound() { const off = G.sound.on; G.sound.boot(); G.sound.mute(off); for (const id of ['mute', 'mute2']) { $(id).textContent = off ? 'Sound off' : 'Sound on'; $(id).setAttribute('aria-pressed', off); } }
-$('mute').onclick = $('mute2').onclick = toggleSound; $('go').onclick = () => { G.sound.boot(); const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
+const saveSound = () => store.set('snd', { on: G.sound.on, ...G.sound.vol });
+function setSound(on) { G.sound.mute(!on); G.sound.boot(); saveSound(); drawSound(G); if (on) G.sound.play('click'); }
+const toggleSound = () => setSound(!G.sound.on);
+for (const id of ['mute', 'mute2']) $(id).onclick = () => { $('snd').hidden = false; drawSound(G); $('sndX').focus({ preventScroll: true }); }; $('sndX').onclick = () => { $('snd').hidden = true; }; $('sndOn').onclick = () => setSound(true); $('sndOff').onclick = () => setSound(false);
+for (const k of ['music', 'fx', 'engine']) { $('v_' + k).oninput = (e) => { G.sound.boot(); G.sound.setVol({ [k]: e.target.value / 100 }); if (!G.sound.on) setSound(true); drawSound(G); }; $('v_' + k).onchange = () => { saveSound(); if (k === 'fx') G.sound.play('crate'); if (k === 'engine') G.sound.play('turbo', 2); }; }
+for (const n of ['pointerdown', 'keydown']) addEventListener(n, () => { if (G.sound.on) G.sound.boot(); }, { passive: true }); // browsers allow sound only after a tap or a key
+drawSound(G); $('go').onclick = () => { G.sound.boot(); const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
 $('camBtn').onclick = $('cam2').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('again').onclick = () => { const c = (G.race.c + 1) % COURSES.length; setSel({ c }); newRace(c); };
 $('replay').onclick = () => { cinema.replay(); frameView(); }; $('filmX').onclick = () => { if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); frameView(); }; $('photo').onclick = $('photo2').onclick = $('filmPhoto').onclick = () => cinema.photo(true); $('card').onclick = () => skipIntro();
 for (const id of ['gfxBtn', 'gfx2']) $(id).onclick = () => { $('gfx').hidden = false; drawGfx(G); $('gfxX').focus({ preventScroll: true }); }; $('gfxX').onclick = () => { $('gfx').hidden = true; };
@@ -478,7 +487,7 @@ const clean = (s) => s.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), go
 $('priv').onclick = () => goGrid(G.net.grid === 'open' ? `${pick(['vega', 'rigel', 'altair', 'deneb', 'mira', 'spica', 'atlas', 'lyra'])}-${100 + Math.floor(Math.random() * 900)}` : 'open'); $('join').onsubmit = (e) => { e.preventDefault(); const g = clean($('code').value); if (g) goGrid(g); };
 $('invite').onclick = async () => { const g = G.net.grid, t = window.claude?.use ? (g === 'open' ? 'Race me in Slingshot: open the game page and press Start.' : `Race me in Slingshot: open the game page and join grid ${g}`) : location.href; try { await navigator.clipboard.writeText(t); $('invite').textContent = 'Copied'; } catch { $('invite').textContent = g === 'open' ? 'Share this page' : 'Grid code: ' + g; } setTimeout(() => ($('invite').textContent = 'Copy invite'), 2500); };
 addEventListener('hashchange', () => { const g = clean(location.hash.slice(1)) || 'open'; if (g !== G.net.grid) G.net.switch(g); });
-document.addEventListener('visibilitychange', () => { G.away = document.hidden; if (!G.away) catchUp(); send(true); });
+document.addEventListener('visibilitychange', () => { G.away = document.hidden; G.sound.sleep(document.hidden); if (!G.away) catchUp(); send(true); });
 
 cinema = new Cinema(G, director, fx, post, { alone, frameView, pause });
 

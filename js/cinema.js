@@ -71,7 +71,7 @@ export class Cinema {
     { // paper, turning as it falls, for as long as the picture is up
       const n = 320, geo = new THREE.InstancedBufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3)); geo.setIndex([0, 1, 2, 0, 2, 3]); const s = new Float32Array(n * 4), c = new Float32Array(n * 3), cols = [w.look.accent, w.look.glow, w.look.pad, '#ffffff', ...top.map((e) => COLORS[e.color])].map((q) => new THREE.Color(q)); for (let i = 0; i < n; i++) { s.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4); const q = cols[i % cols.length]; c.set([q.r, q.g, q.b], i * 3); } geo.setAttribute('aS', new THREE.InstancedBufferAttribute(s, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(c, 3)); geo.instanceCount = n; this.cu = { uT: { value: 0 } };
       const m = put(new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: this.cu, side: THREE.DoubleSide, vertexShader: 'attribute vec4 aS;attribute vec3 aC;uniform float uT;varying vec3 vC;void main(){float t=uT*(.13+.07*aS.w)+aS.y,y=1.-fract(t),on=step(1.,t+step(.0,uT-1.)*1.);float a=uT*(3.+5.*aS.w)+aS.x*40.,b=uT*(2.+3.*aS.z)+aS.y*30.;vec3 p=position*vec3(.42,.26,1.)*(.7+.6*aS.z);p.yz=mat2(cos(a),sin(a),-sin(a),cos(a))*p.yz;p.xy=mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy;vC=aC*(.55+.6*abs(cos(a)));p+=vec3((aS.x-.5)*38.+sin(uT*1.3+aS.z*20.)*1.4,y*22.-1.,(aS.z-.5)*26.+cos(uT+aS.x*20.));gl_Position=projectionMatrix*modelViewMatrix*vec4(p*on,1.);}', fragmentShader: 'varying vec3 vC;void main(){gl_FragColor=vec4(vC,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })), 0, 0); m.frustumCulled = false; }
-    this.pod = { g, ships, S0, t: 0 }; this.set('podium'); this.G.sound.play('win');
+    this.pod = { g, ships, S0, t: 0 }; this.set('podium'); this.G.sound.play('cheer', 1);
   }
 
   // ---------------------------------------------------------------- photo mode
@@ -95,7 +95,7 @@ export class Cinema {
       P.sharp = false; P.k = k; P.size(); this.hooks.frameView(); if (!b) return; const file = new File([b], name, { type: 'image/png' });
       if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
       const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); $('snap').textContent = 'Saved'; setTimeout(() => ($('snap').textContent = 'Save photo'), 1500);
-    }, 'image/png'); this.G.sound.play('beep'); this.director.lens.flash = 0.6;
+    }, 'image/png'); this.G.sound.play('shutter'); this.director.lens.flash = 0.6;
   }
 
   // ---------------------------------------------------------------- the cameras. Returns true if it has placed the camera this frame.

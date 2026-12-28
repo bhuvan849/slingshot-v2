@@ -18,6 +18,9 @@ stretches of free flight, and power-ups.
 
 - Each race opens with a fly-past of the course (press Space or tap to skip it when you race alone). After the finish
   you can watch a replay of the best moments, and photo mode, in the race menu or a replay, saves a picture.
+- Every sound and all fourteen tunes are original: the game's own code makes them when it starts, so there are no
+  recordings or samples from anywhere else. Sound (top of the lobby, and in the race menu) has separate volumes for
+  music, effects and engines; M turns it all on or off.
 
 Built with [three.js](https://threejs.org) and [Trystero](https://github.com/dmotz/trystero), both MIT licensed.
 Fonts from Google Fonts.

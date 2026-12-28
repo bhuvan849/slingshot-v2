@@ -74,6 +74,7 @@ export function drawGfx(G) { // the Graphics sheet: the preset in use, and what 
   const p = G.dev.post, name = ['Low', 'Medium', 'High'][p.q]; for (const b of $('pic').children) b.setAttribute('aria-pressed', b.dataset.v === String(G.pic));
   $('picNote').textContent = `Now drawing ${p.w} × ${p.h} at ${Math.round(G.fps)} frames a second.` + (G.pic !== 'auto' ? '' : p.lowered ? ` Auto went down to ${name} because frames were slow.` : ` Auto is using ${name}.`);
 }
+export function drawSound(G) { const s = G.sound; $('sndOn').setAttribute('aria-pressed', s.on); $('sndOff').setAttribute('aria-pressed', !s.on); for (const id of ['mute', 'mute2']) $(id).textContent = s.on ? 'Sound' : 'Sound off'; for (const k in s.vol) { const v = Math.round(s.vol[k] * 100), i = $('v_' + k); if (+i.value !== v) i.value = v; i.nextElementSibling.textContent = v; } }
 let shown = -1;
 export function drawLobby(G) {
   const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], s = SHIPS[G.me.kind], route = c.kind === 'route';
