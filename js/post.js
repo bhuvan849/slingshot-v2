@@ -148,9 +148,17 @@ export class Post {
   }
   // average milliseconds a frame of the current view costs on the GPU
   bench(world, lens, n = 30) {
-    const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), f = () => { this.render(world, lens, 1, null); gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); };
-    gl.info.autoReset = false; gl.info.reset(); f(); const calls = gl.info.render.calls, triangles = gl.info.render.triangles; gl.info.autoReset = true;
-    f(); const t = performance.now(); for (let i = 0; i < n; i++) f();
-    return { ms: +((performance.now() - t) / n).toFixed(2), calls, triangles, tier: this.q, ratio: this.ratio, w: innerWidth, h: innerHeight };
+    const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), frames = Math.max(10, n | 0), samples = [], f = () => { this.render(world, lens, 1, null); gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); };
+    const autoReset = gl.info.autoReset; let calls = 0, triangles = 0;
+    try {
+      gl.info.autoReset = false;
+      for (let run = 0; run < 3; run++) {
+        for (let warm = 0; warm < 3; warm++) f();
+        gl.info.reset(); f(); if (run === 0) { calls = gl.info.render.calls; triangles = gl.info.render.triangles; }
+        gl.info.reset(); const t = performance.now(); for (let i = 0; i < frames; i++) f(); samples.push((performance.now() - t) / frames);
+      }
+    } finally { gl.info.autoReset = autoReset; }
+    samples.sort((a, b) => a - b); const median = samples[1];
+    return { ms: +median.toFixed(2), runsMs: samples.map((v) => +v.toFixed(2)), calls, triangles, tier: this.q, ratio: this.ratio, w: innerWidth, h: innerHeight };
   }
 }

@@ -51,7 +51,10 @@ export function buildTrack(w, opt) {
       diffuseColor.rgb = dkc;
       // light strips inside each edge band, and studs along the lane lines
       dkGlow = smoothstep(.2 + dfw, .1, abs(dka - (dkw - 2.5)));
-      dkGlow += smoothstep(.34, .12, length(vec2(mod(dks, 9.) - 4.5, mod(dkx + dkw * .5, dkw * .3334) - dkw * .1667))) * step(dka, dkw - 3.) * smoothstep(1.2, .4, dfs);`,
+      dkGlow += smoothstep(.34, .12, length(vec2(mod(dks, 9.) - 4.5, mod(dkx + dkw * .5, dkw * .3334) - dkw * .1667))) * step(dka, dkw - 3.) * smoothstep(1.2, .4, dfs);
+      // A second, softer pulse runs along the inside of a bend to point out its apex.
+      float dkInside = smoothstep(.0032, .005, abs(dkk)) * smoothstep(dkw * .38, dkw * .82, dkx * sign(dkk));
+      float dkFlow = step(.52, fract(dks / 8. - uT * .28)); dkGlow += dkInside * dkFlow * .65;`,
     rough: 'roughnessFactor = clamp(mix(roughnessFactor + .12 * hs(vec3(dkCell, 4.)) - .04, .6, dkSeam), .04, 1.);',
     emissive: 'totalEmissiveRadiance += uG * dkGlow;',
     // The sun's own glint on the deck is held to uGlint times white (look.deckGlint), with a soft shoulder from half

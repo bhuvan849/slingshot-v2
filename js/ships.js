@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const COLORS = ['#ff4b2e', '#19b8d6', '#ffc531', '#f4efe4', '#3ddc84', '#ff5fa2', '#7c6bff', '#ff8a1f'];
-const hdr = (c, k) => new THREE.Color(c).multiplyScalar(k), PI = Math.PI;
+const hdr = (c, k) => new THREE.Color(c).multiplyScalar(k), PI = Math.PI, BOOST = new THREE.Color('#ffb04a');
 const NOISE = `float hs(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hs(i),hs(i+vec3(1,0,0)),f.x),mix(hs(i+vec3(0,1,0)),hs(i+vec3(1,1,0)),f.x),f.y),mix(mix(hs(i+vec3(0,0,1)),hs(i+vec3(1,0,1)),f.x),mix(hs(i+vec3(0,1,1)),hs(i+vec3(1,1,1)),f.x),f.y),f.z);}`;
 
@@ -37,7 +37,7 @@ const HULLS = [
     dark: [...both(tube(0.4, 0.46, 2.3, 1.05, 0.08, 1.75, 12)), box(0.5, 0.1, 1.6, 0, -0.26, 0.2), ...both(plate([[3.1, 1.5], [3.4, 1.9], [3.4, 2.6], [3.1, 2.45]], 0.5, 0.16))],
     chrome: [...both(new THREE.TorusGeometry(0.44, 0.06, 6, 18).translate(1.05, 0.08, 2.92)), tube(0.02, 0.14, 0.9, 0, 0.12, -3.7, 8)],
     glass: [ball(0.36, 0.3, 1.0, 0, 0.42, -1.0)],
-    glow: [box(0.07, 0.04, 2.2, 0, 0.56, 0.9), ...both(box(1.6, 0.03, 0.08, 1.9, 0.19, 2.2))],
+    glow: [box(0.07, 0.04, 2.2, 0, 0.56, 0.9), box(0.58, 0.035, 0.1, 0, 0.72, -1.08), ...both(box(1.6, 0.03, 0.08, 1.9, 0.19, 2.2))],
     engines: [[-1.05, 0.08, 2.95, 0.36], [1.05, 0.08, 2.95, 0.36]], pads: [[-1.7, -0.08, 0.9], [1.7, -0.08, 0.9], [0, -0.3, -1.6]],
     flaps: [[1.9, 0.02, 2.3, 2.2], [-1.9, 0.02, 2.3, 2.2]], brakes: [[0.8, 0.5, 1.0], [-0.8, 0.5, 1.0]],
   }),
@@ -46,7 +46,7 @@ const HULLS = [
     dark: [...both(tube(0.5, 0.58, 1.9, 1.55, 0.05, 2.6, 12)), ...both(box(0.2, 0.9, 0.9, 1.55, 0.78, 2.45)), box(1.0, 0.3, 0.2, 0, 0.42, -1.72), ...both(box(0.95, 0.12, 1.8, 1.55, -0.3, -1.2))],
     chrome: [...both(new THREE.TorusGeometry(0.56, 0.07, 6, 20).translate(1.55, 0.05, 3.58)), ...both(box(0.1, 0.1, 4.6, 1.99, 0.3, 0.1))],
     glass: [ball(0.46, 0.3, 0.95, 0, 0.82, -0.7)],
-    glow: [...both(box(0.06, 0.06, 3.8, 1.55, 0.37, 0.3)), box(4.4, 0.04, 0.08, 0, 1.35, 3.0)],
+    glow: [...both(box(0.06, 0.06, 3.8, 1.55, 0.37, 0.3)), box(0.72, 0.04, 0.12, 0, 1.12, -0.78), box(4.4, 0.04, 0.08, 0, 1.35, 3.0)],
     engines: [[-1.55, 0.05, 3.6, 0.48], [1.55, 0.05, 3.6, 0.48]], pads: [[-1.55, -0.3, -1.6], [1.55, -0.3, -1.6], [-1.55, -0.3, 1.9], [1.55, -0.3, 1.9]],
     flaps: [[0, 1.25, 3.0, 4.6]], brakes: [[1.55, 0.4, 1.2], [-1.55, 0.4, 1.2]],
   }),
@@ -55,7 +55,7 @@ const HULLS = [
     dark: [tube(0.5, 0.56, 1.5, 0, 0.1, 2.55, 14), ...both(box(0.14, 0.3, 0.7, 3.12, 0.1, -0.78)), box(0.4, 0.08, 1.8, 0, -0.26, 0)],
     chrome: [new THREE.TorusGeometry(0.55, 0.06, 6, 20).translate(0, 0.1, 3.32), tube(0.015, 0.1, 1.0, 0, 0.1, -3.75, 8)],
     glass: [ball(0.3, 0.26, 0.95, 0, 0.36, -0.9)],
-    glow: [...both(box(0.05, 0.05, 1.7, 0.33, 0.33, 1.2)), ...both(box(0.1, 0.34, 0.08, 3.12, 0.1, -0.4))],
+    glow: [...both(box(0.05, 0.05, 1.7, 0.33, 0.33, 1.2)), box(0.5, 0.035, 0.1, 0, 0.63, -0.98), ...both(box(0.1, 0.34, 0.08, 3.12, 0.1, -0.4))],
     engines: [[0, 0.1, 3.35, 0.47]], pads: [[-1.6, -0.05, 0.4], [1.6, -0.05, 0.4], [0, -0.28, -1.8]],
     flaps: [[1.7, 0.06, 1.5, 2.4], [-1.7, 0.06, 1.5, 2.4]], brakes: [[0.55, 0.5, 0.6], [-0.55, 0.5, 0.6]],
   }),
@@ -64,7 +64,7 @@ const HULLS = [
     dark: [tube(0.46, 0.54, 1.5, 0, 0, 2.6, 14), ...[0.6, 2.18, 3.76, 5.34].map((a) => box(0.14, 2.0, 0.9, 0, 1.45, 0.9).rotateZ(a)), new THREE.TorusGeometry(2.45, 0.1, 6, 44).translate(0, 0, 0.36)],
     chrome: [new THREE.TorusGeometry(0.54, 0.06, 6, 20).translate(0, 0, 3.36), new THREE.TorusGeometry(2.5, 0.05, 5, 44).translate(0, 0, 1.45)],
     glass: [ball(0.33, 0.28, 0.9, 0, 0.3, -1.1)],
-    glow: [new THREE.TorusGeometry(2.3, 0.035, 5, 44).translate(0, 0, 0.9), box(0.06, 0.05, 1.6, 0, 0.5, 0.8)],
+    glow: [new THREE.TorusGeometry(2.3, 0.035, 5, 44).translate(0, 0, 0.9), box(0.52, 0.035, 0.1, 0, 0.59, -1.18), box(0.06, 0.05, 1.6, 0, 0.5, 0.8)],
     engines: [[0, 0, 3.38, 0.46]], pads: [[0, -2.5, 0.9], [-1.9, -1.6, 0.9], [1.9, -1.6, 0.9]],
     flaps: [[2.45, 0, 1.5, 1.0], [-2.45, 0, 1.5, 1.0]], brakes: [[0.6, 0.42, 0.9], [-0.6, 0.42, 0.9]],
   }),
@@ -79,7 +79,7 @@ const panelGeo = new THREE.BoxGeometry(0.075, 0.025, 1.15);
 
 export function createShip(kind, color) {
   const H = hull(kind), o = new THREE.Group(), body = new THREE.Group(); o.add(body);
-  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 1.5 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 1.5 }), livery = new THREE.Color(color);
   const dark = new THREE.MeshStandardMaterial({ color: '#16181d', metalness: 0.75, roughness: 0.42 });
   const chrome = new THREE.MeshStandardMaterial({ color: '#e6ecf2', metalness: 1, roughness: 0.1, envMapIntensity: 1.6 });
   const glass = new THREE.MeshPhysicalMaterial({ color: '#070c16', metalness: 0.3, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2 });
@@ -99,7 +99,7 @@ export function createShip(kind, color) {
   const flameM = new THREE.ShaderMaterial({ uniforms: fu, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: 'varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `uniform float uT,uP;uniform vec3 uC;varying vec2 vUv;varying vec3 vP;${NOISE}void main(){float v=clamp(vP.z,0.,1.);float n=ns(vec3(vUv.x*12.,v*5.-uT*22.,uT*3.));float dia=.6+.4*sin(v*26.-uT*34.);float a=pow(1.-v,1.6)*(.5+.6*n)*dia;vec3 c=mix(uC,vec3(1.),pow(1.-v,5.))*a*(.55+uP*.75);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
-  const flames = H.engines.map(([x, y, z, r]) => { const g = new THREE.Group(); g.position.set(x, y, z); const outer = new THREE.Mesh(flameGeo, flameM), core = new THREE.Mesh(flameGeo, flameM); outer.scale.set(r, r, 1); core.scale.set(r * 0.5, r * 0.5, 0.6); g.add(outer, core); g.r = r; const disc = new THREE.Mesh(new THREE.CircleGeometry(r * 0.92, 18), new THREE.MeshBasicMaterial({ color: hdr('#bfeaff', 3) })); disc.rotation.y = PI; disc.position.z = -0.06; g.add(disc); g.disc = disc; body.add(g); return g; });
+  const flames = H.engines.map(([x, y, z, r], i) => { const g = new THREE.Group(); g.position.set(x, y, z); const outer = new THREE.Mesh(flameGeo, flameM), core = new THREE.Mesh(flameGeo, flameM); outer.scale.set(r, r, 1); core.scale.set(r * 0.5, r * 0.5, 0.6); g.add(outer, core); g.r = r; g.phase = i * 2.17; const disc = new THREE.Mesh(new THREE.CircleGeometry(r * 0.92, 18), new THREE.MeshBasicMaterial({ color: hdr('#bfeaff', 3) })); disc.rotation.y = PI; disc.position.z = -0.06; g.add(disc); g.disc = disc; body.add(g); return g; });
   // nav lights
   const navM = new THREE.MeshBasicMaterial({ color: hdr('#ff2a2a', 3) }), navG = new THREE.SphereGeometry(0.07, 8, 6), navs = [[-1, navM], [1, new THREE.MeshBasicMaterial({ color: hdr('#2aff6a', 3) })]].map(([sd, m]) => { const q = new THREE.Mesh(navG, m); q.position.set(sd * (kind === 1 ? 2.4 : kind === 3 ? 2.6 : 3.2), 0.12, kind === 2 ? -0.8 : 2.0); body.add(q); return q; });
   // shield bubble
@@ -119,7 +119,8 @@ export function createShip(kind, color) {
       body.position.y = Math.sin(t0 * 5.2 + kind) * (0.018 + (s.thrust || 0) * 0.012);
       const st = 1 + (s.stretch || 0) * 7; body.scale.set(1 - (s.stretch || 0) * 0.35, 1 - (s.stretch || 0) * 0.35, st); // stretched thin at light speed
       fu.uT.value = t0; fu.uP.value = s.thrust; fu.uC.value.set(s.boost ? '#ffb04a' : '#58c8ff');
-      for (const f of flames) { const len = (0.5 + s.thrust * 3.4) * (0.9 + Math.random() * 0.2) * (f.r / 0.4); f.children[0].scale.z = len; f.children[1].scale.z = len * 0.55; f.disc.material.color.copy(fu.uC.value).multiplyScalar(0.9 + s.thrust * 0.9); }
+      glowM.color.copy(s.boost ? BOOST : livery).multiplyScalar(2.2 + (s.thrust || 0) * 0.18 + 0.04 * Math.sin(t0 * 4));
+      for (const f of flames) { const pulse = 0.96 + 0.04 * Math.sin(t0 * (8 + s.thrust * 3) + f.phase), len = (0.5 + s.thrust * 3.4) * pulse * (f.r / 0.4); f.children[0].scale.z = len; f.children[1].scale.z = len * 0.55; f.disc.material.color.copy(fu.uC.value).multiplyScalar(0.9 + s.thrust * 0.9); }
       flap += ((s.steer || 0) - flap) * Math.min(1, dt * 10); for (const f of flaps) f.rotation.x = -flap * 0.5 * (f.sd || 1) * (f.sd ? 1 : 0) - (f.sd ? 0 : Math.abs(flap) * 0.25);
       brake += ((s.brake ? 1 : 0) - brake) * Math.min(1, dt * 9); for (const b of brakes) b.rotation.x = -brake * 0.95;
       const blink = t0 % 1.4 < 0.12; for (const n of navs) n.visible = blink;
