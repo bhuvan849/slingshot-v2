@@ -9,16 +9,16 @@ import { V, C, hdr, ADD, D2, surface, std, glowMat, add, lump, glow, Mirror, REF
 // A strip of surface laid along the loop. a and b give [x, h] of its left and right edge for a deck sample;
 // `across` extra columns follow the curve of a half-pipe. len = 0 lays it round the whole lap.
 export function ribbon(lp, s0, len, a, b, mask, across = 1, step = 0) {
-  const full = !len, n = full ? lp.N : Math.max(2, Math.ceil(len / (step || 1.5))), pos = [], nor = [], uv = [], ex = [], ix = [], p = new V(), fr = { R: new V(), T: new V(), U: new V() }, o = {}, cols = across + 1;
+  const full = !len, n = full ? lp.N : Math.max(2, Math.ceil(len / (step || 1.5))), pos = [], nor = [], uv = [], ex = [], tg = [], ix = [], p = new V(), fr = { R: new V(), T: new V(), U: new V() }, o = {}, cols = across + 1;
   for (let i = 0; i <= n; i++) {
     const s = full ? (i % lp.N) * lp.ds : s0 + (len * i) / n; lp.sample(s, o); const sv = full ? i * lp.ds : s, l = a(o, i / n), r = b(o, i / n);
     for (let c = 0; c < cols; c++) {
       const k = c / across, x = l[0] + (r[0] - l[0]) * k, h = l[1] + (r[1] - l[1]) * k;
-      lp.pos(s, x, h, p, fr); pos.push(p.x, p.y, p.z); nor.push(fr.U.x, fr.U.y, fr.U.z); uv.push(k, sv); ex.push(x, o.w, o.kh);
+      lp.pos(s, x, h, p, fr); pos.push(p.x, p.y, p.z); nor.push(fr.U.x, fr.U.y, fr.U.z); uv.push(k, sv); ex.push(x, o.w, o.kh); tg.push(fr.T.x, fr.T.y, fr.T.z, (o.rl ? 1 : 0) + (o.rr ? 2 : 0));
     }
     if (i < n && (!mask || mask(o))) for (let c = 0; c < across; c++) { const q = i * cols + c; ix.push(q, q + 1, q + cols, q + 1, q + cols + 1, q + cols); }
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aE', new THREE.Float32BufferAttribute(ex, 3)); g.setIndex(ix); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aE', new THREE.Float32BufferAttribute(ex, 3)); if (across > 6) g.setAttribute('aT', new THREE.Float32BufferAttribute(tg, 4)); g.setIndex(ix); return g;
 }
 const AE = { vpars: 'attribute vec3 aE;varying vec3 vE;', vert: 'vE = aE;' };
 
@@ -28,13 +28,13 @@ export function buildTrack(w, opt) {
   const flat = (m) => { w.deckHide.push(m); m.frustumCulled = false; return m; };
 
   // ---------------------------------------------------------------- deck
-  w.deckMirror = w.q > 0 ? new Mirror(...(w.q > 1 ? [960, 540] : [640, 360])) : null;
+  w.deckMirror = w.q > 0 ? new Mirror(...(w.q > 1 ? [1024, 576] : [512, 288])) : null;
   const noMirror = { tRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflP: { value: new V() }, uReflN: { value: new V(0, 1, 0) }, uReflOn: { value: 0 } };
-  const uni = { uA: { value: C(l.track) }, uB: { value: C(l.edge) }, uG: { value: hdr(l.glow, 2.2) }, uLen: { value: lp.L }, uFin: { value: opt.finish ? 1 : 0 }, uReflK: { value: l.deckMirror ?? 0.55 }, uGlint: { value: l.deckGlint ?? 2.4 }, ...(w.deckMirror ? w.deckMirror.u : noMirror) };
+  const uni = { uA: { value: C(l.track) }, uB: { value: C(l.edge) }, uG: { value: hdr(l.glow, 2.2) }, uLen: { value: lp.L }, uFin: { value: opt.finish ? 1 : 0 }, uReflK: { value: Math.min(1.1, (l.deckMirror ?? 0.55) * 1.5) }, uRail: { value: l.railShine ?? 1 }, uGlint: { value: Math.min(0.8, (l.deckGlint ?? 2.4) * 0.36) }, ...(w.deckMirror ? w.deckMirror.u : noMirror) };
   // physical material so the sun's glare can be held back (specularIntensity) while the mirror stays strong
   const deckMat = surface(w, new THREE.MeshPhysicalMaterial({ color: l.track, roughness: l.deckRough ?? 0.32, metalness: l.deckMetal ?? 0.2, specularIntensity: l.deckSpec ?? 0.45 }), {
-    uniforms: uni, key: 'deck', ...AE,
-    fpars: 'varying vec3 vE;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint;float dkSeam,dkGlow;vec2 dkCell;' + REFLECT_PARS,
+    uniforms: uni, key: 'deck', rim: false, vpars: 'attribute vec3 aE;attribute vec4 aT;varying vec3 vE;varying vec4 vT;', vert: 'vE = aE; vT = aT;',
+    fpars: 'varying vec3 vE;varying vec4 vT;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint,uRail;float dkSeam,dkGlow,dkRough;vec2 dkCell;' + REFLECT_PARS,
     color: `
       float dkx = vE.x, dkw = vE.y, dks = vU.y, dka = abs(dkx), dfw = fwidth(dkx) + .001, dfs = fwidth(dks) + .001;
       dkCell = vec2(floor(dks / 14.), floor((dkx + dkw) / (dkw * .3334)));
@@ -55,13 +55,23 @@ export function buildTrack(w, opt) {
       // A second, softer pulse runs along the inside of a bend to point out its apex.
       float dkInside = smoothstep(.0032, .005, abs(dkk)) * smoothstep(dkw * .38, dkw * .82, dkx * sign(dkk));
       float dkFlow = step(.52, fract(dks / 8. - uT * .28)); dkGlow += dkInside * dkFlow * .65;`,
-    // Patchy wet asphalt: broad slick areas catch the deck mirror; dry grain stays readable.
-    rough: 'float dkWet = fb(vec3(vWp.xz * .028, 4.)); float dkRough = mix(.1, .85, smoothstep(.24, .76, dkWet)); roughnessFactor = clamp(mix(dkRough + .035 * hs(vec3(dkCell, 4.)), .6, dkSeam), .08, .9);',
+    // Wet glass over dark stone: slick nearly everywhere, with softer patches so that the shine has a shape to it.
+    rough: 'float dkWet = fb(vec3(vWp.xz * .028, 4.)); dkRough = mix(.07, .5, smoothstep(.34, .8, dkWet)); roughnessFactor = clamp(mix(dkRough + .05 * hs(vec3(dkCell, 4.)), .6, dkSeam), .06, .9);',
     emissive: 'totalEmissiveRadiance += uG * dkGlow;',
     // The sun's own glint on the deck is held to uGlint times white (look.deckGlint), with a soft shoulder from half
     // of that: toward a low sun it is otherwise hundreds of times white, a sheet that hides the road. This comes
     // before the mirror image is blended in, and the result is never negative (the tone curve turns that white).
-    final: '{ vec3 dkS = reflectedLight.directSpecular; float dkM = max(dkS.r, max(dkS.g, dkS.b)), dkT = uGlint * .5; if (dkM > dkT) { float dkN = dkT + (uGlint - dkT) * (1. - exp(-(dkM - dkT) / (uGlint - dkT))); outgoingLight = max(outgoingLight - dkS * (1. - dkN / dkM), vec3(0.)); } }' + reflectGlsl('uReflK * (1. - .7 * dkSeam)', 'vec3(hs(vec3(dkCell, 5.)) - .5, 0., hs(vec3(dkCell, 9.)) - .5) * .35', 0.006),
+    final: '{ vec3 dkS = reflectedLight.directSpecular; float dkM = max(dkS.r, max(dkS.g, dkS.b)), dkT = uGlint * .5; if (dkM > dkT) { float dkN = dkT + (uGlint - dkT) * (1. - exp(-(dkM - dkT) / (uGlint - dkT))); outgoingLight = max(outgoingLight - dkS * (1. - dkN / dkM), vec3(0.)); } }' + reflectGlsl('uReflK * (1. - .7 * dkSeam) * (1. - .55 * dkRough)', 'vec3(hs(vec3(dkCell, 5.)) - .5, 0., hs(vec3(dkCell, 9.)) - .5) * .3', 0.005, 3) + `
+    // The rails' own light in the deck, worked out exactly instead of drawn: follow the reflected ray until it meets
+    // the wall of light on that side. It costs next to nothing, so every device has it, and it holds up on banked
+    // bends and half-pipes, where the flat mirror cannot follow.
+    { vec3 rN = normalize(vWn), rT = normalize(vT.xyz), rR = cross(rT, rN), rI = reflect(normalize(vWp - cameraPosition), rN);
+      float rx = dot(rI, rR), ry = max(dot(rI, rN), .001), sd = rx < 0. ? -1. : 1., has = sd < 0. ? step(.5, mod(vT.w + .5, 2.) - .5) : step(1.5, vT.w + .5 - .5);
+      float go = (vE.y + .9 - vE.x * sd) / max(abs(rx), .004), hh = go * ry, ss = vU.y + go * dot(rI, rT), bl = .1 + go * .012 + dkRough * go * .03;
+      float strip = exp(-pow((hh - .72) / (.16 + bl), 2.)) * .16 / (.16 + bl) * 1.5, top = exp(-pow((hh - 2.55) / (.1 + bl), 2.)) * .1 / (.1 + bl) * 1.2;
+      float body = smoothstep(3., 1.2, hh) * .1 * mix(1., step(.5, fract(ss / 3.)) * 1.6, exp(-go * .04)), scan = smoothstep(.8, 1., fract(ss / 90. - uT * 1.4)) * smoothstep(2.8, 1.4, hh) * .5;
+      float fz = mix(.35, 1., pow(1. - clamp(dot(-normalize(vWp - cameraPosition), rN), 0., 1.), 3.));
+      outgoingLight += uG * (strip + top + body + scan) * has * fz * uRail * .55 * (1. - rfV * .85) * exp(-go * .012) * (1. - .6 * dkSeam); }`,
   });
   const deck = add(S, ribbon(lp, 0, 0, (o) => [-o.w, 0], (o) => [o.w, 0], (o) => o.surf, 12), deckMat); deck.receiveShadow = true; flat(deck); w.deck = deck;
 
@@ -79,26 +89,28 @@ export function buildTrack(w, opt) {
     const h = add(S, ribbon(lp, 0, 0, (o) => [sd * (o.w + 0.9), 0.8], (o) => [sd * (o.w + 0.9), 2.6], on), holo); h.frustumCulled = false; h.renderOrder = 3;
   }
 
-  // Paired edge beacons give the course a readable rhythm at speed. Instancing keeps this
-  // inexpensive, while chunk bounds let the existing world culler skip distant sections.
+  // Paired edge lights, close enough together to pass four or five times a second at racing speed: a beat the eye
+  // reads as pace. Instanced and chunked, so the whole lap is a handful of draw calls.
   {
-    const marks = [], every = w.q > 1 ? 68 : w.q > 0 ? 92 : 128;
+    const marks = [], every = w.q > 1 ? 24 : w.q > 0 ? 32 : 44;
     for (let s = 24; s < lp.L; s += every) {
       const i = lp.idx(s); if (!lp.surf[i]) continue;
       marks.push({ s, side: -1 }, { s, side: 1 });
     }
     const hull = std(w, l.prop || l.track, { roughness: 0.42, metalness: 0.68 });
-    const postGeo = new THREE.BoxGeometry(0.42, 2.5, 0.48);
+    const postGeo = new THREE.BoxGeometry(0.36, 2.5, 0.7).applyMatrix4(new THREE.Matrix4().makeShear(0, 0, 0, 0, 0, -0.28));
     instances(w, postGeo, hull, marks, (o, mark) => {
       const q = lp.sample(mark.s); w.place(o, mark.s, mark.side * (q.w + 1.55), 1.25); return true;
-    }, { chunk: 900, range: 620, receive: false });
-    const lightGeo = new THREE.BoxGeometry(0.14, 1.55, 0.5);
-    const lightMat = new THREE.MeshBasicMaterial({ color: hdr(l.glow, 1.45) });
+    }, { chunk: 600, range: 520, receive: false });
+    const lightGeo = new THREE.BoxGeometry(0.16, 1.7, 0.74).applyMatrix4(new THREE.Matrix4().makeShear(0, 0, 0, 0, 0, -0.28));
+    const lightMat = new THREE.MeshBasicMaterial({ color: hdr(l.glow, 1.9) });
     instances(w, lightGeo, lightMat, marks, (o, mark) => {
       const q = lp.sample(mark.s); w.place(o, mark.s, mark.side * (q.w + 1.55), 1.35);
       o.position.addScaledVector(w.fr.U, 0.35); return true;
-    }, { chunk: 900, range: 620, receive: false });
+    }, { chunk: 600, range: 520, receive: false });
   }
+
+  hoops(w);
 
   // ---------------------------------------------------------------- boost pads and jump ramps: chevrons point forward
   const padU = { uC: { value: hdr(l.pad, 1.5) } };
@@ -209,4 +221,31 @@ function hazard(w, z, flat) {
   const h = wet ? 60 : dev ? 30 : 24, m = add(g, new THREE.CylinderGeometry(dev ? z.r * 2.4 : z.r * 1.25, dev ? z.r * 0.5 : z.r * 0.8, h, 24, 1, true), glowMat(w, `float a=vUv.x*6.283;float n=fb(vec3(cos(a${dev ? '+vUv.y*5.-uT*7.' : ''})*2.2,sin(a${dev ? '+vUv.y*5.-uT*7.' : ''})*2.2,vUv.y*${dev ? '3.' : '4.-uT*6.'}));float k=smoothstep(.32,.62,n)*(1.-vUv.y*vUv.y)*uO;gl_FragColor=vec4(uC*(${hot ? '1.2+2.4*n' : '.7+.55*n'}),k*${dev ? '.8' : '.9'});`, u, { pre: 'uniform vec3 uC;uniform float uO;', p: { transparent: true, side: D2, depthWrite: false } })); m.position.y = h / 2;
   w.place(g, z.s, z.x, 0);
   tick.push((t) => { if (dev) { w.place(g, z.s, hazardX(z, t), 0); u.uO.value = 1; return; } const on = hazardOn(z, t); u.uO.value += ((on ? 1 : 0) - u.uO.value) * 0.2; m.scale.y = 0.15 + u.uO.value * 0.85; m.position.y = (h * m.scale.y) / 2; const ph = mod(t + z.ph, z.per) / z.per; ring.scale.setScalar(on ? 1 : 0.6 + 0.4 * smooth(z.duty, 1, ph)); });
+}
+
+// Light runs: on the fast, open parts of a lap a row of slim frames stands over the deck, one every twenty metres or
+// so, with light racing along them the way you are flying. Going through a run is the fastest-feeling moment of a lap,
+// and the deck mirrors every frame. Placed by the shape of the road, so every circuit gets them, old or new: gentle
+// curve, level crest, deck and both rails present, well clear of jumps, arches, loops and the start gantry.
+export function runsOf(lp, n = 3, len = 210) {
+  const bad = (s) => { const o = lp.sample(s, {}); return !o.surf || o.fly || !o.rl || !o.rr || o.cs * o.w > 0.12 || Math.abs(o.kh) > 0.0042 || Math.abs(o.kv) > 0.003 || lp.U[o.i].y < 0.72; };
+  const near = (s, list, d) => list.some((q) => Math.abs(mod(s - q + lp.L / 2, lp.L) - lp.L / 2) < d), out = [], solid = [0, ...lp.arches], open = lp.jumps.map((j) => j.s);
+  for (let s = 60; s < lp.L - len - 60 && out.length < n; s += 15) {
+    let ok = !out.length || s - out[out.length - 1] > lp.L / (n + 1); for (let d = -20; ok && d <= len + 20; d += 10) if (bad(s + d) || near(s + d, solid, 34) || near(s + d, open, 60)) ok = false;
+    if (ok) out.push(s);
+  }
+  return out;
+}
+function hoops(w) {
+  const lp = w.loop, l = w.look; if (l.hoops === false) return; const starts = runsOf(lp, l.hoops ?? 3), list = []; w.runs = starts.map((s) => [s, 210]);
+  for (const s of starts) for (let d = 0; d <= 210; d += 21) list.push({ s: s + d }); if (!list.length) return;
+  // one frame in the unit of half its width: raked legs, a broken corner, a flat top. It leans with the road's bank.
+  const pts = [[1, -0.06], [1.05, 0.34], [0.84, 0.6], [0, 0.66], [-0.84, 0.6], [-1.05, 0.34], [-1, -0.06]], bar = (wd, dp, off) => {
+    const parts = []; for (let i = 0; i < pts.length - 1; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0); parts.push(new THREE.BoxGeometry(L + wd * 0.7, wd, dp).translate(0, off, 0).rotateZ(a).translate((x0 + x1) / 2, (y0 + y1) / 2, 0)); }
+    return kit.merged(parts);
+  };
+  const set = (o, sp) => { const wd = lp.sample(sp.s).w + 3.4; w.place(o, sp.s, 0, 0); o.scale.set(wd, wd, 1); };
+  instances(w, bar(0.034, 1.5, -0.022), std(w, l.prop || l.track, { roughness: 0.32, metalness: 0.8 }), list, set, { chunk: 260, range: 900, cast: false, receive: false });
+  const lit = glowMat(w, `float ph=vS/62.-uT*1.9;float p=pow(.5+.5*sin(ph*6.283),6.);float end=.55+.45*smoothstep(.0,.35,abs(vO.x));gl_FragColor=vec4(mix(uG,uK,p)*(.55+2.6*p)*end,1.);`, { uG: { value: C(l.glow) }, uK: { value: C(l.accent || l.pad) } }, { pre: 'uniform vec3 uG,uK;varying float vS;', vpars: 'attribute float aS;varying float vS;', vmain: 'vS=aS;' });
+  for (const m of instances(w, bar(0.014, 0.5, 0.004), lit, list, set, { chunk: 260, range: 900, receive: false })) { const a = new Float32Array(m.count), M = new THREE.Matrix4(), P = new V(); for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, M); P.setFromMatrixPosition(M); let b = 1e12, bs = 0; for (const q of list) { const k = lp.P[lp.idx(q.s)].distanceToSquared(P); if (k < b) { b = k; bs = q.s; } } a[i] = bs; } m.geometry = m.geometry.clone(); m.geometry.setAttribute('aS', new THREE.InstancedBufferAttribute(a, 1)); }
 }

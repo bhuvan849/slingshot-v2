@@ -1,22 +1,23 @@
 // Slingshot: game state, entities, race flow, multiplayer and the frame loop. Everything visual lives in the
 // modules this file calls: world/ (places and the circuit), ships, fx, camera, post.
 import * as THREE from 'three';
-import { clamp, mod, rng } from './util.js';
+import { clamp, mod, rng, smooth } from './util.js';
 import { COURSES, LOCATIONS } from './courses.js';
 import { Track } from './track.js';
 import { SHIPS, WARP, HYPER, newShip, place, step, interact, rollItem } from './physics.js';
 import { drive } from './ai.js';
 import { World, loadLocation } from './world/world.js';
 import { createShip, label, disposeOf, COLORS } from './ships.js';
-import { FX, Trail } from './fx.js';
-import { CameraDirector } from './camera.js';
+import { FX, Trail, Wake } from './fx.js';
+import { CameraDirector, VIEWS } from './camera.js';
 import { Post } from './post.js';
+import { Cinema, INTRO, COUNT } from './cinema.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
-import { $, buildLobby, drawLobby, drawHud, drawResults, theme, say, mapInit, mapDraw, POINTS } from './ui.js';
+import { $, buildLobby, drawLobby, drawHud, drawResults, count, theme, say, mapInit, mapDraw, POINTS } from './ui.js';
 
 const V = THREE.Vector3, now = () => performance.now();
-const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, touch = matchMedia('(pointer:coarse)').matches;
+const touch = matchMedia('(pointer:coarse)').matches;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slingshot2.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slingshot2.' + k, JSON.stringify(v)); } catch { /* storage can be blocked */ } } };
 const pick = (a) => a[Math.floor(Math.random() * a.length)], num = (v, d = 0) => (Number.isFinite(v) ? v : d), r2 = (v) => Math.round(v * 100) / 100;
 const BOTS = ['Vesper', 'Okonkwo', 'Halley', 'Zubrin', 'Lacaille', 'Tycho', 'Perseid', 'Quill'];
@@ -27,16 +28,20 @@ const G = {
   sel: { c: 0, b: 5, k: 1, l: COURSES[0].laps, t: 0, ...store.get('sel', {}) }, net: new Net(), sound: new Sound(),
   T: null, worlds: [], world: null, sec: 0, ts: 1, buildQ: [], hyFade: 0, errors: [],
 };
-G.sel.t = 0; G.sel.c = clamp(G.sel.c | 0, 0, COURSES.length - 1); window.slingshot = G; // slingshot.lab has hooks for testing
+G.calm = store.get('calm', matchMedia('(prefers-reduced-motion:reduce)').matches); G.sel.t = 0; G.sel.c = clamp(G.sel.c | 0, 0, COURSES.length - 1); window.slingshot = G; // slingshot.lab has hooks for testing
 addEventListener('error', (e) => G.errors.push(String(e.message)));
 
 // ------------------------------------------------------------------ renderer, camera, effects
-const cam = new THREE.PerspectiveCamera(68, 1, 0.4, 16000);
+const cam = new THREE.PerspectiveCamera(62, 1, 0.4, 16000);
 const post = new Post($('view'), cam, touch), director = new CameraDirector(cam), fx = new FX(); fx.o.userData.keep = true;
-G.triggerCameraImpulse = (intensity, duration) => director.triggerCameraImpulse(intensity, duration);
-function frameView() { // in the lobby, slide the picture clear of the panel
+director.view = clamp(store.get('view', 0) | 0, 0, VIEWS.length - 1);
+G.setView = (i) => { director.view = i; store.set('view', i); drawLobby(G); G.sound.boot(); G.sound.play('click'); }; G.setCalm = (v) => { G.calm = v; store.set('calm', v); drawLobby(G); G.sound.boot(); G.sound.play('click'); };
+G.cycleView = () => { const n = director.cycle(); store.set('view', director.view); if (G.mode === 'race') say(`${n} view`, 900); };
+let cinema = null; // the filmed parts of the game: set up below, once there is a race to film
+function frameView() { // in the lobby, centre the ship in the part of the page the panels leave free, and stand back until it fits there
   const w = innerWidth, h = innerHeight; cam.clearViewOffset();
-  if (G.mode === 'lobby') { if (w > 900 || (w >= 600 && h <= 500)) cam.setViewOffset(w, h, -$('lobby').firstElementChild.offsetWidth / 2, -h * 0.02, w, h); else cam.setViewOffset(w, h, 0, h * 0.24, w, h); }
+  if (G.mode === 'race' && (cinema?.kind === 'podium' || (G.done && !cinema?.kind)) && !$('sheet').hidden) { const r = $('sheet').firstElementChild.getBoundingClientRect(); if (w > h) cam.setViewOffset(w, h, (w - r.left) / 2, 0, w, h); else cam.setViewOffset(w, h, 0, (h - r.top) / 2, w, h); }
+  if (G.mode === 'lobby') { const r = $('stage').getBoundingClientRect(), bw = Math.max(120, r.width * 0.8), bh = Math.max(90, r.height + h * 0.06); G.lobbyR = clamp((9.5 * h) / (0.728 * Math.min(bw, bh * 2.1)), 11, 46); cam.setViewOffset(w, h, w / 2 - (r.left + r.width / 2), h / 2 - (r.top + r.height * 0.5), w, h); }
   cam.updateProjectionMatrix();
 }
 const size = () => { post.size(); frameView(); };
@@ -88,7 +93,7 @@ G.setPic = (v) => {
   if (G.mode !== 'lobby') return; G.pic = v; store.set('pic', v); const was = post.q; post.choose(v);
   if (post.q !== was) {
     const old = [...worldCache.values()]; worldCache.clear();
-    for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.contact?.removeFromParent(); e.tag?.removeFromParent(); }
+    for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.contact?.removeFromParent(); e.wake?.o.removeFromParent(); e.tag?.removeFromParent(); }
     showCourse(G.sel.c); lobbyShips();
     for (const w of old) { if (w.warm && !w.warmed) w.warm.then(() => w.dispose()); else w.dispose(); }
   }
@@ -96,7 +101,7 @@ G.setPic = (v) => {
 };
 
 // ------------------------------------------------------------------ ships in the scene
-function ent(id, name, kind, color, bot) { return { id, name: String(name || 'Pilot').slice(0, 16), kind: clamp(kind | 0, 0, 3), color: clamp(color | 0, 0, 7), bot: !!bot, p: newShip(clamp(kind | 0, 0, 3)), fin: 0, lap: 0, lapT: 0, best: 0, tgt: null, gone: false, roll: 0, spinA: 0, use: 0, pos: null, wash: 0 }; }
+function ent(id, name, kind, color, bot) { return { id, name: String(name || 'Pilot').slice(0, 16), kind: clamp(kind | 0, 0, SHIPS.length - 1), color: clamp(color | 0, 0, 7), bot: !!bot, p: newShip(clamp(kind | 0, 0, SHIPS.length - 1)), fin: 0, lap: 0, lapT: 0, best: 0, tgt: null, gone: false, roll: 0, spinA: 0, use: 0, pos: null, wash: 0 }; }
 function mesh(e) {
   if (e.ship) return;
   e.ship = createShip(e.kind, COLORS[e.color]); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]);
@@ -107,10 +112,10 @@ function mesh(e) {
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: 'uniform float uOpacity;varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.;float r=length(p);float a=pow(max(1.-r,0.),2.4)*smoothstep(1.,.55,r)*uOpacity;gl_FragColor=vec4(.008,.012,.025,a);}'
   }));
-  e.contact.renderOrder = 2; e.contact.frustumCulled = false;
+  e.wake = new Wake(); e.contact.renderOrder = 2; e.contact.frustumCulled = false;
   if (e.id !== G.net.id) e.tag = label(e.name, COLORS[e.color]);
 }
-function dropMesh(e) { if (!e.ship) return; e.ship.dispose(); e.trail.dispose(); if (e.contact) disposeOf(e.contact); if (e.tag) disposeOf(e.tag); e.ship = e.trail = e.contact = e.tag = null; }
+function dropMesh(e) { if (!e.ship) return; e.ship.dispose(); e.trail.dispose(); e.wake?.dispose(); e.wake = null; if (e.contact) disposeOf(e.contact); if (e.tag) disposeOf(e.tag); e.ship = e.trail = e.contact = e.tag = null; }
 function clearEnts() { for (const e of G.ents.values()) dropMesh(e); G.ents.clear(); }
 const fr = { R: new V(), T: new V(), U: new V() }, P0 = new V(), P1 = new V(), P2 = new V(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), QF = new THREE.Quaternion();
 const TIER = ['#ffffff', '#ffe26a', '#5fe0ff', '#b48bff'], tierOf = (c) => (c > 1.9 ? 3 : c > 1.15 ? 2 : c > 0.5 ? 1 : 0);
@@ -118,29 +123,36 @@ const TIER = ['#ffffff', '#ffe26a', '#5fe0ff', '#b48bff'], tierOf = (c) => (c > 
 function poseShip(e, dt, t) {
   const p = e.p, T = G.T, S = G.world.scene, look = G.world.look; mesh(e);
   const here = p.sec === G.sec, mine = e === G.focus, hyp = p.hyp > 0, race = G.mode === 'race';
-  const hid = !here || p.warp > 0 || (hyp && !mine) || (p.inv > 0 && !hyp && p.spin <= 0 && Math.sin(t * 40) > 0.4 && p.inv < 2);
-  if (e.ship.o.parent !== S) { S.add(e.ship.o, e.trail.o, e.contact); if (e.tag) S.add(e.tag); e.trail.reset(); }
-  e.trail.o.visible = here && p.warp <= 0 && !hyp; if (e.tag) e.tag.visible = !hid;
-  if (!here) { e.contact.visible = false; e.ship.update(dt, { visible: false }); return; }
-  const bob = p.ground ? Math.sin(t * 2.6 + e.color) * 0.08 : 0; T.pos(p.d, p.sec, p.x, p.h + 0.35 + bob, P0, fr); (e.pos ||= new V()).copy(P0);
+  const lens = !mine && race && e.pos && cam.position.distanceToSquared(e.pos) < 42; // a rival tucked in right behind you would fill the lens
+  const hid = !here || lens || cinema.kind === 'podium' || (mine && race && director.nose && !director.free && !cinema.kind && G.t > -0.4 && !G.done && !(inp.look && !G.spec)) || p.warp > 0 || (hyp && !mine) || (p.inv > 0 && !hyp && p.spin <= 0 && Math.sin(t * 40) > 0.4 && p.inv < 2);
+  if (e.ship.o.parent !== S) { S.add(e.ship.o, e.trail.o, e.contact, e.wake.o); if (e.tag) S.add(e.tag); e.trail.reset(); }
+  e.trail.o.visible = here && p.warp <= 0 && !hyp && cinema.kind !== 'podium'; if (e.tag) e.tag.visible = !hid;
+  if (!here) { e.contact.visible = false; e.wake.o.visible = false; e.ship.update(dt, { visible: false }); return; }
+  const bob = p.ground ? Math.sin(t * 2.6 + e.color) * 0.08 : 0; T.pos(p.d, p.sec, p.x, p.h + 0.35 + bob, P0, fr); (e.pos ||= new V()).copy(P0); (e.fwd ||= new V()).copy(fr.T);
   M4.makeBasis(fr.R, fr.U, P1.copy(fr.T).negate()); Q.setFromRotationMatrix(M4); e.ship.o.position.copy(P0); e.ship.o.quaternion.copy(Q);
   T.pos(p.d, p.sec, p.x, 0.045, P1, fr);
   M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); e.contact.position.copy(P1); e.contact.quaternion.setFromRotationMatrix(M4);
   const contact = (p.ground ? 0.34 : 0.12) * Math.exp(-Math.max(0, p.h) * 0.42) * (hid ? 0 : 1);
   e.contact.material.uniforms.uOpacity.value = contact; e.contact.visible = contact > 0.015;
   e.contact.scale.set(7.2 + Math.max(0, p.h) * 0.7, 10.5 + Math.max(0, p.h), 1);
+  { // spray off the wet deck, more of it the faster the ship goes; in a drift it is thrown to the outside
+    const k = smooth(55, 135, p.vs) * (p.ground && race && !hyp ? 1 : 0); e.wakeK = (e.wakeK || 0) + (k - (e.wakeK || 0)) * Math.min(1, dt * 7); const W = e.wake, on = e.wakeK > 0.04 && !hid && (post.q > 0 || mine) && cam.position.distanceToSquared(P0) < 40000; W.o.visible = on;
+    if (on) { W.o.position.copy(P1); M4.makeBasis(fr.R, fr.U, P2.copy(fr.T).negate()); W.o.quaternion.setFromRotationMatrix(M4); W.o.rotateY(-p.psi * 0.7 + p.drift * 0.12); W.u.uK.value = e.wakeK * (mine ? 0.5 : 0.42); W.u.uRun.value = p.d % 4000; W.u.uB.value += ((p.boost > 0 ? 1 : 0) - W.u.uB.value) * Math.min(1, dt * 6); W.u.uC.value.copy(look.sprayC ||= new THREE.Color(look.spray || look.glow).lerp(new THREE.Color('#e8f2ff'), 0.62).multiplyScalar(0.62)); }
+  }
   e.spinA = p.spin > 0 ? e.spinA + dt * 13 : 0;
   const lean = clamp(-p.steer * 0.5 - p.vx * 0.006 - p.drift * 0.22, -0.9, 0.9), barrel = p.roll ? (1 - Math.abs(p.roll) / 0.55) * Math.PI * 2 * -Math.sign(p.roll) : 0;
   e.roll += (lean - e.roll) * Math.min(1, dt * 8);
   const thrust = p.boost > 0 ? 1.9 : p.fall > 0 || p.spin > 0 ? 0.15 : clamp(p.vs / 110, 0.25, 1), hyIn = hyp ? 0.1 + 0.55 * clamp(1 - (HYPER - p.hyp) / 0.4, 0, 1) : 0; // stretched as it jumps, then steady in the tunnel
-  e.ship.update(dt, { visible: !hid, yaw: -p.psi * 1.15 + e.spinA, pitch: p.ground || p.fly ? 0 : clamp(p.vh * 0.012, -0.35, 0.35), roll: e.roll + barrel, steer: p.steer, thrust, boost: p.boost > 0, brake: mine && inp.brake, shield: p.shield > 0 ? (p.shield < 1 ? 0.4 + 0.4 * Math.sin(t * 24) : 0.85) : 0, stretch: hyIn });
+  e.ship.update(dt, { visible: !hid, yaw: -p.psi * 1.15 + e.spinA, pitch: p.ground || p.fly ? 0 : clamp(p.vh * 0.012, -0.35, 0.35), roll: e.roll + barrel, steer: p.steer, thrust, boost: p.boost > 0, brake: mine && inp.brake, shield: p.shield > 0 ? (p.shield < 1 ? 0.4 + 0.4 * Math.sin(t * 24) : 0.85) : 0, stretch: hyIn, run: p.d, rail: look.glow });
   if (race && p.vs > 5 && !hyp) { P1.copy(P0).addScaledVector(fr.T, -3); e.trail.u.uI.value = (p.boost > 0 ? 1.3 : 0.55) * clamp(p.vs / 90, 0, 1); e.trail.push(P1, fr.R, p.boost > 0 ? 0.75 : 0.42); }
   if (e.tag) { const dq = cam.position.distanceTo(P0), q = clamp(dq / 85, 0.14, 1.5); e.tag.scale.set(9 * q, 2.25 * q, 1); e.tag.position.copy(P0).addScaledVector(fr.U, 2.8 + 2 * q); e.tag.material.opacity = clamp((dq - 9) / 14, 0, 1); } // the same size on screen at any range, and gone when the ship is right beside you
   if (hid || !race || cam.position.distanceToSquared(P0) > 250000) return;
-  // sparks from a drift, coloured by how much boost is banked
+  // sparks from a drift, coloured by how much boost is banked: they skitter away over the deck
+  fx.on(p.ground ? fr.U : null, 0.35);
   if (p.drift && p.ground) for (const s of [-1, 1]) if (Math.random() < 0.8) { T.pos(p.d - 2.6, p.sec, p.x + s * 2, 0.35, P1); P2.copy(fr.T).multiplyScalar(p.vs * 0.5).addScaledVector(fr.R, -p.drift * 12 + (Math.random() - 0.5) * 8).addScaledVector(fr.U, 4 + Math.random() * 9); fx.spark(P1, P2, TIER[tierOf(p.charge)], 0.4, 0.45, 2.6, 14, 1); }
   // scraping a rail
   if (p.scr > 0 && Math.random() < 0.9) { T.pos(p.d + 1, p.sec, p.x + Math.sign(p.x) * 2.2, 0.9, P1); P2.copy(fr.T).multiplyScalar(p.vs * 0.75).addScaledVector(fr.R, -Math.sign(p.x) * (4 + Math.random() * 10)).addScaledVector(fr.U, Math.random() * 10); fx.spark(P1, P2, look.glow, 0.35, 0.5, 3, 18, 1); }
+  fx.on(null);
   // afterburn embers on a boost
   if (p.boost > 0 && Math.random() < 0.6) { P1.copy(P0).addScaledVector(fr.T, -3.4).addScaledVector(fr.R, (Math.random() - 0.5) * 1.6); P2.copy(fr.T).multiplyScalar(p.vs * 0.55).addScaledVector(fr.U, (Math.random() - 0.5) * 5).addScaledVector(fr.R, (Math.random() - 0.5) * 5); fx.spark(P1, P2, '#ffb04a', 0.3, 0.35, 2.4, 0, 2); }
   // wash under the hull: dust, snow or spray kicked up by the hover field
@@ -223,8 +235,8 @@ function cue(e, k, v) {
   if (here) {
     const q = e.ship ? e.ship.o.quaternion : Q, T = G.T, flat = () => { T.pos(p.d, p.sec, p.x, 0.25, P1, fr); M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); return QF.setFromRotationMatrix(M4); };
     T.pos(p.d, p.sec, p.x, 0.25, P1, fr);
-    if (k === 'spin') fx.burst(e.pos, '#ffb060', 50, 26, 1.1, 0.8, P2.copy(fr.T).multiplyScalar(p.vs * 0.6));
-    if (k === 'wall') { T.pos(p.d, p.sec, p.x + Math.sign(p.x) * 2, 1, P1, fr); fx.burst(P1, look.glow, 18, 18, 0.5, 0.45, P2.copy(fr.T).multiplyScalar(p.vs * 0.7), 3, 16); }
+    if (k === 'spin') { const qf = flat(); fx.ring(P1, qf, '#ffb060', 2, 26, 0.55, 1.8); fx.blast(e.pos, fr.U, Math.max(0, p.h), P2.copy(fr.T).multiplyScalar(p.vs), COLORS[e.color], post.q > 0 ? 1 : 0.5); }
+    if (k === 'wall') { T.pos(p.d, p.sec, p.x + Math.sign(p.x) * 2, 1, P1, fr); fx.on(fr.U, 1); fx.burst(P1, look.glow, 26, 20, 0.5, 0.75, P2.copy(fr.T).multiplyScalar(p.vs * 0.7), 3.4, 24); fx.on(null); }
     if (k === 'warpin' || k === 'warpout') { fx.burst(e.pos, '#9d8bff', 36, 28, 1, 0.6); fx.ring(e.pos, q, '#9d8bff', 2, 16, 0.5); }
     if (k === 'land') { const qf = flat(); fx.ring(P1, qf, look.wash || '#ffffff', 2, 9 + v * 3, 0.5, 1.2); if (look.wash) for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28; fx.puff(P1, P2.copy(fr.R).multiplyScalar(Math.cos(a) * 9).addScaledVector(fr.T, Math.sin(a) * 9 + p.vs * 0.4).addScaledVector(fr.U, 2), look.wash, 3.5, 1.1, 2); } }
     if (k === 'clean') fx.ring(e.pos, q, '#7fe9ff', 1.5, 7, 0.35, 1.4);
@@ -240,9 +252,11 @@ function cue(e, k, v) {
     if (k === 'bottom') fx.burst(P1, look.glow, 14, 12, 0.4, 0.35, P2.copy(fr.T).multiplyScalar(p.vs * 0.7), 3, 14);
   }
   if (!me) return;
+  if (touch && !G.calm) { const z = { wall: 18, spin: 60, pad: 14, ring: 14, turbo: 12, land: 20, bottom: 35, block: 25, burn: 30 }[k]; if (z) navigator.vibrate?.(z); }
   G.sound.play(k, v); director.cue(k, k === 'land' ? clamp(v, 0, 2) : k === 'shield' ? (p.x > 0 ? -1 : 1) : v);
   if (k === 'hyper') { say('Light speed', 1900); G.hyFade = 1; if (G.T.multi) { const nx = (p.sec + 1) % G.T.n; if (!G.worlds[nx]) G.buildQ.unshift(nx); } }
   if (k === 'arrive') say(LOCATIONS[G.T.loops[v].id].place, 2200);
+  { const w = { spin: 4, land: v > 1.4 ? 2.5 : 0, turbo: v > 2 ? 2 : 0, geyser: 2, block: 2.5 }[k]; if (w && !G.done) cinema.mark(w); }
   if (e !== G.my || G.my.fin) return;
   const m = { turbo: ['', 'Drift boost', 'Super drift', 'Hyper drift'][v], spin: 'Hit', block: 'Blocked', fall: 'Off the deck', devil: 'Dust devil', spout: 'Waterspout', geyser: 'Geyser lift', warpin: 'Wormhole', clean: 'Clean landing', ring: 'Ring boost' }[k]; if (m) say(m, 1000);
 }
@@ -252,68 +266,70 @@ const keys = new Set(), inp = { steer: 0, gas: false, brake: false, drift: false
 const MAP = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ShiftLeft: 's', ShiftRight: 's', KeyX: 's', KeyC: 'c' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return; const m = MAP[e.code]; if (G.mode === 'race' && (m || e.code === 'Space')) e.preventDefault();
-  if (m) keys.add(m); if (e.repeat) return; if (e.code === 'KeyM') toggleSound(); if (e.code === 'Escape') { if (!$('help').hidden) $('help').hidden = true; else if (G.mode === 'race' && $('sheet').hidden) pause($('pause').hidden); }
-  if (e.code === 'Space' && G.mode === 'race' && !G.spec) fireMine(); if (G.mode === 'race' && G.spec && (m === 'l' || m === 'r')) { const l = ranking(); G.focus = l[mod(l.indexOf(G.focus) + (m === 'r' ? 1 : -1), l.length)]; }
+  if (m) keys.add(m); if (e.repeat) return; if (e.code === 'KeyM') toggleSound(); if (e.code === 'KeyV' && G.mode === 'race') G.cycleView(); if (e.code === 'Escape') { if (!$('help').hidden) $('help').hidden = true; else if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); else if (cinema.kind === 'intro') skipIntro(); else if (G.mode === 'race' && $('sheet').hidden) pause($('pause').hidden); }
+  if (e.code === 'Space' && G.mode === 'race' && cinema.kind === 'intro') skipIntro(); else if (e.code === 'Space' && G.mode === 'race' && !G.spec && !cinema.kind) fireMine(); if (G.mode === 'race' && G.spec && (m === 'l' || m === 'r')) { const l = ranking(); G.focus = l[mod(l.indexOf(G.focus) + (m === 'r' ? 1 : -1), l.length)]; }
 });
 addEventListener('keyup', (e) => { const m = MAP[e.code]; if (m) keys.delete(m); }); addEventListener('blur', () => keys.clear());
 const fireMine = () => { if (G.my && G.t > 0 && !G.my.fin) useItem(G.my, ranking()); };
-const st = $('stick'), knob = (x) => st.style.setProperty('--x', x * 46 + 'px');
+const st = $('stick'), knob = (x) => st.style.setProperty('--x', x * 50 + 'px');
 st.onpointerdown = (e) => { tch.id = e.pointerId; tch.o = e.clientX; tch.x = 0; st.setPointerCapture(e.pointerId); }; st.onpointermove = (e) => { if (e.pointerId === tch.id) { tch.x = clamp((e.clientX - tch.o) / 55, -1, 1); knob(tch.x); } }; st.onpointerup = st.onpointercancel = () => { tch.id = null; tch.x = 0; knob(0); };
 for (const [id, k] of [['tDrift', 'drift'], ['tBrake', 'brake']]) { $(id).onpointerdown = (e) => { e.preventDefault(); tch[k] = true; }; $(id).onpointerup = $(id).onpointercancel = $(id).onpointerleave = () => (tch[k] = false); } $('tItem').onpointerdown = (e) => { e.preventDefault(); fireMine(); };
+const skipIntro = () => { if (cinema.kind === 'intro' && alone()) { G.go = now() + COUNT * 1000; G.t = -COUNT; } };
 function readInput() {
   let s = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0), gas = keys.has('u') || touch, brake = keys.has('d') || tch.brake, drift = keys.has('s') || tch.drift, look = keys.has('c'); if (tch.id !== null) s = tch.x;
-  const g = [...(navigator.getGamepads?.() || [])].find(Boolean); if (g) { const b = (i) => g.buttons[i]?.pressed, ax = g.axes[0] || 0; if (Math.abs(ax) > 0.12) s = ax; if (b(14)) s = -1; if (b(15)) s = 1; gas ||= b(0) || b(7); brake ||= b(1) || b(6); drift ||= b(5) || b(4); look ||= b(3); if (b(2) && !padB[2]) fireMine(); padB[2] = b(2); }
+  const g = [...(navigator.getGamepads?.() || [])].find(Boolean); if (g) { const b = (i) => g.buttons[i]?.pressed, ax = g.axes[0] || 0; if (Math.abs(ax) > 0.12) s = ax; if (b(14)) s = -1; if (b(15)) s = 1; gas ||= b(0) || b(7); brake ||= b(1) || b(6); drift ||= b(5) || b(4); look ||= b(3); if (b(2) && !padB[2]) fireMine(); padB[2] = b(2); if (b(8) && !padB[8] && G.mode === 'race') G.cycleView(); padB[8] = b(8); }
   Object.assign(inp, { steer: s, gas: gas && !brake, brake, drift, look });
 }
 
 // ------------------------------------------------------------------ race flow
 const ranking = () => [...G.ents.values()].sort((a, b) => (a.fin && b.fin ? a.fin - b.fin : a.fin ? -1 : b.fin ? 1 : b.p.d - a.p.d));
-const humans = () => [...G.net.peers].filter(([, q]) => q.pr?.v === 2);
+const humans = () => [...G.net.peers].filter(([, q]) => q.pr?.v === 3);
 const flying = (pr) => !!pr.R && pr.s && !pr.fin && !pr.w; // mid-race, so leave them to it
 G.waiting = () => (G.race && G.my?.fin && G.t * 1000 - G.my.fin < 30000 ? humans().filter(([, { pr }]) => pr.R === G.race.i && flying(pr)).map(([, { pr }]) => String(pr.n || 'Pilot').slice(0, 16)) : []);
 G.pilots = () => humans().map(([, { pr }]) => ({ n: String(pr.n || 'Pilot').slice(0, 16), c: clamp(pr.c | 0, 0, 7), pts: num(pr.pts) | 0, busy: !!pr.R }));
 G.watchable = () => { if (G.mode !== 'lobby') return null; for (const [, { pr }] of humans()) if (pr.race && pr.R === pr.race.i && COURSES[pr.race.c] && Array.isArray(pr.race.g) && flying(pr) && num(pr.race.e) > 2500 && num(pr.race.e) < 900000) return pr.race; return null; };
 function newRace(c = G.sel.c) {
   const id = Math.floor(Math.random() * 1e9) + 1, R = rng(id), ids = [G.net.id, ...humans().filter(([, q]) => !q.pr.w && !flying(q.pr)).map(([k]) => k)].slice(0, 10), nb = Math.min(G.sel.b, 12 - ids.length); for (let i = 0; i < nb; i++) ids.push('b' + i);
-  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } begin({ i: id, c, l: G.sel.l, k: G.sel.k, g: ids, o: G.net.id }, now() + 4200);
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } begin({ i: id, c, l: G.sel.l, k: G.sel.k, g: ids, o: G.net.id }, now() + (COUNT + (G.calm ? 0 : INTRO)) * 1000);
 }
 function begin(race, go, watch) {
-  $('sheet').hidden = $('pause').hidden = $('help').hidden = true; clearEnts(); clearObjs();
+  cinema.end();  $('sheet').hidden = $('pause').hidden = $('help').hidden = true; clearEnts(); clearObjs();
   G.T = new Track(COURSES[race.c]); G.worlds = []; setActive(0); G.buildQ = aheadOf(G.T); G.world.taken.fill(0);
-  Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, awarded: false, hyFade: 0, rear: false, auth: race.o });
+  cinema.podDone = false; Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, awarded: false, hyFade: 0, rear: false, auth: race.o });
   G.seen.clear(); for (const [k, q] of humans()) G.seen.set(k, Math.max(0, ...(q.pr.ev || []).filter(() => q.pr.R === race.i).map((e) => num(e[0]))));
   const used = new Set([G.me.color, ...race.g.map((id) => G.net.peers.get(id)?.pr.c)]), free = COLORS.map((_, i) => i).filter((i) => !used.has(i));
   race.g.forEach((id, n) => {
     let e; if (id === G.net.id) { if (watch) return; e = G.my = ent(id, G.me.name, G.me.kind, G.me.color); }
-    else if (/^b\d$/.test(id)) { const i = +id[1]; e = ent(id, BOTS[i], (i * 3 + race.i) % 4, free[(i + race.i) % free.length] ?? i, true); e.lane = ((i * 0.37 + 0.2) % 1) * 2 - 1; e.sk = [0.9, 0.955, 1.0][race.k] * (1 - i * 0.004); }
+    else if (/^b\d$/.test(id)) { const i = +id[1]; e = ent(id, BOTS[i], (i * 3 + race.i) % SHIPS.length, free[(i + race.i) % free.length] ?? i, true); e.lane = ((i * 0.37 + 0.2) % 1) * 2 - 1; e.sk = [0.9, 0.955, 1.0][race.k] * (1 - i * 0.004); }
     else { const q = G.net.peers.get(id)?.pr || {}; e = ent(id, q.n, q.k, q.c); }
     place(e.p, G.T, -14 - n * 8, n % 2 ? 6.5 : -6.5); G.ents.set(id, e);
   });
   G.spec = !G.my; G.focus = G.my || [...G.ents.values()][0]; $('lobby').hidden = true; $('hud').hidden = false; $('touch').hidden = G.spec; $('rear').hidden = true; frameView(); director.cue('cut'); G.sound.drive = 1; G.sound.boot(); document.activeElement?.blur(); send(true);
-  if (G.spec) say(touch ? 'Watching the race' : 'Watching. Left or Right changes ship', 3000); else say(COURSES[race.c].name, Math.max(600, Math.min(1800, go - now() - 3100))); // gone before the countdown numbers appear
+  cinema.start(); if (go - now() > (COUNT + 1) * 1000) { /* the fly-past has its own title */ } else if (G.spec) say(touch ? 'Watching the race' : 'Watching. Left or Right changes ship', 3000); else say(COURSES[race.c].name, Math.max(600, Math.min(1800, go - now() - 3100))); // gone before the countdown numbers appear
 }
 function toLobby() {
-  if (G.race && G.sel.c === G.race.c && G.done) setSel({ c: (G.sel.c + 1) % COURSES.length }); clearObjs(); clearEnts(); Object.assign(G, { mode: 'lobby', race: null, my: null, focus: null, spec: false, rear: false });
+  if (G.race && G.sel.c === G.race.c && G.done) setSel({ c: (G.sel.c + 1) % COURSES.length }); cinema.end(); clearObjs(); clearEnts(); Object.assign(G, { mode: 'lobby', race: null, my: null, focus: null, spec: false, rear: false });
   $('sheet').hidden = $('pause').hidden = true; $('hud').hidden = true; $('lobby').hidden = false; $('dil').style.opacity = 0; $('rear').hidden = true; G.sound.drive = 0; G.sound.engine(0, 0, 0, false); showCourse(G.sel.c); frameView(); lobbyShips(); drawLobby(G); send(true);
 }
 const alone = () => ![...G.ents.values()].some((e) => !e.bot && e !== G.my && !e.gone);
 function pause(on) { G.paused = on && alone(); $('pause').hidden = !on; $('pNote').textContent = on ? (G.paused ? 'The race is paused.' : 'Other pilots are still racing, so the clock keeps running.') : ''; }
 function finishCheck() {
   const me = G.my, wait = G.T.multi ? HYPER * 1000 + 1100 : 1400; // on a route, come out of light speed first
-  if (me?.fin && !G.awarded && G.t * 1000 > me.fin + wait) { G.awarded = true; const l = ranking(); if (l.length > 1) G.pts += POINTS[l.indexOf(me)] || 0; G.done = true; $('sheet').hidden = false; drawResults(G, l, me); send(true); }
+  if (me?.fin && !G.awarded && G.t * 1000 > me.fin + wait) { G.awarded = true; const l = ranking(); if (l.length > 1) G.pts += POINTS[l.indexOf(me)] || 0; G.done = true; $('sheet').hidden = false; drawResults(G, l, me); frameView(); send(true); }
+  if (G.done && !cinema.kind && !cinema.pod && !cinema.podDone && !$('sheet').hidden) { const l = ranking().filter((e) => !e.gone); if (l.slice(0, 3).every((e) => e.fin) && l[0]?.fin && G.t * 1000 > (me?.fin || 0) + wait + 5000 && G.focus.p.hyp <= 0) { cinema.podDone = true; cinema.podium(l); frameView(); } }
   if (G.spec && !G.done && ranking().every((e) => e.fin || e.gone)) { G.done = true; $('sheet').hidden = false; drawResults(G, ranking(), null); }
 }
 
 // ------------------------------------------------------------------ multiplayer state
 G.setMe = (o) => { Object.assign(G.me, o); for (const k in o) store.set(k, o[k]); lobbyShips(true); drawLobby(G); send(true); G.sound.play('click'); };
 function setSel(o) { if ('c' in o && !('l' in o)) o.l = COURSES[o.c].laps; Object.assign(G.sel, o); G.sel.t++; store.set('sel', G.sel); }
-G.setSel = (o) => { const c = G.sel.c; setSel(o); if (G.sel.c !== c && G.mode === 'lobby') { showCourse(G.sel.c); lobbyShips(); } drawLobby(G); send(true); G.sound.boot(); G.sound.play('click'); };
+G.setSel = (o) => { const c = G.sel.c; setSel(o); if (G.sel.c !== c && G.mode === 'lobby') { showCourse(G.sel.c); lobbyShips(); } drawLobby(G); frameView(); send(true); G.sound.boot(); G.sound.play('click'); };
 let lastSend = 0;
 const flags = (e) => { const p = e.p; return (p.boost > 0) | ((p.shield > 0) << 1) | ((p.spin > 0) << 2) | ((p.warp > 0) << 3) | ((p.drift > 0) << 4) | ((p.drift < 0) << 5) | ((p.fall > 0) << 6) | ((p.ground ? 1 : 0) << 7) | ((p.hyp > 0) << 8) | ((p.fly ? 1 : 0) << 9); };
 const pack = (e) => [r2(e.p.d), r2(e.p.x), r2(e.p.h), r2(e.p.psi), r2(e.p.vs), r2(e.p.vx), flags(e), Math.round(e.fin), e.p.sec];
 function send(force) {
   const n = now(); if (!force && n - lastSend < (G.mode === 'race' ? 50 : 900)) return; lastSend = n; const R = G.mode === 'race' ? G.race : null;
-  G.net.send({ v: 2, n: G.me.name, k: G.me.kind, c: G.me.color, jt: G.jt, w: G.away ? 1 : 0, pts: G.pts, sel: G.sel, R: R?.i || 0, race: R ? { ...R, e: Math.round(G.t * 1000) } : null, s: G.my ? pack(G.my) : null, fin: G.my?.fin ? 1 : 0, ev: R ? G.evq : null, b: R && G.auth === G.net.id ? [...G.ents.values()].filter((e) => e.bot).map((e) => [e.id, ...pack(e)]) : null });
+  G.net.send({ v: 3, n: G.me.name, k: G.me.kind, c: G.me.color, jt: G.jt, w: G.away ? 1 : 0, pts: G.pts, sel: G.sel, R: R?.i || 0, race: R ? { ...R, e: Math.round(G.t * 1000) } : null, s: G.my ? pack(G.my) : null, fin: G.my?.fin ? 1 : 0, ev: R ? G.evq : null, b: R && G.auth === G.net.id ? [...G.ents.values()].filter((e) => e.bot).map((e) => [e.id, ...pack(e)]) : null });
 }
 // everything a peer publishes is untrusted: clamp it before it touches a ship
 function take(e, s, at) {
@@ -381,20 +397,24 @@ function glide(e, dt) { const g = e.tgt, p = e.p; if (!g) return; const a = Math
 
 // ------------------------------------------------------------------ frame
 let last = now(), hudT = 0, warpA = 0;
-const ctx = { mode: 'lobby', T: null, e: null, t: 0, now: 0, calm, finished: false, lookBack: false, portrait: false, lobbyWide: false };
+const ctx = { mode: 'lobby', T: null, e: null, t: 0, now: 0, calm: false, finished: false, lookBack: false, aspect: 1, lobbyR: 14 };
 function frame() {
   requestAnimationFrame(frame); const n = now(), raw = (n - last) / 1000, dt = Math.min(raw, 0.05); last = n; if (!G.world) return; pull(); let t = n / 1000;
   if (G.mode === 'race') {
-    if (G.paused || (raw > 0.3 && alone())) G.go += raw * 1000; if (G.ts !== 1 && !G.paused) G.go -= raw * 1000 * (G.ts - 1); // the lab can run the clock fast
-    G.t = (n - G.go) / 1000; t = Math.max(0.001, G.t); readInput(); const p = G.focus.p;
-    const c = Math.ceil(-G.t); if (c !== G.cd && c <= 3 && G.cd > 0) { G.cd = c; if (c > 0) { $('count').textContent = c; G.sound.play('beep'); } else { $('count').textContent = 'Go'; G.sound.play('go'); setTimeout(() => ($('count').textContent = ''), 700); if (G.my && G.rocket > 0) { G.my.p.boost = 1.1; G.my.p.vs = 40; say('Rocket start', 1100); G.sound.play('pad'); director.cue('rocket'); } } } if (c > 3) $('count').textContent = '';
+    if (G.paused || cinema.frozen || (raw > 0.3 && alone())) G.go += raw * 1000; if (G.ts !== 1 && !G.paused) G.go -= raw * 1000 * (G.ts - 1); // the lab can run the clock fast
+    G.t = (n - G.go) / 1000; cinema.play(dt); t = cinema.clock ?? Math.max(0.001, G.t); readInput(); const p = G.focus.p;
+    const c = Math.ceil(-G.t); if (c !== G.cd && c <= 3 && G.cd > 0) { G.cd = c; if (c > 0) { count(c); G.sound.play('beep'); } else { count('Go'); G.sound.play('go'); setTimeout(() => count(''), 700); if (G.my && G.rocket > 0) { G.my.p.boost = 1.1; G.my.p.vs = 40; say('Rocket start', 1100); G.sound.play('pad'); director.cue('rocket'); } } } if (c > 3 && $('count').textContent) count('');
     if (G.t < 0 && !touch) { if (inp.gas) { if (!G.held) G.rocket = G.t > -1 ? 1 : 0; G.held = true; } else { G.held = false; G.rocket = 0; } }
-    if (G.t >= 0 && !G.paused) { G.simDt = dt * G.ts; simulate(G.simDt); updateObjs(); finishCheck(); }
+    if (G.t >= 0 && !G.paused && !cinema.frozen) { G.simDt = dt * G.ts; simulate(G.simDt); updateObjs(); if (!G.done) cinema.record(G.t, ranking()); finishCheck(); }
     if (G.focus.p.sec !== G.sec) { setActive(G.focus.p.sec); if (G.T.multi) { const nx = (G.sec + 1) % G.T.n; if (!G.worlds[nx] && !G.buildQ.includes(nx)) G.buildQ.push(nx); trimWorlds(); } }
     if (p.sling > 0.1 && !G.paused) { // sparks streaming toward the gravity well you are skimming
       G.sl += dt; const lp = G.T.loops[p.sec], s = G.T.local(p.d, p.sec), q = lp.wells.reduce((a, b) => (Math.abs(mod(s - b.s + lp.L / 2, lp.L) - lp.L / 2) < Math.abs(mod(s - a.s + lp.L / 2, lp.L) - lp.L / 2) ? b : a));
       lp.pos(s + Math.random() * 12, p.x + q.side * 3, 1 + Math.random() * 2, P1, fr); lp.pos(q.s, q.side * (lp.sample(q.s).w + 30), 3, P2); fx.spark(P1, P2.sub(P1).normalize().multiplyScalar(40).addScaledVector(fr.T, p.vs * 0.7), G.world.look.pad, 0.6, 0.5, 2.2);
     } else if (G.sl) { if (G.sl > 0.5 && G.focus === G.my && !G.my.fin) say(`Slingshot, ${Math.round(p.vs * 10)} km/h`, 1200); G.sl = 0; }
+    { // the rush of air off each frame and arch as it goes by: a beat that quickens with your speed
+      const lp = G.T.loops[p.sec], s = G.T.local(p.d, p.sec); let k = 0; for (const [s0, len] of G.world.runs || []) if (s > s0 - 1 && s < s0 + len + 20) k = 1 + Math.floor((s - s0 + 1) / 21) + Math.round(s0) * 100;
+      for (const a of lp.arches) if (s > a && s < a + 40) k = -1 - Math.round(a); if (k !== G.gate0) { G.gate0 = k; if (k && p.vs > 50 && p.hyp <= 0 && !G.paused) G.sound.play('gate', clamp(p.vs / 130, 0.3, 1.2)); }
+    }
     if (p.draft > 0.8 && !G.dr && G.focus === G.my) { G.dr = 1; say('Riding the wake', 800); } if (p.draft < 0.1) G.dr = 0;
     G.sound.engine(p.vs, p.boost > 0, !p.ground, !G.paused && $('sheet').hidden && p.hyp <= 0);
   } else { G.t = 0; lobbySync(); }
@@ -406,39 +426,50 @@ function frame() {
     if (pend) { if (pend.warmed) finish(pend); }
     else if (G.buildQ.length && n - (G.buildT || 0) > 250) { G.buildT = n; const k = G.buildQ.shift(); if (!G.worlds[k]) prepare(k); }
   }
+  // Physics runs in fixed steps of 1/120 s, and a frame rarely ends on one. Everything drawn is moved on by the part of
+  // a step left over, then put back: without that the road jerks along by up to a metre from one frame to the next.
+  const over = G.mode === 'race' && G.t > 0 && cinema.clock === null ? Math.min(G.acc, DT) : 0; for (const e of G.ents.values()) { const p = e.p; e.held = 0; if (over && isMine(e) && p.warp <= 0 && p.hyp <= 0 && p.fall <= 0) { e.held = 1; e.d0 = p.d; e.x0 = p.x; e.h0 = p.h; p.d = Math.min(p.d + p.vs * over, p.gate); p.x += p.vx * over; p.h += p.vh * over; } }
   for (const e of G.ents.values()) if (!e.gone) poseShip(e, dt, n / 1000);
   // camera
-  const f = G.focus, fp = f?.p; Object.assign(ctx, { mode: G.mode, T: G.T, e: f, t: G.t, now: n / 1000, finished: G.mode === 'race' && !!G.done && !!f?.fin && fp.hyp <= 0, lookBack: G.mode === 'race' && inp.look && !G.spec && fp.hyp <= 0, portrait: innerWidth < innerHeight, lobbyWide: innerWidth < 600 });
-  director.update(G.paused ? 0 : dt, ctx);
+  const f = G.focus, fp = f?.p; Object.assign(ctx, { mode: G.mode, T: G.T, e: f, t: G.t, now: n / 1000, calm: G.calm, finished: G.mode === 'race' && !!G.done && !!f?.fin && fp.hyp <= 0, lookBack: G.mode === 'race' && inp.look && !G.spec && fp.hyp <= 0, aspect: innerWidth / innerHeight, lobbyR: G.lobbyR || 14 });
+  { const hold = G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt; if (!cinema.camera(hold, n / 1000)) director.update(hold, ctx); else { const L = director.lens; L.flash = Math.max(0, L.flash - dt * 2.4); L.bloom *= 0.95; L.tint = 0; } }
   { const fill = G.world.fill; fill.position.copy(cam.position).addScaledVector(cam.up, 14); fill.target.position.copy(f?.pos || cam.position); }
   G.world.update(t, cam, f && fp.sec === G.sec ? { s: G.T.local(fp.d, fp.sec), x: fp.x, gateDist: G.mode === 'race' ? fp.gate - fp.d : 1e9 } : null);
+  for (const e of G.ents.values()) if (e.held) { e.p.d = e.d0; e.p.x = e.x0; e.p.h = e.h0; }
   // overlays: wormhole tunnel, light-speed tunnel and its white-out
-  const wv = fp?.warp > 0 ? Math.min(1, (WARP - fp.warp) * 6 + 0.2) : 0; warpA += (wv - warpA) * Math.min(1, dt * (wv ? 16 : 7));
+  const wv = fp?.warp > 0 && cinema.kind !== 'photo' ? Math.min(1, (WARP - fp.warp) * 6 + 0.2) : 0; warpA += (wv - warpA) * Math.min(1, dt * (wv ? 16 : 7));
   const hy = G.mode === 'race' && fp?.hyp > 0; if (hy) G.hyFade = 1; else G.hyFade = Math.max(0, G.hyFade - dt * 2.6);
   G.world.veil(hy); fx.hyper.material.depthTest = hy; // inside the tunnel the world is hidden and the ship flies in front of the streaks
   const hv = hy ? 1 : G.hyFade, hk = hy ? Math.max(clamp(1 - (HYPER - fp.hyp) / 0.5, 0, 1) * 0.6, clamp(1 - fp.hyp / 0.4, 0, 1)) : G.hyFade * G.hyFade;
-  fx.update(G.paused ? 0 : dt, cam, { speed: G.mode === 'race' && fp ? fp.vs + (fp.boost > 0 ? 25 : 0) : 0, warp: warpA, hyper: hv, hyperK: hk, px: post.gl.domElement.height / 720, mobile: innerWidth < 600 });
+  fx.update(G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt, cam, { speed: G.mode === 'race' && fp ? fp.vs + (fp.boost > 0 ? 25 : 0) : 0, warp: warpA, hyper: hv, hyperK: hk, dir: f?.fwd, color: G.world.look.streak || '#dfeaff', q: post.q, px: post.gl.domElement.height / 720, mobile: innerWidth < 600 });
   // heads-up display
   if (G.mode === 'race') {
-    hudT += dt; if (hudT > 0.08) { hudT = 0; const l = ranking(); if (!l.includes(G.focus)) G.focus = l[0]; drawHud(G, l, G.focus); mapDraw(G.T, l.filter((e) => !e.gone && e.p.sec === G.sec), G.focus); $('dil').style.opacity = fp.dil > 0 ? 1 : 0; if (!$('sheet').hidden) drawResults(G, l, G.my); }
+    hudT += dt; if (hudT > 0.06) { hudT = 0; const l = ranking(); if (!l.includes(G.focus)) G.focus = l[0]; drawHud(G, l, G.focus); mapDraw(G.T, l.filter((e) => !e.gone && e.p.sec === G.sec), G.focus); $('dil').style.opacity = fp.dil > 0 ? 1 : 0; if (!$('sheet').hidden) drawResults(G, l, G.my); }
     const threat = !!G.my && !G.my.fin && G.objs.some((o) => o.k === 'comet' && o.target === G.net.id && !o.dead); if ($('rear').hidden === threat) $('rear').hidden = !threat; G.rear = threat;
+  }
+  { // hot air: just behind the engines of the ship you are flying
+    const H = (director.lens.heat ||= new THREE.Vector4()), on = G.mode === 'race' && fp && f.pos && f.fwd && !director.nose && fp.hyp <= 0 && !G.calm && !cinema.kind && !G.done ? (fp.boost > 0 ? 1 : 0.32) * clamp(fp.vs / 90, 0, 1) : 0; H.w += (on - H.w) * Math.min(1, dt * 6);
+    if (H.w > 0.01 && f.pos) { P1.copy(f.pos).addScaledVector(f.fwd, -6.2); const z = Math.max(2, cam.position.distanceTo(P1)); P1.project(cam); H.x = P1.x * 0.5 + 0.5; H.y = P1.y * 0.5 + 0.5; H.z = clamp(1.7 / z, 0.05, 0.3); }
   }
   send();
   let inset = null; if (G.rear && G.mode === 'race' && fp.hyp <= 0) { director.updateRear(ctx); const b = $('rear').getBoundingClientRect(); inset = { cam: director.rear, rect: [b.left + 3, b.top + 3, b.width - 6, b.height - 6] }; }
-  post.render(G.world, director.lens, G.world.look.expo ?? 0.85, inset); post.watch(raw);
+  const draw = () => post.render(G.world, director.lens, G.world.look.expo ?? 0.85, inset); draw(); cinema.shutter(draw); if (!cinema.kind) post.watch(raw);
 }
 
 // ------------------------------------------------------------------ page wiring
 function toggleSound() { const off = G.sound.on; G.sound.boot(); G.sound.mute(off); for (const id of ['mute', 'mute2']) { $(id).textContent = off ? 'Sound off' : 'Sound on'; $(id).setAttribute('aria-pressed', off); } }
 $('mute').onclick = $('mute2').onclick = toggleSound; $('go').onclick = () => { G.sound.boot(); const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
-$('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('again').onclick = () => { const c = (G.race.c + 1) % COURSES.length; setSel({ c }); newRace(c); };
-$('helpBtn').onclick = () => { $('help').hidden = false; $('helpX').focus(); }; $('helpX').onclick = () => { $('help').hidden = true; };
+$('camBtn').onclick = $('cam2').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('again').onclick = () => { const c = (G.race.c + 1) % COURSES.length; setSel({ c }); newRace(c); };
+$('replay').onclick = () => { cinema.replay(); frameView(); }; $('filmX').onclick = () => { if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); frameView(); }; $('photo').onclick = $('photo2').onclick = $('filmPhoto').onclick = () => cinema.photo(true); $('card').onclick = () => skipIntro();
+$('helpBtn').onclick = () => { $('help').hidden = false; $('helpX').focus({ preventScroll: true }); $('help').firstElementChild.scrollTop = 0; }; $('helpX').onclick = () => { $('help').hidden = true; };
 $('pilot').value = G.me.name; $('pilot').oninput = (e) => { G.me.name = e.target.value.trim().slice(0, 16) || 'Pilot'; store.set('name', G.me.name); drawLobby(G); send(true); };
 const clean = (s) => s.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), goGrid = (g) => { G.net.switch(g || 'open'); try { history.replaceState(null, '', g && g !== 'open' ? '#' + g : location.pathname + location.search); } catch { /* embedded pages may not allow it */ } $('code').value = ''; G.pts = 0; drawLobby(G); };
 $('priv').onclick = () => goGrid(G.net.grid === 'open' ? `${pick(['vega', 'rigel', 'altair', 'deneb', 'mira', 'spica', 'atlas', 'lyra'])}-${100 + Math.floor(Math.random() * 900)}` : 'open'); $('join').onsubmit = (e) => { e.preventDefault(); const g = clean($('code').value); if (g) goGrid(g); };
 $('invite').onclick = async () => { const g = G.net.grid, t = window.claude?.use ? (g === 'open' ? 'Race me in Slingshot: open the game page and press Start.' : `Race me in Slingshot: open the game page and join grid ${g}`) : location.href; try { await navigator.clipboard.writeText(t); $('invite').textContent = 'Copied'; } catch { $('invite').textContent = g === 'open' ? 'Share this page' : 'Grid code: ' + g; } setTimeout(() => ($('invite').textContent = 'Copy invite'), 2500); };
 addEventListener('hashchange', () => { const g = clean(location.hash.slice(1)) || 'open'; if (g !== G.net.grid) G.net.switch(g); });
 document.addEventListener('visibilitychange', () => { G.away = document.hidden; if (!G.away) catchUp(); send(true); });
+
+cinema = new Cinema(G, director, fx, post, { alone, frameView, pause });
 
 // ------------------------------------------------------------------ lab hooks: start races, move ships, free the camera (used by tools/ and tests)
 G.lab = {
@@ -454,7 +485,7 @@ G.lab = {
   ships() { return [...G.ents.values()].map((e) => ({ id: e.id, name: e.name, d: Math.round(e.p.d), x: r2(e.p.x), sec: e.p.sec, hyp: e.p.hyp > 0, fin: e.fin, gone: e.gone })); },
 };
 
-G.dev = { post, director, fx, cam }; // for the lab and the console
+G.dev = { post, director, fx, cam, cinema }; // for the lab and the console
 
 // ------------------------------------------------------------------ boot
 $('bootMsg').textContent = 'Charting the worlds';
@@ -463,5 +494,5 @@ const PLAIN = { look: { top: '#04060f', mid: '#10182e', hor: '#2a3558', low: '#1
 G.broken = {};
 await Promise.all(Object.keys(LOCATIONS).map(async (id) => { try { locs.set(id, await loadLocation(id)); } catch (e) { G.broken[id] = String(e?.message || e); console.warn(`World "${id}" failed to load: ${G.broken[id]}`); locs.set(id, PLAIN); } $('bootMsg').textContent = `Charting the worlds, ${locs.size} of ${Object.keys(LOCATIONS).length}`; }));
 $('bootMsg').textContent = 'Raising the first world'; await new Promise((r) => setTimeout(r, 30)); // let the line paint: the build below blocks
-buildLobby(G); post.choose(G.pic); showCourse(G.sel.c); frameView(); lobbyShips(); drawLobby(G); try { warmExtras(); } catch (e) { console.warn('warm-up skipped: ' + e); } G.net.start(clean(location.hash.slice(1)) || 'open'); requestAnimationFrame(frame); document.body.classList.remove('boot');
-document.fonts?.ready.then(() => { for (const e of G.ents.values()) dropMesh(e); });
+buildLobby(G); post.choose(G.pic); showCourse(G.sel.c); frameView(); lobbyShips(); drawLobby(G); try { warmExtras(); } catch (e) { console.warn('warm-up skipped: ' + e); } frameView(); G.net.start(clean(location.hash.slice(1)) || 'open'); requestAnimationFrame(frame); document.body.classList.remove('boot');
+document.fonts?.ready.then(() => { frameView(); for (const e of G.ents.values()) dropMesh(e); });

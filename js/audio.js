@@ -3,6 +3,7 @@ import { clamp } from './util.js';
 const SONG = [ // tempo, root (Hz), scale, chord walk
   [112, 55, [0, 3, 5, 7, 10], [0, 0, 5, 3]], [120, 49, [0, 1, 5, 7, 8], [0, 1, 0, -2]], [116, 58.3, [0, 2, 3, 7, 9], [0, -3, 5, 2]],
   [124, 51.9, [0, 2, 4, 7, 11], [0, 4, -3, 2]], [132, 46.2, [0, 1, 3, 6, 7], [0, 0, 1, 3]], [108, 43.6, [0, 3, 7, 8, 10], [0, -4, 3, -2]],
+  [126, 51.9, [0, 3, 5, 7, 10], [0, 3, -2, 5]], [138, 55, [0, 2, 3, 7, 8], [0, -4, -2, 3]],
 ];
 export class Sound {
   constructor() { this.on = true; this.song = 0; this.drive = 0; }
@@ -28,14 +29,14 @@ export class Sound {
     const preset = ({
       moon: [0.002, 180], mars: [0.018, 520], europa: [0.009, 1500], rings: [0.004, 2100],
       janssen: [0.012, 760], horizon: [0.008, 240], hycean: [0.014, 360], nebula: [0.008, 120],
-      belt: [0.003, 3000], trappist: [0.012, 980],
+      belt: [0.003, 3000], trappist: [0.012, 980], titan: [0.014, 420], mercury: [0.003, 240], neptune: [0.022, 640], pulsar: [0.006, 160],
     })[id] || [0.004, 500];
     const t = this.ac.currentTime; this.air.filter.frequency.setTargetAtTime(preset[1], t, 0.35); this.air.gain.gain.setTargetAtTime(preset[0], t, 0.5);
   }
   tone(f0, f1, dur, type = 'sine', vol = 0.3, at = 0, out = this.master) { if (!this.ac) return; const t = this.ac.currentTime + at, o = this.ac.createOscillator(), g = this.ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.05); }
   hiss(f0, f1, dur, vol = 0.3, at = 0, q = 1, out = this.master) { if (!this.ac) return; const t = this.ac.currentTime + at, s = this.ac.createBufferSource(), f = this.ac.createBiquadFilter(), g = this.ac.createGain(); s.buffer = this.noise; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.5, dur + 0.05); }
   play(k, v = 1) {
-    ({ pad: () => { this.hiss(400, 3200, 0.5, 0.3); this.tone(220, 660, 0.3, 'sawtooth', 0.1); }, turbo: () => { this.hiss(600, 4200, 0.45, 0.34); this.tone(300 + v * 90, 700 + v * 160, 0.28, 'square', 0.08); }, jump: () => this.tone(180, 520, 0.45, 'triangle', 0.25), land: () => { this.tone(120, 45, 0.25, 'sine', 0.5); this.hiss(900, 200, 0.2, 0.2); },
+    ({ gate: () => this.hiss(900 + 900 * v, 260, 0.16, 0.07 * v, 0, 0.8), pad: () => { this.hiss(400, 3200, 0.5, 0.3); this.tone(220, 660, 0.3, 'sawtooth', 0.1); }, turbo: () => { this.hiss(600, 4200, 0.45, 0.34); this.tone(300 + v * 90, 700 + v * 160, 0.28, 'square', 0.08); }, jump: () => this.tone(180, 520, 0.45, 'triangle', 0.25), land: () => { this.tone(120, 45, 0.25, 'sine', 0.5); this.hiss(900, 200, 0.2, 0.2); },
       wall: () => { this.hiss(2400, 500, 0.25, 0.35, 0, 2); this.tone(160, 60, 0.18, 'square', 0.14); }, bump: () => this.tone(190, 80, 0.14, 'square', 0.14), crate: () => [660, 880, 1320].forEach((f, i) => this.tone(f, f, 0.12, 'triangle', 0.22, i * 0.06)), spin: () => { this.tone(500, 70, 0.8, 'sawtooth', 0.22); this.hiss(1800, 120, 0.8, 0.4); }, block: () => { this.tone(900, 1500, 0.25, 'triangle', 0.25); this.tone(1350, 800, 0.3, 'sine', 0.2, 0.05); },
       fall: () => this.tone(520, 60, 0.85, 'triangle', 0.3), respawn: () => this.tone(200, 800, 0.35, 'triangle', 0.2), warpin: () => { this.tone(80, 1200, 1.2, 'sawtooth', 0.14); this.tone(120, 1800, 1.2, 'sine', 0.24); this.hiss(200, 5000, 1.3, 0.3); }, warpout: () => { this.tone(1400, 180, 0.5, 'triangle', 0.3); this.hiss(5000, 400, 0.5, 0.4); }, geyser: () => this.hiss(300, 3000, 0.6, 0.4), devil: () => this.hiss(300, 900, 0.6, 0.45), comet: () => this.tone(1200, 300, 0.6, 'sawtooth', 0.14), hole: () => this.tone(240, 35, 0.9, 'sine', 0.5), shield: () => this.tone(330, 990, 0.45, 'sine', 0.3), time: () => { this.tone(900, 90, 1.1, 'triangle', 0.3); this.tone(450, 60, 1.2, 'sine', 0.3); }, burn: () => { this.hiss(300, 5000, 0.9, 0.45); },
       beep: () => this.tone(440, 440, 0.18, 'square', 0.14), go: () => this.tone(880, 880, 0.5, 'square', 0.16), lap: () => [880, 1175].forEach((f, i) => this.tone(f, f, 0.2, 'triangle', 0.25, i * 0.1)), win: () => [523, 659, 784, 1047].forEach((f, i) => this.tone(f, f, 0.4, 'triangle', 0.25, i * 0.13)), click: () => this.tone(520, 700, 0.06, 'triangle', 0.12),

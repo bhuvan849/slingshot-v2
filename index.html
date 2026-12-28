@@ -3,10 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>Slingshot space racer</title>
-<meta name="claude:search" content="Slingshot is a multiplayer 3D racing game in the browser. Pilots pick a ship and race anti-gravity circuits across ten worlds: the Moon, Mars, Europa, Saturn's rings, a lava planet, a black hole, a jungle world, an ocean world, the asteroid belt and a nebula. Routes link several worlds with light-speed jumps, and some stretches are free flight through open space. Drift, ride half-pipes, skim gravity wells, and fire wormholes, comets and singularities. Looks like retro space travel posters. Similar to futuristic racers such as F-Zero and Wipeout, or a kart racer in space.">
+<meta name="claude:search" content="Slingshot is a multiplayer 3D racing game in the browser. Pilots pick one of eight ships and race anti-gravity circuits across fourteen worlds: the Moon, Mars, Mercury, Titan, Europa, Saturn's rings, Neptune, a lava planet, a pulsar, a black hole, a jungle world, an ocean world, the asteroid belt and a nebula. Routes link several worlds with light-speed jumps, and some stretches are free flight through open space. Drift, ride half-pipes, skim gravity wells, and fire wormholes, comets and singularities. Looks like retro space travel posters. Similar to futuristic racers such as F-Zero and Wipeout, or a kart racer in space.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0d1c">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Krona+One&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,600;1,800&family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Krona+One&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -16,25 +18,34 @@
 <div id="boot"><h1>Slingshot</h1><p id="bootMsg">Loading the flight engine</p></div>
 
 <main id="lobby">
-  <aside>
-    <header><h1>Slingshot</h1><button id="mute" class="ghost" aria-pressed="false">Sound on</button></header>
-    <div class="scrolls">
-      <section>
-        <label for="pilot">Pilot name</label>
-        <input id="pilot" maxlength="16" autocomplete="off" spellcheck="false">
-        <h3>Ship</h3>
-        <div id="ships" class="four"></div>
+  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="mute" class="ghost" aria-pressed="false">Sound on</button></div></header>
+  <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><dl id="facts"></dl></section>
+  <div id="stage" aria-hidden="true"></div>
+  <aside id="panel">
+    <div id="tabs" role="tablist" aria-label="Set up">
+      <button role="tab" id="tab-ship" aria-controls="pane-ship" aria-selected="true">Ship</button>
+      <button role="tab" id="tab-race" aria-controls="pane-race" aria-selected="false">Race</button>
+      <button role="tab" id="tab-grid" aria-controls="pane-grid" aria-selected="false">Pilots <span id="nPilots">1</span></button>
+    </div>
+    <div class="panes">
+      <section id="pane-ship" role="tabpanel" aria-labelledby="tab-ship">
+        <div id="shipHead"><b id="shipName"></b><span id="shipNote"></span></div>
+        <div id="ships" role="group" aria-label="Ship"></div>
         <div id="stats"></div>
         <div id="colors" role="group" aria-label="Ship colour"></div>
       </section>
-      <section>
+      <section id="pane-race" role="tabpanel" aria-labelledby="tab-race" hidden>
         <div class="opt"><h3>Rival ships</h3><div class="seg" id="bots"></div></div>
         <div class="opt"><h3>Rival skill</h3><div class="seg" id="skill"></div></div>
         <div class="opt"><h3>Laps</h3><div class="seg" id="laps"></div></div>
+        <div class="opt"><h3 id="camLabel">Camera</h3><div class="seg" id="cams" role="group" aria-labelledby="camLabel"></div></div>
+        <div class="opt"><h3 id="motLabel">Motion</h3><div class="seg" id="motion" role="group" aria-labelledby="motLabel"></div></div>
         <div class="opt"><h3 id="picLabel">Picture</h3><div class="seg" id="pic" role="group" aria-labelledby="picLabel"></div></div>
         <p id="picNote"></p>
       </section>
-      <section>
+      <section id="pane-grid" role="tabpanel" aria-labelledby="tab-grid" hidden>
+        <label for="pilot">Your pilot name</label>
+        <input id="pilot" maxlength="16" autocomplete="off" spellcheck="false">
         <h3 id="gridName">Open grid</h3>
         <p id="net">Flying solo</p>
         <ul id="pilots"></ul>
@@ -44,35 +55,39 @@
     </div>
     <button id="go">Start race</button>
   </aside>
-  <section id="poster">
-    <div id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><dl id="facts"></dl></div>
-    <div id="picker"><h3>Routes: several worlds, linked at light speed</h3><div id="routes" class="pick" role="group" aria-label="Routes"></div><h3>Single worlds</h3><div id="worlds" class="pick" role="group" aria-label="Single worlds"></div></div>
-  </section>
-  <button id="helpBtn" class="ghost">How to fly</button>
+  <section id="picker" aria-label="Where to race"></section>
 </main>
 
 <div id="hud" hidden>
   <div id="rank"><b>1</b><span>of 6</span></div>
-  <div id="lap"><b>Lap 1 of 3</b><span id="clock">0:00.00</span><div id="route"></div></div>
-  <div id="rear" hidden><span>Behind you</span></div>
   <ol id="board"></ol>
+  <div id="lap"><div class="plate"><b>Lap 1 of 3</b><span id="clock">0:00.00</span></div><div id="prog"><i></i></div><div id="route"></div></div>
+  <div id="rear" hidden><span>Behind you</span></div>
+  <div id="tools"><button id="camBtn" aria-label="Change camera"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM15 11l6-4v10l-6-4z" fill="currentColor"/></svg></button><button id="menu" aria-label="Race menu"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor"/></svg></button></div>
   <canvas id="map" width="320" height="320"></canvas>
-  <div id="speed"><b>0</b><span>km/h</span><div id="bar"><i></i></div></div>
+  <div id="speed">
+    <svg viewBox="0 0 240 150" aria-hidden="true"><path class="base" pathLength="100" d="M14 142A106 106 0 0 1 226 142"/><path class="val" pathLength="100" d="M14 142A106 106 0 0 1 226 142"/><path class="base thin" pathLength="100" d="M32 142A88 88 0 0 1 208 142"/><path class="chg" pathLength="100" d="M32 142A88 88 0 0 1 208 142"/></svg>
+    <b>0</b><span>km/h</span>
+  </div>
+  <div id="drift"><i></i><i></i><i></i></div>
   <div id="item"><svg viewBox="0 0 48 48"></svg><p></p></div>
   <div id="msg" role="status"></div>
   <div id="count"></div>
-  <button id="menu" class="ghost" aria-label="Race menu">Menu</button>
-  <div id="touch"><div id="stick"><i></i></div><button id="tDrift">Drift</button><button id="tItem">Use</button><button id="tBrake">Brake</button></div>
+  <div id="touch"><div id="stick"><i></i></div><button id="tDrift">Drift</button><button id="tItem"><svg viewBox="0 0 48 48"></svg><span>Use</span></button><button id="tBrake">Brake</button></div>
 </div>
 <div id="dil"></div>
 
-<div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="back" class="ghost">Back to grid</button></div></div></div>
-<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="leave" class="ghost">Leave race</button><button id="mute2" class="ghost">Sound on</button></div></div></div>
+<div id="film" aria-hidden="true"><i></i><i></i></div>
+<button id="card"><span id="cardPlace"></span><b id="cardName"></b><span id="cardLaps"></span><small id="cardSkip">Tap or press Space to skip</small></button>
+<div id="filmBar"><b id="filmTag">Replay</b><label id="lensL">Lens <input id="lensR" type="range" min="14" max="90" value="44"></label><div class="seg" id="looks" role="group" aria-label="Look"></div><button id="snap" class="big">Save photo</button><button id="filmPhoto" class="ghost">Photo mode</button><button id="filmX" class="ghost">Close</button></div>
+
+<div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Back to grid</button></div></div></div>
+<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="cam2" class="ghost">Change camera</button><button id="photo" class="ghost">Photo mode</button><button id="mute2" class="ghost">Sound on</button><button id="leave" class="ghost">Leave race</button></div></div></div>
 <div id="help" class="over" hidden><div>
   <h2>How to fly</h2>
   <table><tbody>
     <tr><th>Steer</th><td>Left and Right, or A and D</td></tr><tr><th>Thrust</th><td>Up or W. Press it in the last second of the countdown for a rocket start</td></tr><tr><th>Brake</th><td>Down or S. In the air it dives you back to the deck</td></tr>
-    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Look back</th><td>Hold C</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
+    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Camera</th><td>V changes the view. Hold C to look back</td></tr><tr><th>Photo mode</th><td>From the race menu or a replay. Drag to look round, scroll or pinch to move</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
   <h3>Physics worth knowing</h3>
   <p>Banked bends and half-pipe walls give you grip: carry speed through them. Skim the deck beside a small moon and its gravity slings you faster, but that side has no rail. Tuck in behind a ship to ride its wake. Land with the nose straight for a small kick. Violet rifts open and close on a timer and skip part of the lap.</p>
   <h3>Open space and light speed</h3>

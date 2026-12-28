@@ -18,12 +18,12 @@ class Particles {
     for (const a of Object.values(g.attributes)) a.setUsage(THREE.DynamicDrawUsage);
     this.u = { uT: { value: 0 }, uPx: { value: 1 } };
     this.o = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: additive ? ADD : THREE.NormalBlending,
-      vertexShader: `attribute vec3 aV;attribute vec4 aB,aC;uniform float uT,uPx;varying vec4 vC;
-        void main(){float age=uT-aB.x,life=aB.y;float k=clamp(age/life,0.,1.);float dr=aC.a;float tt=dr>0.?(1.-exp(-dr*age))/dr:age;
+      vertexShader: `attribute vec3 aV;attribute vec4 aB,aC;uniform float uT,uPx;varying vec4 vC;varying float vSeed;
+        void main(){vSeed=fract(aB.x*17.31+position.x*.37);float age=uT-aB.x,life=aB.y;float k=clamp(age/life,0.,1.);float dr=aC.a;float tt=dr>0.?(1.-exp(-dr*age))/dr:age;
           vec3 p=position+aV*tt+vec3(0.,-.5*aB.w*age*age,0.);vec4 q=modelViewMatrix*vec4(p,1.);
-          float on=step(0.,age)*step(age,life);gl_PointSize=on*min(aB.z*(.35+.65*(1.-k))*900.*uPx/-q.z,140.*uPx);vC=vec4(aC.rgb,(1.-k)*on${additive ? '' : '*smoothstep(3.,14.,-q.z)'});gl_Position=projectionMatrix*q;}`, // dust right in front of the lens fades: up close a puff is a big flat grey disc
+          float on=step(0.,age)*step(age,life);gl_PointSize=on*min(aB.z*(${additive ? '.35+.65*(1.-k)' : '.45+.9*sqrt(k)'})*900.*uPx/-q.z,190.*uPx);vC=vec4(aC.rgb,(1.-k)*on${additive ? '' : '*smoothstep(3.,14.,-q.z)'});gl_Position=projectionMatrix*q;}`, // dust right in front of the lens fades: up close a puff is a big flat grey disc
       fragmentShader: additive ? `varying vec4 vC;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vC.rgb*vC.a*pow(max(1.-r,0.),1.6),1.);${OUT}}`
-        : `varying vec4 vC;void main(){float r=length(gl_PointCoord-.5)*2.;float a=vC.a*smoothstep(1.,.2,r)*.5;gl_FragColor=vec4(vC.rgb,a);${OUT}}` }));
+        : `varying vec4 vC;varying float vSeed;${NOISE}void main(){vec2 p=gl_PointCoord-.5;float r=length(p)*2.,cs=cos(vSeed*6.28),sn=sin(vSeed*6.28);p=mat2(cs,sn,-sn,cs)*p;float n=ns(vec3(p*4.5,vSeed*40.+(1.-vC.a)*1.4))*.65+ns(vec3(p*10.,vSeed*9.))*.35;float a=vC.a*smoothstep(.95,.1,r+(n-.5)*.75)*.6;gl_FragColor=vec4(vC.rgb*(.7+.6*n+.25*p.y),a);${OUT}}` }));
     this.o.frustumCulled = false; this.o.renderOrder = additive ? 9 : 8;
   }
   // size in metres, life in seconds, k = brightness, grav m/s2 downward, drag 1/s
@@ -38,6 +38,55 @@ class Particles {
   }
 }
 
+// Sparks: like the particles above, but each is a short bright line drawn from where it was a moment ago to where it
+// is, and one that is given a floor (a direction that is up, and its height) bounces off it, twice, losing speed.
+class Sparks {
+  constructor(n) {
+    this.n = n; this.i = 0; this.lo = n; this.hi = -1; const g = (this.g = new THREE.InstancedBufferGeometry()); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    const A = (k, name, fill = 0) => { const a = new Float32Array(n * k).fill(fill), at = new THREE.InstancedBufferAttribute(a, k); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, at); return at; };
+    this.at = [A(3, 'aP'), A(3, 'aV'), A(4, 'aB', -99), A(4, 'aC'), A(4, 'aG')]; g.instanceCount = n; this.u = { uT: { value: 0 } };
+    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
+      vertexShader: `attribute vec3 aP,aV;attribute vec4 aB,aC,aG;uniform float uT;varying vec4 vC;varying vec2 vQ;
+        vec3 at(float t){t=max(t,0.);float dr=aC.a,tt=dr>0.?(1.-exp(-dr*t))/dr:t,g=aB.w;if(aG.w<0.||g<=0.)return aP+aV*tt+vec3(0.,-.5*g*t*t,0.);
+          vec3 up=aG.xyz;float vu=dot(aV,up),h0=aG.w;vec3 flat0=aV-up*vu;float s0=sqrt(vu*vu+2.*g*h0),t1=(vu+s0)/g,h;
+          if(t<t1)h=h0+vu*t-.5*g*t*t;else{float v1=s0*.5,T1=2.*v1/g,q=t-t1;if(q<T1)h=v1*q-.5*g*q*q;else{v1*=.45;q-=T1;h=max(v1*q-.5*g*q*q,0.);}}
+          return aP+flat0*tt+up*(h-h0);}
+        void main(){float age=uT-aB.x,life=aB.y,k=clamp(age/life,0.,1.);vec4 a=modelViewMatrix*vec4(at(age),1.),b=modelViewMatrix*vec4(at(age-.028),1.);
+          vec2 d=a.xy/-a.z-b.xy/-b.z;float L=length(d);vec2 n=L>1e-5?vec2(-d.y,d.x)/L:vec2(1.,0.),f=L>1e-5?d/L:vec2(0.,1.);float sz=aB.z*(.35+.65*(1.-k))*.55;
+          float on=step(0.,age)*step(age,life)*step(1.5,-a.z)*step(1.5,-b.z);vec4 q=mix(b,a,position.y);q.xy+=(n*position.x+f*(position.y*2.-1.))*sz*mix(.42,1.,smoothstep(.9,2.5,aB.z));
+          vC=vec4(aC.rgb,(1.-k)*(1.-k*.3));vQ=vec2(position.x,position.y);gl_Position=on>.5?projectionMatrix*q:vec4(0.,0.,-9.,1.);}`,
+      fragmentShader: `varying vec4 vC;varying vec2 vQ;void main(){float w=1.-abs(vQ.x),e=smoothstep(0.,.45,vQ.y)*smoothstep(1.,.8,vQ.y);float a=pow(w,1.7)*e;gl_FragColor=vec4((vC.rgb+vec3(.5)*pow(w,6.)*vC.rgb)*vC.a*a,1.);${OUT}}` }));
+    this.o.frustumCulled = false; this.o.renderOrder = 9;
+  }
+  spawn(p, v, c, size, life, grav = 0, drag = 0, up = null, h = -1) {
+    const i = (this.i = (this.i + 1) % this.n), [P, V3, B, C, G] = this.at; P.setXYZ(i, p.x, p.y, p.z); V3.setXYZ(i, v.x, v.y, v.z); B.setXYZW(i, this.u.uT.value, life, size, grav); C.setXYZW(i, c.r, c.g, c.b, drag); if (up) G.setXYZW(i, up.x, up.y, up.z, Math.max(0, h)); else G.setXYZW(i, 0, 1, 0, -1);
+    if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i;
+  }
+  update(dt) { this.u.uT.value += dt; if (this.hi < 0) return; for (const a of this.at) { a.clearUpdateRanges(); a.addUpdateRange(this.lo * a.itemSize, (this.hi - this.lo + 1) * a.itemSize); a.needsUpdate = true; } this.lo = this.n; this.hi = -1; }
+}
+
+// What a ship at speed does to a wet road: two sheets of spray thrown out from under the hull and a churned strip
+// between them. One small mesh a ship, laid on the deck; everything that moves in it is in the shader.
+export class Wake {
+  constructor() {
+    const pos = [], uv = [], sd = [], ix = [], nu = 14, nv = 5; let base = 0;
+    for (const s of [-1, 0, 1]) { for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { pos.push(0, 0, 0); uv.push(i / nu, j / nv); sd.push(s); if (i < nu && j < nv) { const a = base + i * (nv + 1) + j; ix.push(a, a + 1, a + nv + 1, a + 1, a + nv + 2, a + nv + 1); } } base += (nu + 1) * (nv + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('sd', new THREE.Float32BufferAttribute(sd, 1)); g.setIndex(ix);
+    this.u = { uC: { value: new THREE.Color('#cfe6ff') }, uK: { value: 0 }, uRun: { value: 0 }, uB: { value: 0 } };
+    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
+      // local axes: x right, y up off the deck, z back along the road
+      vertexShader: `attribute float sd;uniform float uK,uRun;varying vec2 vUv;varying float vS,vD;void main(){vUv=uv;vS=sd;float u=uv.x,v=uv.y;vec3 p;float L=5.+15.*uK;
+        if(sd==0.)p=vec3((v-.5)*(2.2+1.6*u),.07,1.2+u*L*1.15);else{float h=(.25+1.75*uK)*sqrt(u+.02)*(1.-.55*u);p=vec3(sd*(1.3+2.1*u+v*v*(.5+1.5*u)),.06+v*h+.12*sin(u*17.-uRun*.9)*v,.9+u*L);}
+        vec4 q=modelViewMatrix*vec4(p,1.);vD=-q.z;gl_Position=projectionMatrix*q;}`,
+      fragmentShader: `uniform vec3 uC;uniform float uK,uRun,uB;varying vec2 vUv;varying float vS,vD;${NOISE}void main(){float u=vUv.x,v=vUv.y,z=u*(5.+15.*uK)-uRun*.55;
+        float drops=pow(ns(vec3(z*2.6,v*13.,vS*7.)),3.)*2.2,mist=fb(vec3(z*.55,v*2.4,vS*3.+4.));float a;
+        if(vS==0.)a=(.35*mist+drops*.35)*smoothstep(0.,.25,v)*smoothstep(1.,.75,v)*.55;else a=(mist*.75*smoothstep(1.,.05,v)+drops*smoothstep(1.,.35,v))*(.3+.7*smoothstep(.0,.2,v));
+        a*=smoothstep(0.,.07,u)*pow(1.-u,1.5)*uK*smoothstep(1.5,6.,vD);gl_FragColor=vec4(mix(uC,vec3(1.,.72,.4),uB*.55*(1.-u))*a,1.);${OUT}}` }));
+    this.o.frustumCulled = false; this.o.renderOrder = 5; this.o.visible = false;
+  }
+  dispose() { this.o.geometry.dispose(); this.o.material.dispose(); this.o.removeFromParent(); }
+}
+
 // light ribbon behind an engine
 export class Trail {
   constructor(color, n = 30) {
@@ -45,18 +94,18 @@ export class Trail {
     g.setAttribute('position', new THREE.BufferAttribute(this.a, 3)); g.setAttribute('k', new THREE.BufferAttribute(this.k, 2)); g.setIndex(ix);
     this.u = { uC: { value: new THREE.Color(color) }, uI: { value: 1 }, uT: { value: 0 } };
     this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
-      vertexShader: 'attribute vec2 k;varying vec2 v;varying vec3 vP;void main(){v=k;vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform vec3 uC;uniform float uI,uT;varying vec2 v;varying vec3 vP;
+      vertexShader: 'attribute vec2 k;varying vec2 v;varying vec3 vP;varying float vD;void main(){v=k;vP=position;vec4 q=modelViewMatrix*vec4(position,1.);vD=-q.z;gl_Position=projectionMatrix*q;}',
+      fragmentShader: `uniform vec3 uC;uniform float uI,uT;varying vec2 v;varying vec3 vP;varying float vD;
         void main(){float edge=clamp(1.-abs(v.y*2.-1.),0.,1.),tail=clamp(v.x,0.,1.);
           float taper=smoothstep(0.,.16,tail)*pow(tail,1.35),core=pow(edge,5.5),soft=pow(edge,.72);
           float flow=.76+.24*sin(vP.z*.62-uT*17.+v.y*9.);float filament=pow(max(0.,sin(vP.z*.31-uT*10.+v.y*21.)),18.)*edge;
           vec3 c=mix(uC,vec3(1.,.97,.88),core*.92);c*=soft*.42+core*.95+filament*.72;
-          c*=taper*flow*uI;gl_FragColor=vec4(c,1.);${OUT}}` }));
+          c*=taper*flow*uI*smoothstep(3.,11.,vD);gl_FragColor=vec4(c,1.);${OUT}}` }));
     this.o.frustumCulled = false; this.o.renderOrder = 6;
   }
   reset() { this.pts.length = 0; }
   push(p, r, w) {
-    const P = this.pts; if (P.length && P[0].p.distanceTo(p) > 80) P.length = 0; const q = P.length >= this.n ? P.pop() : { p: new V(), r: new V() }; q.p.copy(p); q.r.copy(r); q.w = w; P.unshift(q);
+    const P = this.pts; if (P.length && P[0].p.distanceTo(p) > 80) P.length = 0; const add = P.length < 2 || P[1].p.distanceTo(p) > 1.7, q = !add ? P.shift() : P.length >= this.n ? P.pop() : { p: new V(), r: new V() }; q.p.copy(p); q.r.copy(r); q.w = w; P.unshift(q); // points are spaced by distance, so the ribbon is as long at 30 frames a second as at 144
     for (let i = 0; i < this.n; i++) { const e = P[Math.min(i, P.length - 1)], f = 1 - i / (this.n - 1), h = e.w * (0.3 + 0.7 * f); this.a.set([e.p.x - e.r.x * h, e.p.y - e.r.y * h, e.p.z - e.r.z * h, e.p.x + e.r.x * h, e.p.y + e.r.y * h, e.p.z + e.r.z * h], i * 6); this.k.set([f, 0, f, 1], i * 4); }
     this.u.uT.value += 0.045;
     this.g.attributes.position.needsUpdate = this.g.attributes.k.needsUpdate = true;
@@ -66,19 +115,34 @@ export class Trail {
 
 export class FX {
   constructor() {
-    this.o = new THREE.Group(); this.sparks = new Particles(5000, true); this.dust = new Particles(1500, false); this.o.add(this.sparks.o, this.dust.o);
-    this.col = new THREE.Color(); this.v = new V(); this.t = 0;
+    this.o = new THREE.Group(); this.sparks = new Sparks(4200); this.dust = new Particles(1500, false); this.o.add(this.sparks.o, this.dust.o);
+    this.col = new THREE.Color(); this.v = new V(); this.t = 0; this.floor = null; this.floorH = -1;
+    // wreckage: a pool of torn plates that tumble, bounce and go dark
+    const n0 = 44; this.sh = Array.from({ length: n0 }, () => ({ t: 9, p: new V(), v: new V(), ax: new V(), up: new V(0, 1, 0), h: 0, a: 0, s: 1 })); this.shi = 0; const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, -0.4, 0.6, 0.12, -0.1, 0.1, 0, 0.55, -0.5, 0, -0.4, 0.1, 0, 0.55, -0.35, 0.18, 0.2], 3)); sg.computeVertexNormals();
+    this.shards = new THREE.InstancedMesh(sg, new THREE.MeshStandardMaterial({ color: '#6b7078', metalness: 0.85, roughness: 0.3, side: THREE.DoubleSide }), n0); this.shards.frustumCulled = false; this.shards.visible = false; this.o.add(this.shards); this.shM = new THREE.Matrix4(); this.shQ = new THREE.Quaternion();
+    // one flash card for a blast
+    this.flash = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color() }, uK: { value: 1 } }, transparent: true, depthWrite: false, blending: ADD, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `uniform vec3 uC;uniform float uK;varying vec2 vUv;void main(){vec2 p=vUv*2.-1.;float r=length(p),a=atan(p.y,p.x);float ray=pow(.5+.5*sin(a*7.+1.),6.)*.6+pow(.5+.5*sin(a*11.),9.)*.5;gl_FragColor=vec4(uC*pow(max(1.-r,0.),2.)*(1.+ray*2.5)*(1.-uK)*(1.-uK),1.);${OUT}}` })); this.flash.visible = false; this.flash.renderOrder = 10; this.o.add(this.flash); this.flT = 9;
     // shock rings: a small pool of expanding discs
     const ringM = () => new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color() }, uK: { value: 0 } }, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
       // vD: distance from the eye. A ring you are about to fly through fades out, or it would veil the whole picture.
       vertexShader: 'varying vec2 vUv;varying float vD;void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(position,1.);vD=-p.z;gl_Position=projectionMatrix*p;}',
-      fragmentShader: `uniform vec3 uC;uniform float uK;varying vec2 vUv;varying float vD;void main(){float r=length(vUv-.5)*2.;float w=.1+.25*uK;float a=smoothstep(1.,1.-w*.4,r)*smoothstep(1.-w*2.,1.-w,r)*(1.-uK)*smoothstep(3.,18.,vD);gl_FragColor=vec4(uC*a*2.,1.);${OUT}}` });
+      fragmentShader: `uniform vec3 uC;uniform float uK;varying vec2 vUv;varying float vD;void main(){float r=length(vUv-.5)*2.;float w=.045+.12*uK;float a=smoothstep(1.,1.-w*.4,r)*smoothstep(1.-w*2.,1.-w,r)*(1.-uK)*smoothstep(8.,24.,vD);gl_FragColor=vec4(uC*a*2.,1.);${OUT}}` });
     this.rings = Array.from({ length: 10 }, () => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ringM()); m.visible = false; m.frustumCulled = false; m.renderOrder = 8; this.o.add(m); return { m, t: 0, life: 0, r0: 1, r1: 1 }; }); this.ri = 0;
     // overlays that ride on the camera
     const ov = (this.ov = new THREE.Group()); this.o.add(ov);
-    const n = 160, a = new Float32Array(n * 6); this.sl = Array.from({ length: n }, () => { const t = Math.random() * 6.28, r = 6 + Math.random() * 26; return [Math.cos(t) * r, Math.sin(t) * r, -Math.random() * 170]; });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
-    this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false, fog: false, blending: ADD })); this.lines.frustumCulled = false; this.lines.renderOrder = 10; ov.add(this.lines);
+    // The air going past: specks fixed in the world, each drawn as a short line along the way you are flying, as long
+    // as the distance covered in a moment. They wrap round the camera on the GPU, so they cost one draw call and no
+    // work on the CPU, and because they stay put in space they slide past at exactly the ship's speed.
+    const n = 420, sp = new Float32Array(n * 12), sc = new Float32Array(n * 8), ix = [];
+    for (let i = 0; i < n; i++) { const r = [Math.random(), Math.random(), Math.random()]; [[-1, 0], [1, 0], [1, 1], [-1, 1]].forEach((c, j) => { sp.set(r, i * 12 + j * 3); sc.set(c, i * 8 + j * 2); }); const q = i * 4; ix.push(q, q + 1, q + 2, q, q + 2, q + 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(sp, 3)); g.setAttribute('aC', new THREE.BufferAttribute(sc, 2)); g.setIndex(ix);
+    this.lu = { uCam: { value: new V() }, uDir: { value: new V(0, 0, -1) }, uLen: { value: 1 }, uO: { value: 0 }, uC: { value: new THREE.Color('#dfeaff') } };
+    this.lines = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.lu, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
+      vertexShader: `attribute vec2 aC;uniform vec3 uCam,uDir;uniform float uLen;varying float vA,vY;
+        void main(){const float B=130.;vec3 p=mod(position*B-uCam-uDir*30.+B*.5,B)-B*.5+uDir*30.;float along=dot(p,uDir),off=length(p-uDir*along);
+          vec3 q=p+uDir*uLen*(aC.y-.5);vec3 sd=normalize(cross(uDir,normalize(q)+vec3(1e-4)));q+=sd*aC.x*(.016+.0011*length(p));
+          vA=smoothstep(62.,30.,abs(along-30.))*smoothstep(3.5,9.,off)*smoothstep(60.,34.,off)*(.35+.65*position.x);vY=aC.y;gl_Position=projectionMatrix*viewMatrix*vec4(uCam+q,1.);}`,
+      fragmentShader: `uniform vec3 uC;uniform float uO;varying float vA,vY;void main(){gl_FragColor=vec4(uC*(vA*uO*smoothstep(0.,.35,vY)*smoothstep(1.,.8,vY)),1.);${OUT}}` })); this.lines.frustumCulled = false; this.lines.renderOrder = 10; this.o.add(this.lines);
     const tube = () => new THREE.CylinderGeometry(7, 2, 160, 48, 1, true).rotateX(Math.PI / 2).translate(0, 0, -70);
     const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
     this.wu = { uT: { value: 0 }, uO: { value: 0 } };
@@ -97,11 +161,24 @@ export class FX {
     for (const m of [this.worm, this.hyper]) { m.renderOrder = 50; m.visible = false; m.frustumCulled = false; ov.add(m); }
     this.amb = null;
   }
+  // take away everything in flight: for a cut to another time or place
+  clear() { this.sparks.u.uT.value += 60; this.dust.u.uT.value += 60; for (const r of this.rings) r.m.visible = false; }
   // ---- one-shot effects
-  spark(pos, vel, color, size = 0.5, life = 0.5, k = 2, grav = 0, drag = 0) { this.col.set(color).multiplyScalar(k); this.sparks.spawn(pos, vel, this.col, size, life, grav, drag); }
+  spark(pos, vel, color, size = 0.5, life = 0.5, k = 2, grav = 0, drag = 0) { this.col.set(color).multiplyScalar(k); this.sparks.spawn(pos, vel, this.col, size, life, grav, drag, this.floor, this.floorH); }
+  // sparks thrown after this bounce off a floor `h` metres under them, up being `up`; on(null) ends it
+  on(up, h = 0) { this.floor = up ? (this.fl ||= new V()).copy(up) : null; this.floorH = h; }
   puff(pos, vel, color, size = 3, life = 1.2, drag = 1.5) { this.col.set(color); this.dust.spawn(pos, vel, this.col, size, life, 0, drag); }
   burst(pos, color, n, speed, size, life, base, k = 2.4, grav = 0) {
     const v = this.v; for (let i = 0; i < n; i++) { v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.3 + Math.random())); if (base) v.add(base); this.spark(pos, v, color, size * (0.5 + Math.random()), life * (0.5 + Math.random()), k, grav, 1.2); }
+  }
+  // a ship is hit: a white flash, fire, a ring along the deck, plates torn off, sparks that skitter down the road, and
+  // smoke that hangs after the ship has gone. base: the ship's velocity. up, h: the deck under it.
+  blast(pos, up, h, base, color, px = 1) {
+    const v = this.v; this.flash.position.copy(pos); this.flash.material.uniforms.uC.value.set('#ffb870').multiplyScalar(0.85); this.flT = 0; this.flash.visible = true; this.on(up, h);
+    for (let i = 0; i < 70 * px; i++) { v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(8 + 34 * Math.random()).addScaledVector(up, 9).addScaledVector(base, 0.45 + Math.random() * 0.5); this.spark(pos, v, Math.random() < 0.7 ? '#ffb050' : '#fff0d0', 0.3 + Math.random() * 0.5, 0.7 + Math.random() * 0.9, 3.4, 30, 0.5); }
+    this.on(null); for (let i = 0; i < 16 * px; i++) { v.set(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5).multiplyScalar(17).addScaledVector(base, 0.35 + Math.random() * 0.3); this.spark(pos, v, i % 3 ? '#ff6a1e' : '#ffb347', 1.4 + Math.random() * 1.6, 0.25 + Math.random() * 0.25, 0.7, -4, 3); this.puff(pos, v.multiplyScalar(0.8), i % 2 ? '#1b1a1f' : '#38333a', 4 + Math.random() * 5, 1.3 + Math.random(), 1.8); }
+    for (let i = 0; i < 16 * px; i++) { const s = this.sh[(this.shi = (this.shi + 1) % this.sh.length)]; s.t = 0; s.p.copy(pos); s.v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(26).addScaledVector(up, 9 + Math.random() * 10).addScaledVector(base, 0.42 + Math.random() * 0.5); s.ax.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); s.up.copy(up); s.h = h; s.a = 8 + Math.random() * 16; s.s = 0.35 + Math.random() * 0.9; const c = (this.shC ||= new THREE.Color()).set(i % 3 ? color : '#5a5e66'); this.shards.setColorAt(this.sh.indexOf(s), c); }
+    if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true; this.shards.visible = true;
   }
   // a ring that grows from r0 to r1 metres, lying in the plane facing `quat`
   ring(pos, quat, color, r0, r1, life = 0.5, k = 2) { const r = this.rings[(this.ri = (this.ri + 1) % this.rings.length)]; r.m.position.copy(pos); r.m.quaternion.copy(quat); r.m.material.uniforms.uC.value.set(color).multiplyScalar(k); Object.assign(r, { t: 0, life, r0, r1 }); r.m.visible = true; }
@@ -128,13 +205,15 @@ export class FX {
     u.uC.value.set(cfg.color).multiplyScalar(cfg.glow ?? 1.5); u.uS.value = cfg.size ?? 0.25; u.uD.value.set(...(cfg.drift || [0, 0, 0])); u.uTw.value = cfg.twinkle ?? 0; u.uBox.value = cfg.box ?? 180;
     this.amb = new THREE.Points(g, m); this.amb.frustumCulled = false; this.amb.renderOrder = 7; this.o.add(this.amb);
   }
-  // s: { speed (m/s), warp 0..1, hyper 0..1, hyperK 0..1 (white-out), px }
+  // s: { speed (m/s), dir: unit vector of travel, color, q, warp 0..1, hyper 0..1, hyperK 0..1 (white-out), px }
   update(dt, cam, s) {
-    this.t += dt; const px = s.px || 1; this.sparks.update(dt, px); this.dust.update(dt, px);
+    this.t += dt; const px = s.px || 1; this.sparks.update(dt); this.dust.update(dt, px);
     for (const r of this.rings) if (r.m.visible) { r.t += dt; const k = r.t / r.life; if (k >= 1) { r.m.visible = false; continue; } const e = 1 - (1 - k) * (1 - k); r.m.scale.setScalar(r.r0 + (r.r1 - r.r0) * e); r.m.material.uniforms.uK.value = k; }
+    if (this.flT < 1) { this.flT += dt / 0.24; const k = Math.min(1, this.flT); this.flash.material.uniforms.uK.value = k; this.flash.scale.setScalar(3 + 5 * Math.sqrt(k)); this.flash.quaternion.copy(cam.quaternion); if (k >= 1) this.flash.visible = false; }
+    if (this.shards.visible) { let any = false; const m = this.shM; this.sh.forEach((q, i) => { if (q.t > 2.2) { this.shards.setMatrixAt(i, m.makeScale(0, 0, 0)); return; } any = true; q.t += dt; q.v.addScaledVector(q.up, -26 * dt).multiplyScalar(1 - 0.35 * dt); q.p.addScaledVector(q.v, dt); const vu = q.v.dot(q.up); q.h += vu * dt; if (q.h < 0.1 && vu < 0) { q.v.addScaledVector(q.up, -1.45 * vu); q.p.addScaledVector(q.up, 0.1 - q.h); q.h = 0.1; q.a *= 0.7; } m.compose(q.p, this.shQ.setFromAxisAngle(q.ax, q.t * q.a), this.v.setScalar(q.p.distanceToSquared(cam.position) < 64 ? 0 : q.s * Math.min(1, (2.2 - q.t) * 2))); this.shards.setMatrixAt(i, m); }); this.shards.instanceMatrix.needsUpdate = true; if (!any) this.shards.visible = false; }
     this.ov.position.copy(cam.position); this.ov.quaternion.copy(cam.quaternion);
-    const a = this.lines.geometry.attributes.position, k = Math.max(0, Math.min(1, (s.speed - 95) / 80)); this.lines.material.opacity = k * (s.mobile ? 0.28 : 0.5); this.lines.visible = k > 0.02 && !(s.hyper > 0.5);
-    if (this.lines.visible) { this.sl.forEach((p, i) => { p[2] += s.speed * dt * 1.3; if (p[2] > 4) p[2] -= 174; a.setXYZ(i * 2, p[0], p[1], p[2]); a.setXYZ(i * 2 + 1, p[0], p[1], p[2] - 2 - k * 12); }); a.needsUpdate = true; }
+    const k = Math.max(0, Math.min(1, (s.speed - 45) / 95)), L = this.lu; this.lines.visible = k > 0.02 && !(s.hyper > 0.5) && !(s.warp > 0.5);
+    if (this.lines.visible) { L.uCam.value.copy(cam.position); if (s.dir) L.uDir.value.copy(s.dir); L.uLen.value = 0.6 + s.speed * (0.018 + 0.03 * k * k); L.uO.value = k * (s.mobile ? 0.5 : 0.75); if (s.color) L.uC.value.set(s.color); this.lines.geometry.setDrawRange(0, (s.q > 1 ? 420 : s.q > 0 ? 240 : 130) * 6); }
     this.wu.uT.value = this.t; this.wu.uO.value = s.warp || 0; this.worm.visible = (s.warp || 0) > 0.01;
     this.hu.uT.value = this.t; this.hu.uO.value = s.hyper || 0; this.hu.uK.value = s.hyperK || 0; this.hyper.visible = (s.hyper || 0) > 0.01;
     if (this.amb) { this.au.uT.value = this.t; this.au.uPx.value = px; this.au.uCam.value.copy(cam.position); }

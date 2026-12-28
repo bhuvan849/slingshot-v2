@@ -40,7 +40,7 @@ export function surface(w, mat, o = {}) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH;\n${NOISE}\n${o.fpars || ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}\n${o.fpars || ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Small local variation breaks up uniform highlights across rocks, ice,
@@ -51,7 +51,7 @@ export function surface(w, mat, o = {}) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}`)
       .replace('#include <opaque_fragment>', `${o.final || ''}
-        { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); outgoingLight += vec3(.035, .075, .13) * rim; }
+        { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); ${o.rim === false ? '' : 'outgoingLight += uRimL * rim;'} }
         { outgoingLight = max(outgoingLight, vec3(0.)); float sfMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); if (sfMax > 10.) outgoingLight *= 10. / sfMax; } // keep extreme glints controlled before bloom
         #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', FOG);
@@ -113,14 +113,17 @@ export function sky(w, l) {
     c=mix(c,mix(uHor,uSunC*.35,smoothstep(-.1,.55,sd)),hz); // a thin, world-tinted atmosphere gives distant silhouettes a clear depth cue
     c+=uSunC*pow(sd,5.)*uHaze*smoothstep(-.25,.25,y+.1);
     float gb=0.;if(uBand>0.){float bd=dot(d,normalize(vec3(.35,.8,-.48)))*5.5;gb=exp(-bd*bd)*uBand;float bn=fb(d*6.+3.),lane=smoothstep(.3,.62,fb(d*17.+7.));c+=mix(vec3(.3,.36,.66),vec3(.8,.68,.56),bn)*gb*.1*(.3+bn)*lane;} // the galaxy: a faint glow broken by dust lanes, and more stars (below)
-    if(uNeb>0.){float nb=smoothstep(.42,.85,fb(d*2.6+vec3(3.,1.,8.)))*uNeb;c+=mix(uNebC,uNebC2,smoothstep(.3,.7,fb(d*4.+2.)))*nb*(.5+fb(d*9.));}
+    if(uNeb>0.){float nb=smoothstep(.42,.85,fb(d*2.6+vec3(3.,1.,8.)))*uNeb;float rg=1.-abs(2.*ns(d*6.5+fb(d*3.)*2.4)-1.);c+=mix(uNebC,uNebC2,smoothstep(.3,.7,fb(d*4.+2.)))*nb*(.3+fb(d*9.)+1.1*rg*rg*rg*rg);c*=1.-.55*smoothstep(.55,.72,fb(d*5.+20.))*smoothstep(0.,.4,nb);}
     if(uStars>0.){vec3 q=d*170.,i=floor(q),f=fract(q)-.5;float h=hs(i);float tw=.8+.2*sin(uT*2.5+h*90.);
       c+=mix(vec3(1.,.86,.72),vec3(.78,.88,1.),hs(i+7.))*step(.982-.01*gb,h)*smoothstep(.34,0.,length(f))*uStars*(.5+1.6*hs(i+3.))*tw*smoothstep(-.25,.25,y+.25);
       q=d*420.;i=floor(q);f=fract(q)-.5;h=hs(i);c+=vec3(.9,.93,1.)*step(.975-.06*gb,h)*smoothstep(.3,0.,length(f))*uStars*.45*smoothstep(-.2,.3,y+.25);}
     if(uAur>0.){float az=atan(d.z,d.x);float band=smoothstep(.3,.7,fb(vec3(az*2.5,uT*.03,1.)));float cur=smoothstep(.3,.8,fb(vec3(az*11.+uT*.08,y*2.5,4.)));
       c+=mix(uAurC,uAurC2,smoothstep(.1,.55,y))*smoothstep(.06,.22,y)*smoothstep(.8,.3,y)*band*cur*uAur*1.8;}
-    if(uCloud>0.){vec2 p=d.xz/max(d.y+.1,.04);float cl=fb(vec3(p*1.3+uT*.003,1.))+.35*fb(vec3(p*4.,3.));float m=smoothstep(1.05-uCloud*.55,1.25-uCloud*.4,cl)*smoothstep(-.02,.12,y);
-      vec3 cc=mix(uCloudC*.5,uCloudC,smoothstep(.55,1.1,cl+ .4*dot(d,uSun)))+uSunC*.45*pow(sd,3.);c=mix(c,cc,m*.92);}
+    if(uCloud>0.&&y>-.03){vec2 p=d.xz/max(d.y+.1,.04);float wp=ns(vec3(p*.9,5.));p+=vec2(wp,-wp)*.35;
+      float ci=ns(vec3(p.x*.7+wp,p.y*5.5,8.))*ns(vec3(p*vec2(1.6,9.)+uT*.004,2.));c=mix(c,mix(uCloudC,uSunC,.35),smoothstep(.22,.62,ci)*uCloud*.55*smoothstep(.02,.3,y)); // high ice cloud, combed out by the wind
+      vec3 q=vec3(p*1.3+uT*.003,1.);float cl=fb(q)+.35*fb(vec3(p*4.,3.));float lo=1.05-uCloud*.55,m=smoothstep(lo,lo+.26,cl)*smoothstep(-.02,.12,y);
+      if(m>.01){float to=fb(q+vec3(normalize(uSun.xz+1e-3)*.22,.12));float lit=clamp(.55+(cl-.18-to)*1.5,0.,1.),thick=smoothstep(lo+.02,lo+.42,cl); // how much cloud lies between here and the sun
+        vec3 cc=mix(uCloudC*mix(.72,.34,thick),uCloudC*1.06,lit);cc=mix(cc,uHor,.25*(1.-lit)*thick)+uSunC*pow(sd,4.)*(.35+1.1*(1.-thick))*.6;c=mix(c,cc,m*.94);}}
     c+=uSunC*(pow(sd,900.)*3.+pow(sd,30.)*.22)*uDisc;
     gl_FragColor=vec4(c,1.);`, u, { pre: 'uniform vec3 uTop,uMid,uHor,uLow,uSun,uSunC,uNebC,uNebC2,uCloudC,uAurC,uAurC2;uniform float uStars,uNeb,uHaze,uCloud,uAur,uBand,uDisc;', p: { side: THREE.BackSide, depthWrite: false, fog: false } }));
   dome.renderOrder = -10; dome.frustumCulled = false; w.skyU = u; return dome;
@@ -222,6 +225,9 @@ export function inRaceSpace(lp, x, y, z, margin = 1) {
   const P = lp.P[bi], R = lp.R[bi], U = lp.U[bi], dx = x - P.x, dy = y - P.y, dz = z - P.z, xt = dx * R.x + dy * R.y + dz * R.z, ht = dx * U.x + dy * U.y + dz * U.z;
   return Math.abs(xt) < lp.w[bi] + margin && ht > -0.5 && ht < 14;
 }
+// How far a point is from the nearest part of the whole lap, not just the stretch it was placed beside. Leave y out for
+// the distance on the map. Big scenery must size itself by this: laps double back on themselves.
+export function toTrack(lp, x, z, y) { let b = 1e12; for (let i = 0; i < lp.N; i += 5) { const p = lp.P[i], d = (p.x - x) ** 2 + (p.z - z) ** 2 + (y === undefined ? 0 : (p.y - y) ** 2); if (d < b) b = d; } return Math.sqrt(b); }
 export function spots(w, o) {
   const lp = w.loop, out = [], P = new V(), R = w.rand, zones = o.zone && typeof o.zone !== 'function' ? [].concat(o.zone) : null;
   for (let s = 0; s < lp.L; s += o.every) for (let k = 0; k < (o.tries ?? 1); k++) {
@@ -336,9 +342,11 @@ export class Mirror {
 // shader snippet for a `final` hook: blends the mirror into a surface. k = strength, wob = distortion in world units
 // reflTap: one sample of the mirror, with very bright things (the sun's disc, lamps) pressed down to about three
 // times white. Without that, the blur below spreads a forty-times-white sun into a flat white blot with a hard edge.
-export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform vec3 uReflP,uReflN;uniform float uReflOn;vec3 reflTap(vec2 uv){vec3 c=clamp(texture2D(tRefl,clamp(uv,0.,1.)).rgb,0.,40.);float m=max(c.r,max(c.g,c.b));return m>1.5?c*((1.5+(m-1.5)/(1.+(m-1.5)*.6))/m):c;}';
+export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform vec3 uReflP,uReflN;uniform float uReflOn;float rfV=0.;vec3 reflTap(vec2 uv){vec3 c=clamp(texture2D(tRefl,clamp(uv,0.,1.)).rgb,0.,40.);float m=max(c.r,max(c.g,c.b));return m>1.5?c*((1.5+(m-1.5)/(1.+(m-1.5)*.6))/m):c;}';
 const glslNum = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? v.toFixed(1) : String(v)) : v); // 1 -> "1.0": a bare 1 is an int in GLSL
-export const reflectGlsl = (k, wob, blur = 0.004) => `
+// tall: how much longer than wide the blur is. Wet ground draws lights out into upright streaks; still water does not.
+// Afterwards rfV says how much of this point the mirror covered.
+export const reflectGlsl = (k, wob, blur = 0.004, tall = 1) => `
   if (uReflOn > .5) {
     float dev = abs(dot(vWp - uReflP, uReflN)), al = dot(normalize(vWn), uReflN);
     float valid = smoothstep(4., .6, dev) * smoothstep(.8, .97, al);
@@ -346,16 +354,17 @@ export const reflectGlsl = (k, wob, blur = 0.004) => `
     if (valid > .001 && rq.w > .001) { // outside the mirror's view the lookup is meaningless (and must never reach the bloom)
       vec3 vd = normalize(cameraPosition - vWp); float fr = pow(1. - clamp(dot(vd, normalize(vWn)), 0., 1.), 4.);
       vec2 ruv = rq.xy / rq.w; float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);
-      vec2 rb = vec2(${blur.toFixed(4)}) * (.6 + 2.4 * (1. - fr)); // rougher (more spread) where you look straight down, sharp at a glancing angle
-      vec3 rc = (reflTap(ruv) * 2. + reflTap(ruv + vec2(rb.x, 0.)) + reflTap(ruv - vec2(rb.x, 0.)) + reflTap(ruv + vec2(0., rb.y)) + reflTap(ruv - vec2(0., rb.y))) / 6.;
+      vec2 rb = vec2(${blur.toFixed(4)}, ${(blur * tall).toFixed(4)}) * (.6 + 2.4 * (1. - fr)); // rougher (more spread) where you look straight down, sharp at a glancing angle
+      float rj = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * .6 - .3; // a different offset at each pixel turns a few taps into a smooth streak instead of separate copies
+      vec3 rc = (reflTap(ruv + vec2(rb.x * rj, 0.)) * 1.5 + reflTap(ruv + vec2(rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(-rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv + vec2(0., rb.y * (1. + rj * .5))) * .6 + reflTap(ruv - vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv - vec2(0., rb.y * (1. + rj * .5))) * .6) / 6.7;
       rc = clamp(rc, 0., 40.);
-      outgoingLight = mix(outgoingLight, outgoingLight * .55 + rc, valid * edge * (${glslNum(k)}) * mix(.22, 1., fr));
+      rfV = valid * edge; outgoingLight = mix(outgoingLight, outgoingLight * .5 + rc, clamp(rfV * (${glslNum(k)}) * mix(.3, 1., fr), 0., 1.));
     }
   }`;
 
 // Still or moving water (or ice) with a real reflection. o: { y, size, deep, shallow, ripple, speed, rough, k, frozen }
 export function water(w, o) {
-  const y = o.y ?? 0, size = o.size ?? 9000, mir = w.q > 0 ? new Mirror(...(w.q > 1 ? [960, 540] : [640, 360])) : null;
+  const y = o.y ?? 0, size = o.size ?? 9000, mir = w.q > 0 ? new Mirror(...(w.q > 1 ? [896, 504] : [512, 288])) : null;
   const uni = { uDeep: { value: C(o.deep || '#06324a') }, uShal: { value: C(o.shallow || '#19b7b0') }, uRip: { value: o.ripple ?? 1 }, uSpd: { value: o.speed ?? 1 }, ...(o.uniforms || {}), ...(mir ? mir.u : { uReflOn: { value: 0 }, tRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflP: { value: new V() }, uReflN: { value: new V(0, 1, 0) } }) };
   const mat = surface(w, new THREE.MeshStandardMaterial({ color: o.deep || '#06324a', roughness: o.rough ?? 0.06, metalness: 0.0, ...(o.p || {}) }), {
     uniforms: uni, key: 'water-' + w.id + (o.frozen ? 'f' : ''),

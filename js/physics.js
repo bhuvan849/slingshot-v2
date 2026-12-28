@@ -18,6 +18,10 @@ export const SHIPS = [
   { name: 'Anvil', note: 'Fastest flat out, heavy', top: 124, acc: 42, turn: 1.7, grip: 5.8, lat: 98, boost: 0.95, mass: 1.35 },
   { name: 'Mayfly', note: 'Quick off the line, light', top: 115, acc: 62, turn: 2.2, grip: 6.8, lat: 112, boost: 1, mass: 0.8 },
   { name: 'Halo', note: 'Long boosts', top: 116, acc: 48, turn: 2.0, grip: 5.4, lat: 100, boost: 1.28, mass: 0.95 },
+  { name: 'Manta', note: 'Holds any bend', top: 116, acc: 47, turn: 2.05, grip: 7.2, lat: 118, boost: 0.95, mass: 1.05 },
+  { name: 'Stiletto', note: 'Top speed, hard to hold', top: 125, acc: 46, turn: 1.85, grip: 5.2, lat: 95, boost: 1.05, mass: 0.85 },
+  { name: 'Rook', note: 'Shoves rivals aside', top: 119, acc: 52, turn: 1.65, grip: 6.0, lat: 102, boost: 0.9, mass: 1.6 },
+  { name: 'Seraph', note: 'Turns on a point, short boosts', top: 117, acc: 56, turn: 2.3, grip: 6.4, lat: 106, boost: 0.88, mass: 0.85 },
 ];
 export const ITEMS = {
   worm: { name: 'Wormhole', hint: 'Opens ahead of you and skips 400 m' },
