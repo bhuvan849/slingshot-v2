@@ -24,7 +24,7 @@ export class World {
     this.viewProj = new THREE.Matrix4(); this.frustum = new THREE.Frustum(); this.bounds = new THREE.Sphere();
     this.u = { uT: { value: 0 }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 } };
     this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
-    this.scene.fog = new THREE.FogExp2(l.fogc || l.hor, l.fog);
+    this.scene.fog = new THREE.FogExp2('#090a14', l.fog);
     // key light with one shadow map that follows the camera's ship
     const sun = (this.sun = new THREE.DirectionalLight(l.sun, l.sunK ?? 3)); this.sunDir = new V(...l.sunDir).normalize(); sun.position.copy(this.sunDir).multiplyScalar(300);
     if (q > 0) { sun.castShadow = true; const s = sun.shadow, r = q > 1 ? 85 : 60; s.mapSize.setScalar(q > 1 ? 2048 : 1024); Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 20, far: 700 }); s.camera.updateProjectionMatrix(); s.bias = -0.0005; s.normalBias = 0.35; this.shadowR = r; }

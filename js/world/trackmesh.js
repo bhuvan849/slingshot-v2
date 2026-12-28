@@ -55,7 +55,8 @@ export function buildTrack(w, opt) {
       // A second, softer pulse runs along the inside of a bend to point out its apex.
       float dkInside = smoothstep(.0032, .005, abs(dkk)) * smoothstep(dkw * .38, dkw * .82, dkx * sign(dkk));
       float dkFlow = step(.52, fract(dks / 8. - uT * .28)); dkGlow += dkInside * dkFlow * .65;`,
-    rough: 'roughnessFactor = clamp(mix(roughnessFactor + .12 * hs(vec3(dkCell, 4.)) - .04, .6, dkSeam), .04, 1.);',
+    // Patchy wet asphalt: broad slick areas catch the deck mirror; dry grain stays readable.
+    rough: 'float dkWet = fb(vec3(vWp.xz * .028, 4.)); float dkRough = mix(.1, .85, smoothstep(.24, .76, dkWet)); roughnessFactor = clamp(mix(dkRough + .035 * hs(vec3(dkCell, 4.)), .6, dkSeam), .08, .9);',
     emissive: 'totalEmissiveRadiance += uG * dkGlow;',
     // The sun's own glint on the deck is held to uGlint times white (look.deckGlint), with a soft shoulder from half
     // of that: toward a low sun it is otherwise hundreds of times white, a sheet that hides the road. This comes

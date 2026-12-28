@@ -43,16 +43,22 @@ export class Trail {
   constructor(color, n = 30) {
     this.n = n; this.pts = []; const g = (this.g = new THREE.BufferGeometry()); this.a = new Float32Array(n * 6); this.k = new Float32Array(n * 4); const ix = []; for (let i = 0; i < n - 1; i++) { const q = i * 2; ix.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
     g.setAttribute('position', new THREE.BufferAttribute(this.a, 3)); g.setAttribute('k', new THREE.BufferAttribute(this.k, 2)); g.setIndex(ix);
-    this.u = { uC: { value: new THREE.Color(color) }, uI: { value: 1 } };
+    this.u = { uC: { value: new THREE.Color(color) }, uI: { value: 1 }, uT: { value: 0 } };
     this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
-      vertexShader: 'attribute vec2 k;varying vec2 v;void main(){v=k;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform vec3 uC;uniform float uI;varying vec2 v;void main(){float e=clamp(1.-abs(v.y*2.-1.),0.,1.),f=clamp(v.x,0.,1.);vec3 c=mix(uC,vec3(1.),pow(e,3.)*.6)*pow(f,2.2)*pow(e,.8)*uI*.8;gl_FragColor=vec4(c,1.);${OUT}}` }));
+      vertexShader: 'attribute vec2 k;varying vec2 v;varying vec3 vP;void main(){v=k;vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: `uniform vec3 uC;uniform float uI,uT;varying vec2 v;varying vec3 vP;
+        void main(){float edge=clamp(1.-abs(v.y*2.-1.),0.,1.),tail=clamp(v.x,0.,1.);
+          float taper=smoothstep(0.,.16,tail)*pow(tail,1.35),core=pow(edge,5.5),soft=pow(edge,.72);
+          float flow=.76+.24*sin(vP.z*.62-uT*17.+v.y*9.);float filament=pow(max(0.,sin(vP.z*.31-uT*10.+v.y*21.)),18.)*edge;
+          vec3 c=mix(uC,vec3(1.,.97,.88),core*.92);c*=soft*.42+core*.95+filament*.72;
+          c*=taper*flow*uI;gl_FragColor=vec4(c,1.);${OUT}}` }));
     this.o.frustumCulled = false; this.o.renderOrder = 6;
   }
   reset() { this.pts.length = 0; }
   push(p, r, w) {
     const P = this.pts; if (P.length && P[0].p.distanceTo(p) > 80) P.length = 0; const q = P.length >= this.n ? P.pop() : { p: new V(), r: new V() }; q.p.copy(p); q.r.copy(r); q.w = w; P.unshift(q);
     for (let i = 0; i < this.n; i++) { const e = P[Math.min(i, P.length - 1)], f = 1 - i / (this.n - 1), h = e.w * (0.3 + 0.7 * f); this.a.set([e.p.x - e.r.x * h, e.p.y - e.r.y * h, e.p.z - e.r.z * h, e.p.x + e.r.x * h, e.p.y + e.r.y * h, e.p.z + e.r.z * h], i * 6); this.k.set([f, 0, f, 1], i * 4); }
+    this.u.uT.value += 0.045;
     this.g.attributes.position.needsUpdate = this.g.attributes.k.needsUpdate = true;
   }
   dispose() { this.g.dispose(); this.o.material.dispose(); this.o.removeFromParent(); }

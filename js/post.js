@@ -8,6 +8,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 // Half-resolution depth-aware mist. Six inexpensive samples give the fog a soft
@@ -66,21 +68,21 @@ const LENS = {
 export class Post {
   constructor(canvas, cam, touch) {
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
-    gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
-    this.cam = cam; this.touch = touch; this.q = touch ? 1 : 2; this.maxRatio = touch ? 1.25 : 1.4; this.ratio = Math.min(devicePixelRatio || 1, this.maxRatio);
+    gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 0.85; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
+    this.cam = cam; this.touch = touch; this.q = touch ? 1 : 2; this.maxRatio = touch ? 1.25 : 2; this.ratio = Math.min(devicePixelRatio || 1, 2, this.maxRatio);
     this.auto = true; this.lowered = false; this.slowRuns = 0; this.build(); this.slow = 0; this.frames = 0; this.onTier = () => {};
   }
   build() {
-    this.ao?.dispose(); this.fog?.dispose(); this.bloom?.dispose(); this.lens?.dispose(); this.output?.dispose();
+    this.ao?.dispose(); this.fog?.dispose(); this.bloom?.dispose(); this.lens?.dispose(); this.fxaa?.dispose(); this.smaa?.dispose(); this.output?.dispose();
     this.comp?.dispose();
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.q > 0 ? 2 : 0 });
     const comp = (this.comp = new EffectComposer(this.gl, rt));
     this.rp = new RenderPass(this.scene || new THREE.Scene(), this.cam); this.ao = new SSAOPass(this.scene || new THREE.Scene(), this.cam, 256, 144);
     this.ao.kernelRadius = 5; this.ao.minDistance = 0.002; this.ao.maxDistance = 0.09; this.ao.enabled = this.q > 1;
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.62, 1.0); this.fog = new VolumetricFogPass(this.cam); this.lens = new ShaderPass(LENS); this.output = new OutputPass();
-    comp.addPass(this.rp); comp.addPass(this.ao); comp.addPass(this.fog); comp.addPass(this.bloom); comp.addPass(this.lens); comp.addPass(this.output); this.lens.enabled = this.q > 0; this.size();
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.8, 0.4, 1.0); this.fog = new VolumetricFogPass(this.cam); this.lens = new ShaderPass(LENS); this.fxaa = new ShaderPass(FXAAShader); this.smaa = new SMAAPass(); this.output = new OutputPass();
+    comp.addPass(this.rp); comp.addPass(this.ao); comp.addPass(this.fog); comp.addPass(this.bloom); comp.addPass(this.lens); comp.addPass(this.fxaa); comp.addPass(this.smaa); comp.addPass(this.output); this.lens.enabled = this.q > 0; this.fxaa.enabled = this.q === 0; this.smaa.enabled = this.q > 0; this.size();
   }
-  size() { const w = innerWidth, h = innerHeight; this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); this.comp.setPixelRatio(this.ratio); this.comp.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+  size() { const w = innerWidth, h = innerHeight; this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); this.comp.setPixelRatio(this.ratio); this.comp.setSize(w, h); this.fxaa?.material.uniforms.resolution.value.set(1 / (w * this.ratio), 1 / (h * this.ratio)); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   setScene(scene) { this.scene = scene; this.rp.scene = scene; this.ao.scene = scene; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; if (q < 2) this.ratio = Math.min(this.ratio, 1); this.build(); this.onTier(q); }
   // The player's Picture setting. 'auto' starts from what suits the device (high on a computer, medium on a phone)
@@ -131,7 +133,7 @@ export class Post {
     this.fog.enabled = this.q > 1 && (world.look.fog || 0) > 0;
     this.fog.setDepth(this.q > 1 ? this.ao.normalRenderTarget.depthTexture : null);
     this.fog.setWorld(world);
-    gl.toneMappingExposure = expo ?? 1; gl.shadowMap.needsUpdate = true; // one shadow pass a frame, shared by the mirrors and the main view
+    gl.toneMappingExposure = expo ?? 0.85; gl.shadowMap.needsUpdate = true; // one shadow pass a frame, shared by the mirrors and the main view
     world.prerender(gl, this.cam);
     u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat; u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
     this.comp.render();

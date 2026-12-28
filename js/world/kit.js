@@ -89,6 +89,8 @@ export function glowMat(w, frag, uniforms = {}, o = {}) {
     uniforms: { ...w.u, ...uniforms },
     vertexShader: o.vert || VERT.replace('void main(){', (o.vpars || '') + 'void main(){' + (o.vmain || '')),
     fragmentShader: `uniform float uT;varying vec3 vW,vN,vO;varying vec2 vUv;${NOISE}${o.pre || ''}\nvoid main(){${frag}\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+    // Emissive world details stay vivid under ACES; bloom handles their halo separately.
+    toneMapped: false,
     ...(o.p || {}),
   });
 }

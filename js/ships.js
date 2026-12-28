@@ -86,7 +86,7 @@ export function createShip(kind, color) {
   const glowM = new THREE.MeshBasicMaterial({ color: hdr(color, 2.2) });
   for (const [g, m] of [[H.paint, paint], [H.dark, dark], [H.chrome, chrome], [H.glass, glass], [H.glow, glowM]]) { const q = new THREE.Mesh(g, m); q.castShadow = m !== glowM; body.add(q); }
   // Small service panels and painted identifiers add scale cues without extra textures.
-  const panelM = new THREE.MeshStandardMaterial({ color: '#aebbc6', metalness: 0.45, roughness: 0.48, emissive: color, emissiveIntensity: 0.08 });
+  const panelM = new THREE.MeshStandardMaterial({ color: '#aebbc6', metalness: 0.45, roughness: 0.48, emissive: color, emissiveIntensity: 2.5, toneMapped: false });
   for (const x of [-1.55, 1.55]) for (const z of [-0.15, 0.72]) { const q = new THREE.Mesh(panelGeo, panelM); q.position.set(x, 0.38, z); body.add(q); }
   // flaps follow the steering; air brakes lift when braking
   const flaps = H.flaps.map(([x, y, z, wd]) => { const f = new THREE.Mesh(new THREE.BoxGeometry(wd, 0.07, 0.55).translate(0, 0, 0.27), dark); f.position.set(x, y, z); f.sd = Math.sign(x) || 0; body.add(f); return f; });
