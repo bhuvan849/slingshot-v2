@@ -42,14 +42,10 @@ export function surface(w, mat, o = {}) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Small local variation breaks up uniform highlights across rocks, ice,
         // metal and terrain while keeping each material's authored roughness.
-        roughnessFactor = clamp(roughnessFactor * (0.88 + 0.24 * ns(vOp * 1.2)), 0.035, 1.0);
+        roughnessFactor = clamp(roughnessFactor * (0.94 + 0.12 * hs(vOp * 1.2)), 0.035, 1.0);
         ${o.rough || ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${o.metal || ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        // Fine procedural grain gives close surfaces a subtle normal-map response
-        // without adding texture fetches or extra image assets.
-        { vec3 pn = vec3(ns(vOp * 1.7), ns(vOp * 1.7 + 11.), ns(vOp * 1.7 + 23.)) - .5; normal = normalize(normal + pn * .045); }
-        ${o.normal || ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}`)
       .replace('#include <opaque_fragment>', `${o.final || ''}
         { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); outgoingLight += vec3(.035, .075, .13) * rim; }

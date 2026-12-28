@@ -77,7 +77,7 @@ const shieldGeo = new THREE.SphereGeometry(4.6, 36, 24);
 const padGeo = new THREE.CircleGeometry(0.42, 16).rotateX(PI / 2);
 const panelGeo = new THREE.BoxGeometry(0.075, 0.025, 1.15);
 
-export function createShip(kind, color, local = false) {
+export function createShip(kind, color) {
   const H = hull(kind), o = new THREE.Group(), body = new THREE.Group(); o.add(body);
   const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 1.5 });
   const dark = new THREE.MeshStandardMaterial({ color: '#16181d', metalness: 0.75, roughness: 0.42 });
@@ -100,10 +100,6 @@ export function createShip(kind, color, local = false) {
     vertexShader: 'varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `uniform float uT,uP;uniform vec3 uC;varying vec2 vUv;varying vec3 vP;${NOISE}void main(){float v=clamp(vP.z,0.,1.);float n=ns(vec3(vUv.x*12.,v*5.-uT*22.,uT*3.));float dia=.6+.4*sin(v*26.-uT*34.);float a=pow(1.-v,1.6)*(.5+.6*n)*dia;vec3 c=mix(uC,vec3(1.),pow(1.-v,5.))*a*(.55+uP*.75);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
   const flames = H.engines.map(([x, y, z, r]) => { const g = new THREE.Group(); g.position.set(x, y, z); const outer = new THREE.Mesh(flameGeo, flameM), core = new THREE.Mesh(flameGeo, flameM); outer.scale.set(r, r, 1); core.scale.set(r * 0.5, r * 0.5, 0.6); g.add(outer, core); g.r = r; const disc = new THREE.Mesh(new THREE.CircleGeometry(r * 0.92, 18), new THREE.MeshBasicMaterial({ color: hdr('#bfeaff', 3) })); disc.rotation.y = PI; disc.position.z = -0.06; g.add(disc); g.disc = disc; body.add(g); return g; });
-  // Only the player's craft gets a real local engine light; other ships keep the
-  // emissive plume, avoiding a large increase in scene light count.
-  const engineLight = local ? new THREE.PointLight('#58c8ff', 0, 42, 2) : null;
-  if (engineLight) { engineLight.position.set(0, 0.4, 3.2); body.add(engineLight); }
   // nav lights
   const navM = new THREE.MeshBasicMaterial({ color: hdr('#ff2a2a', 3) }), navG = new THREE.SphereGeometry(0.07, 8, 6), navs = [[-1, navM], [1, new THREE.MeshBasicMaterial({ color: hdr('#2aff6a', 3) })]].map(([sd, m]) => { const q = new THREE.Mesh(navG, m); q.position.set(sd * (kind === 1 ? 2.4 : kind === 3 ? 2.6 : 3.2), 0.12, kind === 2 ? -0.8 : 2.0); body.add(q); return q; });
   // shield bubble
@@ -123,7 +119,6 @@ export function createShip(kind, color, local = false) {
       body.position.y = Math.sin(t0 * 5.2 + kind) * (0.018 + (s.thrust || 0) * 0.012);
       const st = 1 + (s.stretch || 0) * 7; body.scale.set(1 - (s.stretch || 0) * 0.35, 1 - (s.stretch || 0) * 0.35, st); // stretched thin at light speed
       fu.uT.value = t0; fu.uP.value = s.thrust; fu.uC.value.set(s.boost ? '#ffb04a' : '#58c8ff');
-      if (engineLight) { engineLight.color.copy(fu.uC.value); engineLight.intensity = (0.45 + (s.thrust || 0) * 1.5 + (s.boost ? 2.5 : 0)) * (s.stretch ? 0.35 : 1); }
       for (const f of flames) { const len = (0.5 + s.thrust * 3.4) * (0.9 + Math.random() * 0.2) * (f.r / 0.4); f.children[0].scale.z = len; f.children[1].scale.z = len * 0.55; f.disc.material.color.copy(fu.uC.value).multiplyScalar(0.9 + s.thrust * 0.9); }
       flap += ((s.steer || 0) - flap) * Math.min(1, dt * 10); for (const f of flaps) f.rotation.x = -flap * 0.5 * (f.sd || 1) * (f.sd ? 1 : 0) - (f.sd ? 0 : Math.abs(flap) * 0.25);
       brake += ((s.brake ? 1 : 0) - brake) * Math.min(1, dt * 9); for (const b of brakes) b.rotation.x = -brake * 0.95;

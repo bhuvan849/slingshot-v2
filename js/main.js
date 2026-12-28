@@ -98,7 +98,7 @@ G.setPic = (v) => {
 function ent(id, name, kind, color, bot) { return { id, name: String(name || 'Pilot').slice(0, 16), kind: clamp(kind | 0, 0, 3), color: clamp(color | 0, 0, 7), bot: !!bot, p: newShip(clamp(kind | 0, 0, 3)), fin: 0, lap: 0, lapT: 0, best: 0, tgt: null, gone: false, roll: 0, spinA: 0, use: 0, pos: null, wash: 0 }; }
 function mesh(e) {
   if (e.ship) return;
-  e.ship = createShip(e.kind, COLORS[e.color], e.id === G.net.id); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]);
+  e.ship = createShip(e.kind, COLORS[e.color]); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]);
   // A soft, deck-aligned contact shadow gives each hovercraft a clear sense of
   // height without adding another light or shadow-map draw.
   e.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({

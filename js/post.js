@@ -23,15 +23,15 @@ export class Post {
   constructor(canvas, cam, touch) {
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
     gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
-    this.cam = cam; this.touch = touch; this.q = touch ? 1 : 2; this.maxRatio = touch ? 1.25 : 1.6; this.ratio = Math.min(devicePixelRatio || 1, this.maxRatio);
+    this.cam = cam; this.touch = touch; this.q = touch ? 1 : 2; this.maxRatio = touch ? 1.25 : 1.4; this.ratio = Math.min(devicePixelRatio || 1, this.maxRatio);
     this.auto = true; this.lowered = false; this.slowRuns = 0; this.build(); this.slow = 0; this.frames = 0; this.onTier = () => {};
   }
   build() {
     this.comp?.dispose();
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.q > 1 ? 4 : this.q > 0 ? 2 : 0 });
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.q > 0 ? 2 : 0 });
     const comp = (this.comp = new EffectComposer(this.gl, rt));
     this.rp = new RenderPass(this.scene || new THREE.Scene(), this.cam); this.ao = new SSAOPass(this.scene || new THREE.Scene(), this.cam, 256, 144);
-    this.ao.kernelRadius = 8; this.ao.minDistance = 0.002; this.ao.maxDistance = 0.12; this.ao.enabled = this.q > 1;
+    this.ao.kernelRadius = 5; this.ao.minDistance = 0.002; this.ao.maxDistance = 0.09; this.ao.enabled = this.q > 1;
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.62, 1.0); this.lens = new ShaderPass(LENS);
     comp.addPass(this.rp); comp.addPass(this.ao); comp.addPass(this.bloom); comp.addPass(this.lens); comp.addPass(new OutputPass()); this.lens.enabled = this.q > 0; this.size();
   }
