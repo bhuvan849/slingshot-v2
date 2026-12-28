@@ -28,6 +28,8 @@ export class CameraDirector {
     this.s = { x: 0, xv: 0, psi: 0, h: 1.1, up: new V(0, 1, 0), q: new THREE.Quaternion(), fov: 60, air: 0, drift: 0, fly: 0, steer: 0, back: 10, vs: 0, roll: 0, bend: 0, vk: VIEWS[0], vb: 9.4, vu: 2.9, va: 2.7, vf: 62 };
     this.snap = true; this.kick = 0; this.trauma = 0; this.dip = 0; this.burn = 0; this.whip = 0; this.orbit = 0; this.orbitDir = 1; this.reveal = 0; this.hitT = 0; this.orb = 0.6; this.lobbyA = 0; this.punch = 0; this.shove = 0;
     this.lens = { blur: 0, ca: 0.1, vig: 0.26, sat: 1, flash: 0, tint: 0, bloom: 0, fx: 0.5, fy: 0.5 };
+    this.pan = { a: 0, v: 0, air: 1 }; // the swing round the ship, radians: + looks across its nose to the right
+    this.gaze = { y: 0, p: 0, on: false, idle: 9 }; // free look: the pilot turning the camera by hand (main.js feeds it)
     this.free = null; // lab: { d, x, h, look: { d, x, h }, fov }
   }
   get nose() { return !!VIEWS[this.view].nose; }
@@ -36,16 +38,16 @@ export class CameraDirector {
   cue(name, v = 1) {
     const K = (k) => (this.kick = Math.max(this.kick, k)), S = (k) => (this.trauma = Math.min(1, this.trauma + k)), Z = (k) => (this.punch = Math.max(this.punch, k)), L = this.lens, out = this.s.x >= 0 ? -1 : 1;
     switch (name) {
-      case 'pad': case 'ring': K(0.85); Z(0.8); L.bloom = Math.max(L.bloom, 0.35); break;
-      case 'turbo': K(0.4 + 0.22 * v); Z(0.3 + 0.22 * v); L.bloom = Math.max(L.bloom, 0.12 * v); break;
+      case 'pad': case 'ring': K(0.7); Z(0.6); L.bloom = Math.max(L.bloom, 0.18); break;
+      case 'turbo': K(0.4 + 0.22 * v); Z(0.3 + 0.22 * v); L.bloom = Math.max(L.bloom, 0.07 * v); break;
       case 'clean': case 'geyser': K(0.4); break;
-      case 'burn': K(1); Z(1); this.burn = 2; L.bloom = Math.max(L.bloom, 0.45); break;
+      case 'burn': K(1); Z(1); this.burn = 2; L.bloom = Math.max(L.bloom, 0.25); break;
       case 'rocket': K(1); Z(1); S(0.25); break;
       case 'land': this.dip = Math.min(1, 0.4 + v * 0.4); S(0.18 + 0.12 * v); break;
       case 'bottom': this.dip = 1; S(0.4); break;
       case 'spin': S(0.8); this.hitT = 0.9; this.shove = out * 0.8; break;
       case 'wall': S(clamp(0.16 + v * 0.012, 0.2, 0.5)); this.shove = out * 0.45; break;
-      case 'bump': S(0.18); break;
+      case 'bump': S(clamp(0.08 + v * 0.014, 0.12, 0.45)); break;
       case 'devil': case 'spout': S(0.45); break;
       case 'hole': this.whip = 0.5; break; // I dropped a singularity: glance up the track at it
       case 'comet': K(-0.5); S(0.25); break; // recoil when I fire one
@@ -112,14 +114,22 @@ export class CameraDirector {
     const back = (s.vb + (nose ? 0 : rush * 0.7 + pull + kick + s.fly * 2 - (p.dil > 0 ? 1.5 : 0) - hyIn * 2)) * (tall && !nose ? 1.22 : 1) + rv * 14 - orbit * 1.5;
     s.back = snap ? back : ease(s.back, back, 9, dt);
     const up = s.vu + (nose ? 0 : s.fly * 0.7 + s.air * 1.3 - smooth(0, 0.4, this.burn) * 0.6 - rush * 0.35) - this.dip * (nose ? 0.25 : 0.75) + rv * 8;
+    // ---- panning. The camera swings round the ship like a crane on a heavy arm: to the outside of the bend that is
+    // coming, so you look across the ship at the apex; further round in a drift, to show its flank; and out to one side
+    // under a long jump, to show the drop. The swing has weight (a critically damped spring), so it eases in and out.
+    const pn = this.pan, oa = T.sample(p.d + 12 + p.vs * 0.4, sec, (this.oa ||= {})); if (p.ground || p.fly) pn.air = (Math.sign(oa.kh) || 1) * (Math.abs(oa.kh) > 0.001 ? 1 : p.x > 0 ? -1 : 1);
+    const want = p.hyp > 0 || p.warp > 0 || nose ? 0 : clamp((clamp(oa.kh * 30, -0.24, 0.24) * Math.min(1, sp) + s.drift * 0.13 + s.air * pn.air * 0.34 + s.fly * s.steer * 0.16) * (calm ? 0.35 : 1) * (tall ? 0.6 : 1), -0.5, 0.5);
+    if (snap) { pn.a = want; pn.v = 0; } else for (let q = dt; q > 1e-5; q -= 0.02) { const h = Math.min(q, 0.02); pn.v += ((want - pn.a) * 20 - pn.v * 8.9) * h; pn.a += pn.v * h; }
+    const swing = Math.sin(pn.a), along = s.back * Math.cos(pn.a);
     const o = T.sample(p.d - s.back, sec, (this.o ||= {})), room = p.fly || !o.surf ? 60 : o.w - 0.8; // never outside the rail
-    const side = clamp(s.x - (Math.sin(s.psi) * s.back * 0.42 + s.drift * 2.6 * (1 - nose)) * (tall ? 0.3 : 1) + orbit * 8 * this.orbitDir + this.shove, -room, room);
-    T.pos(p.d - s.back, sec, side, Math.max(-6, s.h) + up, CP, fr);
+    const away = (Math.sin(s.psi) * s.back * 0.36 + s.drift * 1.3 * (1 - nose)) * (tall ? 0.3 : 1) + swing * s.back, far = s.back * (tall ? 0.3 : 0.46); // however the reasons to swing add up, the ship stays in the middle part of the picture
+    const side = clamp(s.x - clamp(away, -far, far) + orbit * 8 * this.orbitDir + this.shove, -room, room);
+    T.pos(p.d - along, sec, side, Math.max(-6, s.h) + up, CP, fr);
 
     // ---- what it looks at: a point up the road, further off the faster you go, so the view turns into a bend before
     // the ship does and the apex is already in the picture.
     const reach = 20 + 26 * sp + whip * 60; T.sample(p.d + reach * 0.8, sec, o); s.bend = snap ? o.kh : ease(s.bend, o.kh, 5, dt);
-    T.pos(p.d + reach, sec, s.x * (tall ? 0.96 : 0.72) + (Math.sin(s.psi) * 9 - s.drift * 1.2) * (tall ? 0.35 : 1), Math.max(-6, s.h) + s.va - 1.1 + rv * 2 + s.air * -1.2, LOOK, fr2);
+    T.pos(p.d + reach, sec, s.x * (tall ? 0.96 : 0.72) + (Math.sin(s.psi) * 9 + s.drift * 1.5) * (tall ? 0.35 : 1) + swing * (4 + reach * 0.12), Math.max(-6, s.h) + s.va - 1.1 + rv * 2 + s.air * -1.2, LOOK, fr2);
     UP.copy(fr.U).addScaledVector(fr2.U, 0.35).normalize(); s.up.lerp(UP, snap ? 1 : 1 - Math.exp(-dt * 11)).normalize();
 
     // ---- lean: into the turn, a little more in a drift
@@ -138,6 +148,17 @@ export class CameraDirector {
       T.pos(p.d, sec, p.x, 0, P0, fr3); CL.copy(P0).addScaledVector(fr3.T, -Math.cos(a) * r).addScaledVector(fr3.R, Math.sin(a) * r).addScaledVector(fr3.U, lerp(1.5, p.h + up, u) + Math.sin(u * Math.PI) * 4.5);
       CP.lerp(CL, 1 - smooth(0.9, 1, u)); LOOK.lerp(P1.copy(P0).addScaledVector(fr3.U, 1.4), 1 - smooth(0.35, 1, u)); this.aim(CP, LOOK, s.up, 0, lerp(46, s.fov, u), dt);
       Object.assign(L, { blur: 0, ca: 0.08, vig: 0.3, sat: 1 }); return;
+    }
+    { // ---- free look: the pilot's own hand on the camera. It turns round the ship, and drifts back when let go.
+      const g = this.gaze; if (!g.on) { g.idle += dt; if (g.idle > 0.7) { g.y = ease(g.y, 0, 4, dt); g.p = ease(g.p, 0, 4, dt); } } else g.idle = 0;
+      const m = Math.abs(g.y) + Math.abs(g.p); if (m > 0.004) {
+        if (nose) { P1.copy(LOOK).sub(CP).applyAxisAngle(fr.U, -g.y).addScaledVector(fr.U, -Math.sin(g.p) * 30); LOOK.copy(CP).add(P1); }
+        else {
+          const k = smooth(0, 0.35, m), r = s.back + 1.5; T.pos(p.d, sec, s.x, Math.max(0, s.h) + 1.1, P0, fr3);
+          CL.copy(P0).addScaledVector(fr3.T, -Math.cos(g.y) * Math.cos(g.p) * r).addScaledVector(fr3.R, -Math.sin(g.y) * Math.cos(g.p) * r).addScaledVector(fr3.U, Math.max(-0.4, 1.6 + Math.sin(g.p) * r));
+          CP.lerp(CL, k); LOOK.lerp(P1.copy(P0).addScaledVector(fr3.T, Math.cos(g.y) * 4).addScaledVector(fr3.U, 0.6), k);
+        }
+      }
     }
     const wide1 = tall ? 0.7 : 1; if (tr) CP.addScaledVector(fr.R, wob(t, 1) * tr * 0.9 * wide1).addScaledVector(fr.U, wob(t, 5) * tr * 0.7);
     this.aim(CP, LOOK, s.up, s.roll + (this.hitT > 0 && !calm ? Math.sin(t * 26) * 0.05 * this.hitT : 0) + wob(t, 9) * tr * 0.035, s.fov, dt, snap ? 0 : 16);

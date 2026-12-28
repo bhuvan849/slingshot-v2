@@ -74,7 +74,7 @@ export class Post {
     this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 1 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
   }
   size() {
-    const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt((BUDGET[this.q] * 1e6) / (w * h))) * this.k); // sharp: for a photograph
+    const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
     this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.w = a; this.h = b;
     this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
@@ -82,10 +82,10 @@ export class Post {
   setScene(scene) { this.scene = scene; }
   reset() { this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; this.build(); this.onTier(q); }
-  // The player's Picture setting. 'auto' starts from what suits the device (high on a computer, medium on a phone) and
-  // adapts; a chosen level (2 high, 1 medium, 0 low) is kept and never changes by itself. Worlds are built for a level
+  // The player's Graphics preset. 'auto' starts from what suits the device (high on a computer, medium on a phone) and
+  // adapts; a chosen level (3 ultra: high at the screen's own sharpness, 2 high, 1 medium, 0 low) is kept and never changes by itself. Worlds are built for a level
   // (how much scenery, whether there are mirrors), so the caller rebuilds them.
-  choose(mode) { this.auto = mode === 'auto'; const q = this.auto ? (this.touch ? 1 : 2) : Math.max(0, Math.min(2, mode | 0)); this.reset(); this.k = 1; this.lowered = false; if (q !== this.q) { this.q = q; this.build(); this.onTier(q); } else this.size(); }
+  choose(mode) { this.auto = mode === 'auto'; this.ultra = mode === 3; const q = this.auto ? (this.touch ? 1 : 2) : Math.max(0, Math.min(2, mode | 0)); this.reset(); this.k = 1; this.lowered = false; if (q !== this.q) { this.q = q; this.build(); this.onTier(q); } else this.size(); }
   // Ask for a world's shader programs without waiting for them: the browser compiles them in the background and the
   // promise resolves (true) when all are ready, so nothing stalls while the game keeps drawing. The float buffer is
   // bound while they are requested because three.js builds different programs for a buffer and for the screen, and

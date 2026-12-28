@@ -8,7 +8,8 @@ const V = THREE.Vector3;
 export const STEP = 3; // metres between samples
 export const ARC_MAX = 1.25; // steepest half-pipe wall: radians at the deck edge
 export const FLY_H = 4; // height of the flight line above the path in free flight
-export const ROW = [-1, -0.6, -0.2, 0.2, 0.6, 1]; // item crystals across the deck, as fractions of the usable width
+export const ROW = [-0.62, 0, 0.62]; // item crystals across the deck, as fractions of the usable width
+const ROWS = [1, 3]; // which of a circuit's possible places for a row of crystals are used: two, about half a lap apart
 
 export class Loop {
   constructor(loc) {
@@ -70,7 +71,7 @@ export class Loop {
       const s = S(j.u); let k = 0; for (let d = -60; d <= 60; d += 6) k += this.kh[this.idx(s + d)]; return { ...j, s, side: k > 0 ? 1 : -1 };
     });
     this.pads = def.pads.map(([u, x]) => ({ s: S(u), x }));
-    this.items = def.items.map((u) => { const s = S(u), k = w[this.idx(s)] - 5; return { s, xs: ROW.map((f) => f * k) }; });
+    this.items = def.items.filter((_, i) => ROWS.includes(i)).map((u) => { const s = S(u), k = w[this.idx(s)] - 5; return { s, xs: ROW.map((f) => f * k) }; });
     this.rifts = def.rifts.map((j) => ({ ...j, s: S(j.u) }));
     this.hazards = def.hazards.map((j) => ({ ph: 0, amp: 0, w: 0, x: 0, r: 3, ...j, s: S(j.u) }));
     this.arches = def.arches.map(S);

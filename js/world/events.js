@@ -8,7 +8,7 @@ import { mod, smooth, clamp } from '../util.js';
 const { C, hdr, std, glowMat, merged, D2, ADD } = kit, T = THREE, V = THREE.Vector3;
 const box = (w, h, d, x = 0, y = 0, z = 0) => new T.BoxGeometry(w, h, d).translate(x, y, z);
 const OUT = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
-const phase = (t, every, at = 0) => mod(t - at, every); // seconds since the event last began
+const phase = (t, every, at = 0) => mod(t - at, every * 1.6); // seconds since the event last began
 const add = (w, o) => { w.scene.add(o); o.traverse((m) => (m.frustumCulled = false)); return o; };
 
 // Points thrown up from one place and falling back: fountains, splashes, bursts. age: a uniform, seconds since it began.

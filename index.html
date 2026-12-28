@@ -18,7 +18,7 @@
 <div id="boot"><h1>Slingshot</h1><p id="bootMsg">Loading the flight engine</p></div>
 
 <main id="lobby">
-  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="mute" class="ghost" aria-pressed="false">Sound on</button></div></header>
+  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="gfxBtn" class="ghost">Graphics</button><button id="mute" class="ghost" aria-pressed="false">Sound on</button></div></header>
   <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><dl id="facts"></dl></section>
   <div id="stage" aria-hidden="true"></div>
   <aside id="panel">
@@ -40,8 +40,6 @@
         <div class="opt"><h3>Laps</h3><div class="seg" id="laps"></div></div>
         <div class="opt"><h3 id="camLabel">Camera</h3><div class="seg" id="cams" role="group" aria-labelledby="camLabel"></div></div>
         <div class="opt"><h3 id="motLabel">Motion</h3><div class="seg" id="motion" role="group" aria-labelledby="motLabel"></div></div>
-        <div class="opt"><h3 id="picLabel">Picture</h3><div class="seg" id="pic" role="group" aria-labelledby="picLabel"></div></div>
-        <p id="picNote"></p>
       </section>
       <section id="pane-grid" role="tabpanel" aria-labelledby="tab-grid" hidden>
         <label for="pilot">Your pilot name</label>
@@ -82,14 +80,15 @@
 <div id="filmBar"><b id="filmTag">Replay</b><label id="lensL">Lens <input id="lensR" type="range" min="14" max="90" value="44"></label><div class="seg" id="looks" role="group" aria-label="Look"></div><button id="snap" class="big">Save photo</button><button id="filmPhoto" class="ghost">Photo mode</button><button id="filmX" class="ghost">Close</button></div>
 
 <div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Back to grid</button></div></div></div>
-<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="cam2" class="ghost">Change camera</button><button id="photo" class="ghost">Photo mode</button><button id="mute2" class="ghost">Sound on</button><button id="leave" class="ghost">Leave race</button></div></div></div>
+<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="cam2" class="ghost">Change camera</button><button id="gfx2" class="ghost">Graphics</button><button id="photo" class="ghost">Photo mode</button><button id="mute2" class="ghost">Sound on</button><button id="leave" class="ghost">Leave race</button></div></div></div>
+<div id="gfx" class="over" hidden><div><h2 id="gfxH">Graphics</h2><p id="picNote"></p><div id="pic" role="group" aria-labelledby="gfxH"></div><div class="row"><button id="gfxX" class="big">Done</button></div></div></div>
 <div id="help" class="over" hidden><div>
   <h2>How to fly</h2>
   <table><tbody>
     <tr><th>Steer</th><td>Left and Right, or A and D</td></tr><tr><th>Thrust</th><td>Up or W. Press it in the last second of the countdown for a rocket start</td></tr><tr><th>Brake</th><td>Down or S. In the air it dives you back to the deck</td></tr>
-    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Camera</th><td>V changes the view. Hold C to look back</td></tr><tr><th>Photo mode</th><td>From the race menu or a replay. Drag to look round, scroll or pinch to move</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
+    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Camera</th><td>V changes the view. Drag on the picture (mouse or finger) to look around, hold C to look back</td></tr><tr><th>Photo mode</th><td>From the race menu or a replay. Drag to look round, scroll or pinch to move</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
   <h3>Physics worth knowing</h3>
-  <p>Banked bends and half-pipe walls give you grip: carry speed through them. Skim the deck beside a small moon and its gravity slings you faster, but that side has no rail. Tuck in behind a ship to ride its wake. Land with the nose straight for a small kick. Violet rifts open and close on a timer and skip part of the lap.</p>
+  <p>Your ship has weight. Brake into a bend and the nose digs in and turns harder; ask for too much and it slides. Heavy ships shove light ones, and a tap on the tail turns a rival round. Banked bends and half-pipe walls give you grip: carry speed through them. Skim the deck beside a small moon and its gravity slings you faster, but that side has no rail. Tuck in behind a ship to ride its wake. Land with the nose straight for a small kick. Violet rifts open and close on a timer and skip part of the lap.</p>
   <h3>Open space and light speed</h3>
   <p>Where the deck ends you are in free flight: follow the line of light, fly through the rings for a boost, dodge the asteroids. Shift does a barrel roll to the side. On a route, each circuit ends at a gate that takes you to the next world at light speed.</p>
   <h3>Items</h3><ul id="itemList"></ul>

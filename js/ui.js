@@ -54,7 +54,7 @@ export function buildLobby(G) {
   $('ships').append(...SHIPS.map((q, i) => { const b = el('button', { type: 'button', title: q.name, onclick: () => G.setMe({ kind: i }) }, el('i')); b.setAttribute('aria-label', q.name); b.style.setProperty('--sil', `url(${silhouette(i)})`); return b; }));
   $('colors').append(...COLORS.map((c, i) => { const b = el('button', { type: 'button', onclick: () => G.setMe({ color: i }) }); b.style.background = c; b.setAttribute('aria-label', 'Colour ' + (i + 1)); return b; }));
   const seg = (id, key, opts) => $(id).append(...opts.map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setSel({ [key]: v }) }); b.dataset.v = v; return b; }));
-  $('pic').append(...[['auto', 'Auto'], [2, 'High'], [1, 'Medium'], [0, 'Low']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setPic(v) }); b.dataset.v = v; return b; })); // this player's own setting: not shared with the grid
+  $('pic').append(...GFX.map(([v, t, d]) => { const b = el('button', { type: 'button', onclick: () => G.setPic(v) }, el('b', { textContent: t }), el('span', { textContent: d })); b.dataset.v = v; return b; })); // this player's own setting: not shared with the grid
   $('cams').append(...VIEWS.map((q, i) => { const b = el('button', { type: 'button', textContent: q.name, onclick: () => G.setView(i) }); b.dataset.v = i; return b; }));
   $('motion').append(...[[0, 'Full'], [1, 'Reduced']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setCalm(!!v) }); b.dataset.v = v; return b; }));
   const tabs = [...$('tabs').children], show = (t) => { for (const q of tabs) { const on = q === t; q.setAttribute('aria-selected', on); q.tabIndex = on ? 0 : -1; $(q.getAttribute('aria-controls')).hidden = !on; } };
@@ -69,12 +69,17 @@ export function buildLobby(G) {
   $('itemList').append(...Object.entries(ITEMS).map(([k, v]) => { const li = el('li'); li.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${ICON[k]}</svg>`; li.append(el('div', {}, el('b', { textContent: v.name }), v.hint)); return li; }));
 }
 const press = (id, on) => [...$(id).children].forEach((b, i) => b.setAttribute('aria-pressed', on(b, i)));
+const GFX = [['auto', 'Auto', 'Picks what suits your device and adjusts to keep the race smooth'], [0, 'Low', 'Smoothest. For older phones and saving battery'], [1, 'Medium', 'Reflections, shadows and glow. For most phones'], [2, 'High', 'All the scenery, sun shafts, finest reflections. For most laptops'], [3, 'Ultra', 'High, at the full sharpness of your screen. Needs a strong graphics card']];
+export function drawGfx(G) { // the Graphics sheet: the preset in use, and what it is giving you right now
+  const p = G.dev.post, name = ['Low', 'Medium', 'High'][p.q]; for (const b of $('pic').children) b.setAttribute('aria-pressed', b.dataset.v === String(G.pic));
+  $('picNote').textContent = `Now drawing ${p.w} × ${p.h} at ${Math.round(G.fps)} frames a second.` + (G.pic !== 'auto' ? '' : p.lowered ? ` Auto went down to ${name} because frames were slow.` : ` Auto is using ${name}.`);
+}
 let shown = -1;
 export function drawLobby(G) {
   const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], s = SHIPS[G.me.kind], route = c.kind === 'route';
   press('ships', (b, i) => i === G.me.kind); $('ships').style.setProperty('--paint', COLORS[G.me.color] === '#f4efe4' ? '#7d8390' : COLORS[G.me.color]); press('cams', (b) => +b.dataset.v === G.dev.director.view); press('motion', (b) => !!+b.dataset.v === G.calm); press('colors', (b, i) => i === G.me.color); press('bots', (b) => +b.dataset.v === G.sel.b); press('skill', (b) => +b.dataset.v === G.sel.k); press('laps', (b) => +b.dataset.v === G.sel.l);
   for (const b of $('picker').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === G.sel.c);
-  { const p = G.dev.post, name = ['Low', 'Medium', 'High'][p.q]; press('pic', (b) => b.dataset.v === String(G.pic)); $('picNote').textContent = G.pic !== 'auto' ? `Stays on ${name}` : p.lowered ? `Auto lowered it to ${name}: frames were slow` : `Auto is using ${name}`; }
+  $('gfxBtn').textContent = 'Graphics';
   if (shown !== G.sel.c) { shown = G.sel.c; const b = document.querySelector(`[data-c="${shown}"]`), l = $('picker'); if (b) l.scrollTo({ left: b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2, behavior: G.shownOnce && !G.calm ? 'smooth' : 'auto' }); G.shownOnce = true; }
   const bars = [['Top speed', (s.top - 110) / 16], ['Launch', (s.acc - 36) / 30], ['Handling', (s.turn - 1.4) / 0.9], ['Boost', (s.boost - 0.6) / 0.75], ['Weight', (s.mass - 0.5) / 1.2]]; $('shipName').textContent = s.name; $('shipNote').textContent = s.note;
   $('stats').replaceChildren(...bars.flatMap(([n, v]) => { const f = el('b'); f.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; return [el('span', { textContent: n }), el('i', {}, f)]; }));
@@ -90,6 +95,8 @@ export function drawLobby(G) {
   const w = G.watchable(); $('go').textContent = w ? 'Watch the race' : ps.length > 1 ? `Start race for ${ps.length}` : 'Start race';
 }
 // The heads-up display. Text and nodes are touched only when what they show has changed.
+// the lap count always stands in the same place; a one-lap route names the world it is in there instead
+const nameOf = (id) => COURSES.find((c) => c.kind === 'single' && c.sectors[0] === id)?.name || LOCATIONS[id].place;
 let cur = null, routeKey = '', boardKey = '', rankWas = 0; const memo = new Map(), q1 = (s) => document.querySelector(s);
 const put = (el0, v) => { if (memo.get(el0) !== v) { memo.set(el0, v); el0.textContent = v; } };
 let H; const hudEls = () => (H ||= { rank: q1('#rank b'), of: q1('#rank span'), lap: q1('#lap b'), prog: q1('#prog i'), kmh: q1('#speed b'), unit: q1('#speed span'), val: q1('#speed .val'), chg: q1('#speed .chg'), drift: [...q1('#drift').children] });
@@ -99,16 +106,16 @@ export function drawHud(G, list, me) {
   const E = hudEls(), n = list.length, r = Math.max(0, list.indexOf(me)) + 1, T = G.T, p = me.p; put(E.rank, r); put(E.of, '/' + n);
   if (rankWas && rankWas !== r && G.t > 1) { E.rank.className = ''; void E.rank.offsetWidth; E.rank.className = r < rankWas ? 'up' : 'down'; } rankWas = r;
   const lap = Math.min(G.race.l, Math.max(1, Math.floor(p.d / T.L) + 1)), lapText = me.fin ? 'Finished' : lap === G.race.l && G.race.l > 1 ? 'Final lap' : `Lap ${lap} of ${G.race.l}`;
-  put(E.lap, T.multi && !me.fin ? LOCATIONS[T.loops[p.sec].id].place : lapText); put($('clock'), fmtTime(me.fin || Math.max(1, G.t * 1000)));
+  put(E.lap, T.multi && G.race.l === 1 && !me.fin ? nameOf(T.loops[p.sec].id) : lapText); put($('clock'), fmtTime(me.fin || Math.max(1, G.t * 1000)));
   const L = T.loops[p.sec].L; E.prog.style.transform = `scaleX(${me.fin ? 1 : p.d < 0 ? 0 : (T.local(p.d, p.sec) / L).toFixed(3)})`;
-  const key = T.multi ? `${G.race.i}|${p.sec}|${lap}|${me.fin ? 1 : 0}` : ''; if (key !== routeKey) { routeKey = key; $('route').replaceChildren(...(T.multi ? [...T.loops.map((_, k) => el('i', { className: k === p.sec ? 'on' : k < p.sec ? 'done' : '' })), ...(G.race.l > 1 ? [el('span', { textContent: lapText })] : [])] : [])); }
+  const key = T.multi ? `${G.race.i}|${p.sec}|${lap}|${me.fin ? 1 : 0}` : ''; if (key !== routeKey) { routeKey = key; $('route').replaceChildren(...(T.multi ? T.loops.map((_, k) => el('i', { className: k === p.sec ? 'on' : k < p.sec ? 'done' : '' })) : [])); }
   put(E.kmh, p.hyp > 0 ? '299792' : Math.round(p.vs * 10)); put(E.unit, p.hyp > 0 ? 'km/s' : 'km/h'); const st = p.boost > 0 ? 'boost' : ''; if ($('speed').dataset.state !== st) $('speed').dataset.state = st;
   const d = dashes(p.hyp > 0 ? 1 : p.vs / 175); if (memo.get(E.val) !== d) { memo.set(E.val, d); E.val.style.strokeDasharray = d; } E.chg.style.strokeDasharray = `${(Math.min(1, p.boost / 1.6) * 100).toFixed(0)} 200`;
   $('drift').classList.toggle('on', !!p.drift); if (p.drift) [[0, 0.5], [0.5, 1.15], [1.15, 1.9]].forEach(([a, b], i) => E.drift[i].style.setProperty('--v', Math.max(0, Math.min(1, (p.charge - a) / (b - a))).toFixed(2)));
   // the field, with the gap to you in seconds
   const rows = list.slice(0, 8).map((e, i) => { const g = e === me || e.gone || p.vs < 20 ? '' : e.fin || me.fin ? '' : ((e.p.d - p.d) / Math.max(60, p.vs)).toFixed(1).replace(/^(?!-)/, '+').replace(/^\+0\.0$|^-0\.0$/, ''); return [i + 1, e, g]; }), bk = rows.map(([i, e, g]) => i + e.id + g + e.name).join();
   if (bk !== boardKey) { boardKey = bk; $('board').replaceChildren(...rows.map(([i, e, g]) => { const q = el('i'); q.style.background = COLORS[e.color]; return el('li', { className: e === me ? 'me' : '' }, el('u', { textContent: i }), q, e.name, el('em', { textContent: g })); })); }
-  const it = G.spec ? '' : p.item || '-'; if (it !== cur) { cur = it; $('item').hidden = !it; q1('#item svg').innerHTML = q1('#tItem svg').innerHTML = ICON[it] || ''; $('item').classList.toggle('has', !!ITEMS[it]); q1('#item p').replaceChildren(ITEMS[it]?.name || '', el('small', { textContent: ITEMS[it] ? 'Press Space' : 'Fly through a crystal' })); if (ITEMS[it]) { $('item').classList.remove('pop'); void $('item').offsetWidth; $('item').classList.add('pop'); } }
+  const it = G.spec ? '' : p.item || '-'; if (it !== cur) { cur = it; $('item').hidden = !ITEMS[it]; $('tItem').classList.toggle('empty', !ITEMS[it]); q1('#item svg').innerHTML = q1('#tItem svg').innerHTML = ICON[it] || ''; $('item').classList.toggle('has', !!ITEMS[it]); q1('#item p').replaceChildren(ITEMS[it]?.name || '', el('small', { textContent: ITEMS[it] ? 'Press Space' : 'Fly through a crystal' })); if (ITEMS[it]) { $('item').classList.remove('pop'); void $('item').offsetWidth; $('item').classList.add('pop'); } }
 }
 export function count(t) { const c = $('count'); c.textContent = t; c.classList.remove('hit'); if (t) { void c.offsetWidth; c.classList.add('hit'); } }
 let mt; export function say(t, ms = 1500) { const m = $('msg'); m.textContent = t; m.classList.add('on'); clearTimeout(mt); mt = setTimeout(() => m.classList.remove('on'), ms); }
