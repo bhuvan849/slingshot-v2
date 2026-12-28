@@ -3,7 +3,7 @@
 A multiplayer space racing game for the browser: ten worlds, routes that link them at light speed, stretches of
 free flight, and power-ups.
 
-**Play it:** https://sandesh-malleboina.github.io/slingshot/
+**Play it:** https://bhuvan849.github.io/slingshot-v2/
 
 - Race the computer's pilots, anyone else who has the page open (the open grid), or friends on a private grid:
   press "Make a private grid" in the game and send them the link it copies.
@@ -15,3 +15,5 @@ free flight, and power-ups.
 
 Built with [three.js](https://threejs.org) and [Trystero](https://github.com/dmotz/trystero), both MIT licensed.
 Fonts from Google Fonts.
+
+Created by **Bhuvan**.
