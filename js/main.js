@@ -33,6 +33,7 @@ addEventListener('error', (e) => G.errors.push(String(e.message)));
 // ------------------------------------------------------------------ renderer, camera, effects
 const cam = new THREE.PerspectiveCamera(68, 1, 0.4, 16000);
 const post = new Post($('view'), cam, touch), director = new CameraDirector(cam), fx = new FX(); fx.o.userData.keep = true;
+G.triggerCameraImpulse = (intensity, duration) => director.triggerCameraImpulse(intensity, duration);
 function frameView() { // in the lobby, slide the picture clear of the panel
   const w = innerWidth, h = innerHeight; cam.clearViewOffset();
   if (G.mode === 'lobby') { if (w > 900 || (w >= 600 && h <= 500)) cam.setViewOffset(w, h, -$('lobby').firstElementChild.offsetWidth / 2, -h * 0.02, w, h); else cam.setViewOffset(w, h, 0, h * 0.24, w, h); }
@@ -424,7 +425,7 @@ function frame() {
   }
   send();
   let inset = null; if (G.rear && G.mode === 'race' && fp.hyp <= 0) { director.updateRear(ctx); const b = $('rear').getBoundingClientRect(); inset = { cam: director.rear, rect: [b.left + 3, b.top + 3, b.width - 6, b.height - 6] }; }
-  post.render(G.world, director.lens, G.world.look.expo ?? 1, inset); post.watch(raw);
+  post.render(G.world, director.lens, G.world.look.expo ?? 0.85, inset); post.watch(raw);
 }
 
 // ------------------------------------------------------------------ page wiring

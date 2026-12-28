@@ -55,14 +55,15 @@ class VolumetricFogPass extends Pass {
 }
 
 const LENS = {
-  uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uT: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uBoostFactor: { value: 0 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uT: { value: 0 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float uBlur,uCA,uVig,uSat,uFlash,uTint,uT;varying vec2 vUv;
-    void main(){vec2 d=vUv-.5;float r=length(d);float amt=uBlur*.13*smoothstep(.1,.7,r);vec2 f=d*uCA*.012*(.4+r*1.6);vec3 c;
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float uBlur,uCA,uVig,uBoostFactor,uSat,uFlash,uTint,uT;varying vec2 vUv;
+    void main(){vec2 d=vUv-.5;float r=length(d),edgeDist=max(abs(d.x),abs(d.y))*2.;float edge=smoothstep(.75,1.,edgeDist),boost=clamp(uBoostFactor,0.,1.)*edge;
+      float amt=(uBlur*.13+boost*.018)*edge;vec2 f=d*(uCA*.012*(.4+r*1.6)+boost*.008)*edge;vec3 c;
       if(amt < .00001){c=vec3(texture2D(tDiffuse,vUv-f).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv+f).b);}
       else{c=vec3(0.);for(int i=0;i<4;i++){float k=float(i)/3.;vec2 uv=vUv-d*amt*k;c.r+=texture2D(tDiffuse,uv-f).r;c.g+=texture2D(tDiffuse,uv).g;c.b+=texture2D(tDiffuse,uv+f).b;}c*=.25;}
       float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*vec3(1.2,.62,.66)+vec3(.04,0.,.01),uTint*.45);
-      c*=1.-uVig*smoothstep(.3,1.,r*1.3);c+=vec3(1.,.98,.95)*uFlash*3.;gl_FragColor=vec4(c,1.);}`,
+      c*=1.-edge*(uVig+boost*.16);c+=vec3(1.,.98,.95)*uFlash*3.;gl_FragColor=vec4(c,1.);}`,
 };
 
 export class Post {
@@ -135,7 +136,8 @@ export class Post {
     this.fog.setWorld(world);
     gl.toneMappingExposure = expo ?? 0.85; gl.shadowMap.needsUpdate = true; // one shadow pass a frame, shared by the mirrors and the main view
     world.prerender(gl, this.cam);
-    u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat; u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
+    u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uBoostFactor.value = Math.max(0, Math.min(1, lens.boostFactor || 0)); u.uSat.value = lens.sat; u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
+    this.bloom.strength = 0.8 + Math.min(0.75, lens.bloom || 0);
     this.comp.render();
     if (inset && this.q > 0) { // rear view: drawn straight to the screen in a small window
       const [x, y, w, h] = inset.rect, H = innerHeight; gl.setRenderTarget(null); gl.setScissorTest(true); gl.setScissor(x, H - y - h, w, h); gl.setViewport(x, H - y - h, w, h);
