@@ -8,14 +8,58 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+
+// Half-resolution depth-aware mist. Six inexpensive samples give the fog a soft
+// density profile while SSAOPass supplies the depth buffer already rendered for AO.
+class VolumetricFogPass extends Pass {
+  constructor(camera) {
+    super();
+    this.camera = camera;
+    this.needsSwap = true;
+    this.factor = 0.5;
+    this.target = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false });
+    this.u = {
+      tDepth: { value: null }, uInvProjection: { value: new THREE.Matrix4() }, uCameraWorld: { value: new THREE.Matrix4() },
+      uCameraPos: { value: new THREE.Vector3() }, uFogColor: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uDensity: { value: 0 }, uFogY: { value: 0 }, uFogH: { value: 0.004 }, uTime: { value: 0 },
+    };
+    this.fogMaterial = new THREE.ShaderMaterial({ uniforms: this.u, vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `uniform sampler2D tDepth;uniform mat4 uInvProjection,uCameraWorld;uniform vec3 uCameraPos,uFogColor,uSunDir;uniform float uDensity,uFogY,uFogH,uTime;varying vec2 vUv;
+        float hash31(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+        float noise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash31(i),hash31(i+vec3(1,0,0)),f.x),mix(hash31(i+vec3(0,1,0)),hash31(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash31(i+vec3(0,0,1)),hash31(i+vec3(1,0,1)),f.x),mix(hash31(i+vec3(0,1,1)),hash31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+        void main(){float z=texture2D(tDepth,vUv).x;if(z>.99999){gl_FragColor=vec4(0.);return;}
+          vec4 vp=uInvProjection*vec4(vUv*2.-1.,z*2.-1.,1.);vec3 viewPos=vp.xyz/vp.w;float dist=length(viewPos);vec3 ray=normalize((uCameraWorld*vec4(normalize(viewPos),0.)).xyz);
+          float h=0.,n=0.;for(int i=0;i<6;i++){float t=(float(i)+.5)/6.;vec3 p=uCameraPos+ray*(dist*t);h+=exp(-max(p.y-uFogY,0.)*uFogH);n+=.72+.56*noise3(p*.009+vec3(0.,uTime*.035,0.));}
+          float optical=dist*uDensity;float a=1.-exp(-optical*optical*(h/6.)*(n/6.));float sun=pow(max(dot(ray,normalize(uSunDir)),0.),8.);vec3 c=uFogColor*(1.+.16*sun);gl_FragColor=vec4(c,clamp(a,0.,.86));}` });
+    this.combineMaterial = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, tFog: { value: this.target.texture } }, vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `uniform sampler2D tDiffuse,tFog;varying vec2 vUv;void main(){vec4 s=texture2D(tDiffuse,vUv),f=texture2D(tFog,vUv);gl_FragColor=vec4(mix(s.rgb,f.rgb,f.a),s.a);}` });
+    this.quad = new FullScreenQuad(this.fogMaterial);
+  }
+  setSize(w, h) { this.target.setSize(Math.max(1, Math.ceil(w * this.factor)), Math.max(1, Math.ceil(h * this.factor))); }
+  render(renderer, writeBuffer, readBuffer) {
+    const u = this.u; u.uInvProjection.value.copy(this.camera.projectionMatrixInverse); u.uCameraWorld.value.copy(this.camera.matrixWorld); u.uCameraPos.value.setFromMatrixPosition(this.camera.matrixWorld);
+    renderer.setRenderTarget(this.target); renderer.clear(); this.quad.material = this.fogMaterial; this.quad.render(renderer);
+    this.combineMaterial.uniforms.tDiffuse.value = readBuffer.texture; this.quad.material = this.combineMaterial;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+  }
+  setWorld(world) {
+    const look = world.look, u = this.u; u.tDepth.value = world.scene ? this.depthTexture : null;
+    u.uFogColor.value.set(look.fogc || look.hor); u.uDensity.value = look.fog || 0; u.uFogY.value = look.fogY ?? 0; u.uFogH.value = look.fogH ?? 0.004;
+    u.uTime.value = world.u.uT.value; u.uSunDir.value.copy(world.sunDir);
+  }
+  setDepth(texture) { this.depthTexture = texture; this.u.tDepth.value = texture; }
+  dispose() { this.target.dispose(); this.fogMaterial.dispose(); this.combineMaterial.dispose(); this.quad.dispose(); }
+}
 
 const LENS = {
   uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uT: { value: 0 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float uBlur,uCA,uVig,uSat,uFlash,uTint,uT;varying vec2 vUv;
-    void main(){vec2 d=vUv-.5;float r=length(d);float amt=uBlur*.13*smoothstep(.1,.7,r);vec2 f=d*uCA*.012*(.4+r*1.6);vec3 c=vec3(0.);
-      for(int i=0;i<8;i++){float k=float(i)/7.;vec2 uv=vUv-d*amt*k;c.r+=texture2D(tDiffuse,uv-f).r;c.g+=texture2D(tDiffuse,uv).g;c.b+=texture2D(tDiffuse,uv+f).b;}
-      c/=8.;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*vec3(1.2,.62,.66)+vec3(.04,0.,.01),uTint*.45);
+    void main(){vec2 d=vUv-.5;float r=length(d);float amt=uBlur*.13*smoothstep(.1,.7,r);vec2 f=d*uCA*.012*(.4+r*1.6);vec3 c;
+      if(amt < .00001){c=vec3(texture2D(tDiffuse,vUv-f).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv+f).b);}
+      else{c=vec3(0.);for(int i=0;i<4;i++){float k=float(i)/3.;vec2 uv=vUv-d*amt*k;c.r+=texture2D(tDiffuse,uv-f).r;c.g+=texture2D(tDiffuse,uv).g;c.b+=texture2D(tDiffuse,uv+f).b;}c*=.25;}
+      float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*vec3(1.2,.62,.66)+vec3(.04,0.,.01),uTint*.45);
       c*=1.-uVig*smoothstep(.3,1.,r*1.3);c+=vec3(1.,.98,.95)*uFlash*3.;gl_FragColor=vec4(c,1.);}`,
 };
 
@@ -27,13 +71,14 @@ export class Post {
     this.auto = true; this.lowered = false; this.slowRuns = 0; this.build(); this.slow = 0; this.frames = 0; this.onTier = () => {};
   }
   build() {
+    this.ao?.dispose(); this.fog?.dispose(); this.bloom?.dispose(); this.lens?.dispose(); this.output?.dispose();
     this.comp?.dispose();
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.q > 0 ? 2 : 0 });
     const comp = (this.comp = new EffectComposer(this.gl, rt));
     this.rp = new RenderPass(this.scene || new THREE.Scene(), this.cam); this.ao = new SSAOPass(this.scene || new THREE.Scene(), this.cam, 256, 144);
     this.ao.kernelRadius = 5; this.ao.minDistance = 0.002; this.ao.maxDistance = 0.09; this.ao.enabled = this.q > 1;
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.62, 1.0); this.lens = new ShaderPass(LENS);
-    comp.addPass(this.rp); comp.addPass(this.ao); comp.addPass(this.bloom); comp.addPass(this.lens); comp.addPass(new OutputPass()); this.lens.enabled = this.q > 0; this.size();
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.62, 1.0); this.fog = new VolumetricFogPass(this.cam); this.lens = new ShaderPass(LENS); this.output = new OutputPass();
+    comp.addPass(this.rp); comp.addPass(this.ao); comp.addPass(this.fog); comp.addPass(this.bloom); comp.addPass(this.lens); comp.addPass(this.output); this.lens.enabled = this.q > 0; this.size();
   }
   size() { const w = innerWidth, h = innerHeight; this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); this.comp.setPixelRatio(this.ratio); this.comp.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   setScene(scene) { this.scene = scene; this.rp.scene = scene; this.ao.scene = scene; }
@@ -83,6 +128,9 @@ export class Post {
   render(world, lens, expo, inset) {
     const gl = this.gl, u = this.lens.uniforms;
     this.ao.enabled = this.q > 1;
+    this.fog.enabled = this.q > 1 && (world.look.fog || 0) > 0;
+    this.fog.setDepth(this.q > 1 ? this.ao.normalRenderTarget.depthTexture : null);
+    this.fog.setWorld(world);
     gl.toneMappingExposure = expo ?? 1; gl.shadowMap.needsUpdate = true; // one shadow pass a frame, shared by the mirrors and the main view
     world.prerender(gl, this.cam);
     u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat; u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
