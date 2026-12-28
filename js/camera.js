@@ -100,7 +100,7 @@ export class CameraDirector {
     s.back = snap ? back : ease(s.back, back, 6, dt);
     T.pos(p.d - s.back, sec, side, Math.max(-6, s.h) + up, cam.position, fr);
     // shake: hits, landings, and a little buzz near top speed
-    const sh = calm ? 0 : this.shake + Math.max(0, sp - 1.15) * 0.12 + hyIn * 0.3;
+    const sh = calm ? 0 : (this.shake + Math.max(0, sp - 1.15) * 0.12 + hyIn * 0.3) * (c.portrait ? 0.68 : 1);
     if (sh) cam.position.addScaledVector(fr.R, Math.sin(c.now * 71) * sh * 0.55).addScaledVector(fr.U, Math.cos(c.now * 83) * sh * 0.4);
     // roll with the deck, and lean a little with the ship in free flight and in a drift
     const roll = calm ? 0 : -(p.steer || 0) * 0.09 * s.fly - s.drift * 0.05 + (this.hitT > 0 ? Math.sin(c.now * 30) * 0.05 * this.hitT : 0);

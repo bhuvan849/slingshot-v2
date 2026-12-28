@@ -118,9 +118,10 @@ export function createShip(kind, color) {
       E.set(s.pitch || 0, s.yaw || 0, s.roll || 0, 'YXZ'); body.quaternion.setFromEuler(E);
       body.position.y = Math.sin(t0 * 5.2 + kind) * (0.018 + (s.thrust || 0) * 0.012);
       const st = 1 + (s.stretch || 0) * 7; body.scale.set(1 - (s.stretch || 0) * 0.35, 1 - (s.stretch || 0) * 0.35, st); // stretched thin at light speed
-      fu.uT.value = t0; fu.uP.value = s.thrust; fu.uC.value.set(s.boost ? '#ffb04a' : '#58c8ff');
-      glowM.color.copy(s.boost ? BOOST : livery).multiplyScalar(2.2 + (s.thrust || 0) * 0.18 + 0.04 * Math.sin(t0 * 4));
-      for (const f of flames) { const pulse = 0.96 + 0.04 * Math.sin(t0 * (8 + s.thrust * 3) + f.phase), len = (0.5 + s.thrust * 3.4) * pulse * (f.r / 0.4); f.children[0].scale.z = len; f.children[1].scale.z = len * 0.55; f.disc.material.color.copy(fu.uC.value).multiplyScalar(0.9 + s.thrust * 0.9); }
+      const thrust = s.thrust || 0, boost = s.boost ? 1 : 0;
+      fu.uT.value = t0; fu.uP.value = thrust + boost * 0.55; fu.uC.value.set(boost ? '#ffb04a' : '#58c8ff');
+      glowM.color.copy(boost ? BOOST : livery).multiplyScalar(2.2 + thrust * 0.18 + boost * 0.55 + 0.04 * Math.sin(t0 * 4));
+      for (const f of flames) { const pulse = 0.96 + 0.04 * Math.sin(t0 * (8 + thrust * 3) + f.phase), len = (0.5 + thrust * 3.4 + boost * 1.15) * pulse * (f.r / 0.4); f.children[0].scale.z = len; f.children[1].scale.z = len * 0.55; f.disc.material.color.copy(fu.uC.value).multiplyScalar(0.9 + thrust * 0.9 + boost * 0.55); }
       flap += ((s.steer || 0) - flap) * Math.min(1, dt * 10); for (const f of flaps) f.rotation.x = -flap * 0.5 * (f.sd || 1) * (f.sd ? 1 : 0) - (f.sd ? 0 : Math.abs(flap) * 0.25);
       brake += ((s.brake ? 1 : 0) - brake) * Math.min(1, dt * 9); for (const b of brakes) b.rotation.x = -brake * 0.95;
       const blink = t0 % 1.4 < 0.12; for (const n of navs) n.visible = blink;

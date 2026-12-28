@@ -160,4 +160,23 @@ aside header h1{letter-spacing:-1.5px}
   #picNote{margin-left:84px;font-size:14px}
   #go{min-height:58px;font-size:18px}
 }
+#poster{position:relative}
+#poster::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at 62% 48%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 60%),linear-gradient(90deg,#080b1900 48%,#080b1933 100%)}
+#poster>#ctitle,#poster>#picker{position:relative;z-index:1}
+#ctitle h2{text-shadow:0 3px 24px #050814aa,0 0 36px color-mix(in srgb,var(--accent) 18%,transparent)}
+#cPlace{color:color-mix(in srgb,var(--ink) 78%,var(--accent))}
+#picker{padding:12px 14px 14px;border-left:2px solid color-mix(in srgb,var(--accent) 70%,transparent);background:linear-gradient(90deg,#10162d9c,#10162d24 80%,transparent);backdrop-filter:blur(5px)}
+#speed[data-state=boost] b{color:#ffd29a;text-shadow:0 0 22px #ff9c4c88}
+#speed[data-state=drift] b{color:#d6c5ff;text-shadow:0 0 22px #a786ff88}
+#speed[data-state=boost] #bar i{filter:drop-shadow(0 0 8px #ff985f)}
+#speed[data-state=drift] #bar i{filter:drop-shadow(0 0 8px #a786ff)}
+@media(max-width:900px){
+  #poster::before{background:radial-gradient(ellipse at 55% 40%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 65%),linear-gradient(180deg,#080b1910,#080b1940)}
+  #picker{padding:8px 10px 10px}
+}
+@media(max-width:560px){
+  #picker{padding:6px 7px 8px}
+  #speed[data-state=boost] b,#speed[data-state=drift] b{text-shadow:0 0 12px currentColor}
+  #speed[data-state=boost] #bar i,#speed[data-state=drift] #bar i{filter:none}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

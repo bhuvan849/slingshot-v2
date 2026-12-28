@@ -127,7 +127,7 @@ export class FX {
     this.t += dt; const px = s.px || 1; this.sparks.update(dt, px); this.dust.update(dt, px);
     for (const r of this.rings) if (r.m.visible) { r.t += dt; const k = r.t / r.life; if (k >= 1) { r.m.visible = false; continue; } const e = 1 - (1 - k) * (1 - k); r.m.scale.setScalar(r.r0 + (r.r1 - r.r0) * e); r.m.material.uniforms.uK.value = k; }
     this.ov.position.copy(cam.position); this.ov.quaternion.copy(cam.quaternion);
-    const a = this.lines.geometry.attributes.position, k = Math.max(0, Math.min(1, (s.speed - 95) / 80)); this.lines.material.opacity = k * 0.5; this.lines.visible = k > 0.02 && !(s.hyper > 0.5);
+    const a = this.lines.geometry.attributes.position, k = Math.max(0, Math.min(1, (s.speed - 95) / 80)); this.lines.material.opacity = k * (s.mobile ? 0.28 : 0.5); this.lines.visible = k > 0.02 && !(s.hyper > 0.5);
     if (this.lines.visible) { this.sl.forEach((p, i) => { p[2] += s.speed * dt * 1.3; if (p[2] > 4) p[2] -= 174; a.setXYZ(i * 2, p[0], p[1], p[2]); a.setXYZ(i * 2 + 1, p[0], p[1], p[2] - 2 - k * 12); }); a.needsUpdate = true; }
     this.wu.uT.value = this.t; this.wu.uO.value = s.warp || 0; this.worm.visible = (s.warp || 0) > 0.01;
     this.hu.uT.value = this.t; this.hu.uO.value = s.hyper || 0; this.hu.uK.value = s.hyperK || 0; this.hyper.visible = (s.hyper || 0) > 0.01;

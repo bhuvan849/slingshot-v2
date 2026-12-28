@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp, mod, smooth } from '../util.js';
 import { hazardOn, hazardX, riftOpen, FLY_W, FLY_H } from '../physics.js';
 import * as kit from './kit.js';
-import { V, C, hdr, ADD, D2, surface, std, glowMat, add, lump, glow, Mirror, REFLECT_PARS, reflectGlsl, scatter } from './kit.js';
+import { V, C, hdr, ADD, D2, surface, std, glowMat, add, lump, glow, Mirror, REFLECT_PARS, reflectGlsl, scatter, instances } from './kit.js';
 
 // A strip of surface laid along the loop. a and b give [x, h] of its left and right edge for a deck sample;
 // `across` extra columns follow the curve of a half-pipe. len = 0 lays it round the whole lap.
@@ -76,6 +76,27 @@ export function buildTrack(w, opt) {
     const on = (o) => (sd < 0 ? o.rl : o.rr);
     add(S, ribbon(lp, 0, 0, (o) => [sd * o.w, 0], (o) => [sd * (o.w + 0.9), 0.8], on), kerb).frustumCulled = false;
     const h = add(S, ribbon(lp, 0, 0, (o) => [sd * (o.w + 0.9), 0.8], (o) => [sd * (o.w + 0.9), 2.6], on), holo); h.frustumCulled = false; h.renderOrder = 3;
+  }
+
+  // Paired edge beacons give the course a readable rhythm at speed. Instancing keeps this
+  // inexpensive, while chunk bounds let the existing world culler skip distant sections.
+  {
+    const marks = [], every = w.q > 1 ? 68 : w.q > 0 ? 92 : 128;
+    for (let s = 24; s < lp.L; s += every) {
+      const i = lp.idx(s); if (!lp.surf[i]) continue;
+      marks.push({ s, side: -1 }, { s, side: 1 });
+    }
+    const hull = std(w, l.prop || l.track, { roughness: 0.42, metalness: 0.68 });
+    const postGeo = new THREE.BoxGeometry(0.42, 2.5, 0.48);
+    instances(w, postGeo, hull, marks, (o, mark) => {
+      const q = lp.sample(mark.s); w.place(o, mark.s, mark.side * (q.w + 1.55), 1.25); return true;
+    }, { chunk: 900, range: 620, receive: false });
+    const lightGeo = new THREE.BoxGeometry(0.14, 1.55, 0.5);
+    const lightMat = new THREE.MeshBasicMaterial({ color: hdr(l.glow, 1.45) });
+    instances(w, lightGeo, lightMat, marks, (o, mark) => {
+      const q = lp.sample(mark.s); w.place(o, mark.s, mark.side * (q.w + 1.55), 1.35);
+      o.position.addScaledVector(w.fr.U, 0.35); return true;
+    }, { chunk: 900, range: 620, receive: false });
   }
 
   // ---------------------------------------------------------------- boost pads and jump ramps: chevrons point forward
