@@ -11,6 +11,9 @@ export class Sound {
     this.master = ac.createGain(); this.master.gain.value = this.on ? 0.55 : 0; const cp = ac.createDynamicsCompressor(); this.master.connect(cp).connect(ac.destination);
     this.mus = ac.createGain(); this.mus.gain.value = 0.32; this.mus.connect(this.master);
     const n = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.noise = n;
+    const air = (this.air = { source: ac.createBufferSource(), filter: ac.createBiquadFilter(), gain: ac.createGain() });
+    air.source.buffer = n; air.source.loop = true; air.filter.type = 'bandpass'; air.filter.Q.value = 0.45; air.gain.gain.value = 0;
+    air.source.connect(air.filter).connect(air.gain).connect(this.master); air.source.start(); this.atmosphere(this.atmoId || 'moon');
     const e = (this.eng = { a: ac.createOscillator(), b: ac.createOscillator(), f: ac.createBiquadFilter(), g: ac.createGain(), w: ac.createBufferSource(), wf: ac.createBiquadFilter(), wg: ac.createGain() });
     e.a.type = 'sawtooth'; e.b.type = 'square'; e.f.type = 'lowpass'; e.g.gain.value = 0; e.a.connect(e.f); e.b.connect(e.f); e.f.connect(e.g).connect(this.master); e.w.buffer = n; e.w.loop = true; e.wf.type = 'bandpass'; e.wg.gain.value = 0; e.w.connect(e.wf).connect(e.wg).connect(this.master); e.a.start(); e.b.start(); e.w.start();
     this.stepN = 0; this.next = ac.currentTime + 0.1; setInterval(() => this.seq(), 60);
@@ -19,6 +22,15 @@ export class Sound {
   engine(v, boost, air, on) {
     if (!this.ac) return; const e = this.eng, t = this.ac.currentTime, k = clamp(v / 120, 0, 1.5), f = 46 + k * 96 + (boost ? 34 : 0); e.a.frequency.setTargetAtTime(f, t, 0.06); e.b.frequency.setTargetAtTime(f * 1.503, t, 0.06);
     e.f.frequency.setTargetAtTime(260 + k * 1100 + (boost ? 1300 : 0), t, 0.08); e.g.gain.setTargetAtTime(on ? 0.05 + k * 0.05 : 0, t, 0.1); e.wf.frequency.setTargetAtTime(500 + k * 1500, t, 0.1); e.wg.gain.setTargetAtTime(on ? k * k * 0.05 + (boost ? 0.12 : 0) + (air ? 0.03 : 0) : 0, t, 0.1);
+  }
+  atmosphere(id) {
+    this.atmoId = id; if (!this.air || !this.ac) return;
+    const preset = ({
+      moon: [0.002, 180], mars: [0.018, 520], europa: [0.009, 1500], rings: [0.004, 2100],
+      janssen: [0.012, 760], horizon: [0.008, 240], hycean: [0.014, 360], nebula: [0.008, 120],
+      belt: [0.003, 3000], trappist: [0.012, 980],
+    })[id] || [0.004, 500];
+    const t = this.ac.currentTime; this.air.filter.frequency.setTargetAtTime(preset[1], t, 0.35); this.air.gain.gain.setTargetAtTime(preset[0], t, 0.5);
   }
   tone(f0, f1, dur, type = 'sine', vol = 0.3, at = 0, out = this.master) { if (!this.ac) return; const t = this.ac.currentTime + at, o = this.ac.createOscillator(), g = this.ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.05); }
   hiss(f0, f1, dur, vol = 0.3, at = 0, q = 1, out = this.master) { if (!this.ac) return; const t = this.ac.currentTime + at, s = this.ac.createBufferSource(), f = this.ac.createBiquadFilter(), g = this.ac.createGain(); s.buffer = this.noise; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.5, dur + 0.05); }

@@ -39,6 +39,8 @@ export function buildTrack(w, opt) {
       float dkx = vE.x, dkw = vE.y, dks = vU.y, dka = abs(dkx), dfw = fwidth(dkx) + .001, dfs = fwidth(dks) + .001;
       dkCell = vec2(floor(dks / 14.), floor((dkx + dkw) / (dkw * .3334)));
       vec3 dkc = uA * (.84 + .22 * hs(vec3(dkCell, 2.))) * (.9 + .2 * ns(vec3(vWp.xz * .07, 1.)));
+      float dkScuff = smoothstep(.5, .78, ns(vec3(dks * .16, dkx * .24, 13.))) * exp(-pow(dkx / max(dkw * .42, 1.), 2.));
+      dkc *= 1. - .055 * dkScuff; // faint, broken-in racing line through the middle of the deck
       dkSeam = smoothstep(.2 + dfs, .06, abs(mod(dks + 7., 14.) - 7.)) + smoothstep(.13 + dfw, .03, abs(mod(dkx + dkw + dkw * .1667, dkw * .3334) - dkw * .1667));
       dkSeam = clamp(dkSeam, 0., 1.) * smoothstep(1.6, .3, dfs); dkc *= 1. - .4 * dkSeam;
       float dkEdge = smoothstep(dkw - 1.9 - dfw, dkw - 1.9 + dfw, dka); dkc = mix(dkc, uB, dkEdge * .92);

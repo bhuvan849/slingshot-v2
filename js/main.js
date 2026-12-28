@@ -68,7 +68,9 @@ function trimWorlds() { // keep the worlds this race is using; drop the stalest 
 }
 function setActive(k) {
   const w = getWorld(k); G.world?.veil(false); w.veil(false); G.sec = k; G.world = w; post.setScene(w.scene); w.scene.add(fx.o);
-  fx.setAmbient(w.look.ambient || null); theme(w.look); mapInit(w.loop); G.sound.song = LOCATIONS[w.id].music; director.cue('cut');
+  const air = w.look.ambient;
+  fx.setAmbient(air ? { ...air, count: Math.round(air.count * (post.q > 1 ? 1 : post.q > 0 ? 0.65 : 0.35)) } : null);
+  theme(w.look); mapInit(w.loop); G.sound.song = LOCATIONS[w.id].music; G.sound.atmosphere(w.id); director.cue('cut');
   for (const e of G.ents.values()) e.trail?.reset();
 }
 // the worlds a route needs after its first: queued, and built where a hitch cannot be seen (see frame())
@@ -85,7 +87,7 @@ G.setPic = (v) => {
   if (G.mode !== 'lobby') return; G.pic = v; store.set('pic', v); const was = post.q; post.choose(v);
   if (post.q !== was) {
     const old = [...worldCache.values()]; worldCache.clear();
-    for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.tag?.removeFromParent(); }
+    for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.contact?.removeFromParent(); e.tag?.removeFromParent(); }
     showCourse(G.sel.c); lobbyShips();
     for (const w of old) { if (w.warm && !w.warmed) w.warm.then(() => w.dispose()); else w.dispose(); }
   }
@@ -94,8 +96,20 @@ G.setPic = (v) => {
 
 // ------------------------------------------------------------------ ships in the scene
 function ent(id, name, kind, color, bot) { return { id, name: String(name || 'Pilot').slice(0, 16), kind: clamp(kind | 0, 0, 3), color: clamp(color | 0, 0, 7), bot: !!bot, p: newShip(clamp(kind | 0, 0, 3)), fin: 0, lap: 0, lapT: 0, best: 0, tgt: null, gone: false, roll: 0, spinA: 0, use: 0, pos: null, wash: 0 }; }
-function mesh(e) { if (e.ship) return; e.ship = createShip(e.kind, COLORS[e.color]); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]); if (e.id !== G.net.id) e.tag = label(e.name, COLORS[e.color]); }
-function dropMesh(e) { if (!e.ship) return; e.ship.dispose(); e.trail.dispose(); if (e.tag) disposeOf(e.tag); e.ship = e.trail = e.tag = null; }
+function mesh(e) {
+  if (e.ship) return;
+  e.ship = createShip(e.kind, COLORS[e.color], e.id === G.net.id); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]);
+  // A soft, deck-aligned contact shadow gives each hovercraft a clear sense of
+  // height without adding another light or shadow-map draw.
+  e.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'uniform float uOpacity;varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.;float r=length(p);float a=pow(max(1.-r,0.),2.4)*smoothstep(1.,.55,r)*uOpacity;gl_FragColor=vec4(.008,.012,.025,a);}'
+  }));
+  e.contact.renderOrder = 2; e.contact.frustumCulled = false;
+  if (e.id !== G.net.id) e.tag = label(e.name, COLORS[e.color]);
+}
+function dropMesh(e) { if (!e.ship) return; e.ship.dispose(); e.trail.dispose(); if (e.contact) disposeOf(e.contact); if (e.tag) disposeOf(e.tag); e.ship = e.trail = e.contact = e.tag = null; }
 function clearEnts() { for (const e of G.ents.values()) dropMesh(e); G.ents.clear(); }
 const fr = { R: new V(), T: new V(), U: new V() }, P0 = new V(), P1 = new V(), P2 = new V(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), QF = new THREE.Quaternion();
 const TIER = ['#ffffff', '#ffe26a', '#5fe0ff', '#b48bff'], tierOf = (c) => (c > 1.9 ? 3 : c > 1.15 ? 2 : c > 0.5 ? 1 : 0);
@@ -104,11 +118,16 @@ function poseShip(e, dt, t) {
   const p = e.p, T = G.T, S = G.world.scene, look = G.world.look; mesh(e);
   const here = p.sec === G.sec, mine = e === G.focus, hyp = p.hyp > 0, race = G.mode === 'race';
   const hid = !here || p.warp > 0 || (hyp && !mine) || (p.inv > 0 && !hyp && p.spin <= 0 && Math.sin(t * 40) > 0.4 && p.inv < 2);
-  if (e.ship.o.parent !== S) { S.add(e.ship.o, e.trail.o); if (e.tag) S.add(e.tag); e.trail.reset(); }
+  if (e.ship.o.parent !== S) { S.add(e.ship.o, e.trail.o, e.contact); if (e.tag) S.add(e.tag); e.trail.reset(); }
   e.trail.o.visible = here && p.warp <= 0 && !hyp; if (e.tag) e.tag.visible = !hid;
-  if (!here) { e.ship.update(dt, { visible: false }); return; }
+  if (!here) { e.contact.visible = false; e.ship.update(dt, { visible: false }); return; }
   const bob = p.ground ? Math.sin(t * 2.6 + e.color) * 0.08 : 0; T.pos(p.d, p.sec, p.x, p.h + 0.35 + bob, P0, fr); (e.pos ||= new V()).copy(P0);
   M4.makeBasis(fr.R, fr.U, P1.copy(fr.T).negate()); Q.setFromRotationMatrix(M4); e.ship.o.position.copy(P0); e.ship.o.quaternion.copy(Q);
+  T.pos(p.d, p.sec, p.x, 0.045, P1, fr);
+  M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); e.contact.position.copy(P1); e.contact.quaternion.setFromRotationMatrix(M4);
+  const contact = (p.ground ? 0.34 : 0.12) * Math.exp(-Math.max(0, p.h) * 0.42) * (hid ? 0 : 1);
+  e.contact.material.uniforms.uOpacity.value = contact; e.contact.visible = contact > 0.015;
+  e.contact.scale.set(7.2 + Math.max(0, p.h) * 0.7, 10.5 + Math.max(0, p.h), 1);
   e.spinA = p.spin > 0 ? e.spinA + dt * 13 : 0;
   const lean = clamp(-p.steer * 0.5 - p.vx * 0.006 - p.drift * 0.22, -0.9, 0.9), barrel = p.roll ? (1 - Math.abs(p.roll) / 0.55) * Math.PI * 2 * -Math.sign(p.roll) : 0;
   e.roll += (lean - e.roll) * Math.min(1, dt * 8);

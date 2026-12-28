@@ -39,7 +39,11 @@ export function surface(w, mat, o = {}) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH;\n${NOISE}\n${o.fpars || ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough || ''}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        // Small local variation breaks up uniform highlights across rocks, ice,
+        // metal and terrain while keeping each material's authored roughness.
+        roughnessFactor = clamp(roughnessFactor * (0.88 + 0.24 * ns(vOp * 1.2)), 0.035, 1.0);
+        ${o.rough || ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${o.metal || ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         // Fine procedural grain gives close surfaces a subtle normal-map response
