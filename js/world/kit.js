@@ -41,9 +41,16 @@ export function surface(w, mat, o = {}) {
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough || ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${o.metal || ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        // Fine procedural grain gives close surfaces a subtle normal-map response
+        // without adding texture fetches or extra image assets.
+        { vec3 pn = vec3(ns(vOp * 1.7), ns(vOp * 1.7 + 11.), ns(vOp * 1.7 + 23.)) - .5; normal = normalize(normal + pn * .045); }
+        ${o.normal || ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}`)
-      .replace('#include <opaque_fragment>', `${o.final || ''}\n{ outgoingLight = max(outgoingLight, vec3(0.)); float sfMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); if (sfMax > 10.) outgoingLight *= 10. / sfMax; } // no surface is more than ten times white: a low sun on a smooth one gives glints in the hundreds, and the bloom then floods the picture\n#include <opaque_fragment>`)
+      .replace('#include <opaque_fragment>', `${o.final || ''}
+        { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); outgoingLight += vec3(.035, .075, .13) * rim; }
+        { outgoingLight = max(outgoingLight, vec3(0.)); float sfMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); if (sfMax > 10.) outgoingLight *= 10. / sfMax; } // keep extreme glints controlled before bloom
+        #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', FOG);
   };
   mat.customProgramCacheKey = () => o.key || (o.key = 'k' + Math.random().toString(36).slice(2));
@@ -251,7 +258,7 @@ export function instances(w, geo, mat, list, set, o = {}) {
   for (const mats of groups.values()) {
     const m = new THREE.InstancedMesh(geo, mat, mats.length); mats.forEach((mm, i) => m.setMatrixAt(i, mm)); m.instanceMatrix.needsUpdate = true;
     m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.computeBoundingSphere(); w.scene.add(m); out.push(m);
-    if (o.range) w.cull.push({ m, c: m.boundingSphere.center.clone(), r: o.range + m.boundingSphere.radius });
+    if (o.range) w.cull.push({ m, c: m.boundingSphere.center.clone(), b: m.boundingSphere.radius, r: o.range + m.boundingSphere.radius });
   }
   return out;
 }

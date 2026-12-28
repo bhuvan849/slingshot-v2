@@ -18,6 +18,10 @@ export class World {
     this.id = loop.id; this.loop = loop; this.q = q; this.opt = opt; this.rand = rng(9173 + loop.N);
     this.scene = new THREE.Scene(); this.far = new THREE.Group(); this.scene.add(this.far);
     this.tick = []; this.cull = []; this.mirrors = []; this.frame = 0;
+    // Reused scratch state for chunk visibility. Instanced scenery is grouped into
+    // bounded meshes, so rejecting a whole chunk is much cheaper than visiting its
+    // instances in the renderer.
+    this.viewProj = new THREE.Matrix4(); this.frustum = new THREE.Frustum(); this.bounds = new THREE.Sphere();
     this.u = { uT: { value: 0 }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 } };
     this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
     this.scene.fog = new THREE.FogExp2(l.fogc || l.hor, l.fog);
@@ -53,7 +57,16 @@ export class World {
   update(t, cam, f) {
     this.u.uT.value = t; this.far.position.copy(cam.position); if (this.veiled) return;
     for (const fn of this.tick) fn(t, cam);
-    for (const c of this.cull) c.m.visible = c.c.distanceToSquared(cam.position) < c.r * c.r;
+    cam.updateMatrixWorld();
+    this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.viewProj);
+    for (const c of this.cull) {
+      const inRange = c.c.distanceToSquared(cam.position) < c.r * c.r;
+      // The distance sphere is a broad-phase bound; the camera frustum is the
+      // second test. Three.js still performs its normal per-object frustum test.
+      this.bounds.center.copy(c.c); this.bounds.radius = c.b;
+      c.m.visible = inRange && this.frustum.intersectsSphere(this.bounds);
+    }
     if (f) this.loop.pos(f.s, f.x, 0, this.focus, this.fr); else this.focus.copy(cam.position);
     if (this.sun.castShadow) { // keep the shadow box on the ship, moving in whole texels so shadows do not shimmer
       const k = (this.shadowR * 2) / this.sun.shadow.mapSize.x, p = this.sun.target.position.copy(this.focus); p.set(Math.round(p.x / k) * k, Math.round(p.y / k) * k, Math.round(p.z / k) * k);

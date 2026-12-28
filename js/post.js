@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
@@ -29,11 +30,13 @@ export class Post {
     this.comp?.dispose();
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.q > 1 ? 4 : this.q > 0 ? 2 : 0 });
     const comp = (this.comp = new EffectComposer(this.gl, rt));
-    this.rp = new RenderPass(this.scene || new THREE.Scene(), this.cam); this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.62, 1.0); this.lens = new ShaderPass(LENS);
-    comp.addPass(this.rp); comp.addPass(this.bloom); comp.addPass(this.lens); comp.addPass(new OutputPass()); this.lens.enabled = this.q > 0; this.size();
+    this.rp = new RenderPass(this.scene || new THREE.Scene(), this.cam); this.ao = new SSAOPass(this.scene || new THREE.Scene(), this.cam, 256, 144);
+    this.ao.kernelRadius = 8; this.ao.minDistance = 0.002; this.ao.maxDistance = 0.12; this.ao.enabled = this.q > 1;
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.62, 1.0); this.lens = new ShaderPass(LENS);
+    comp.addPass(this.rp); comp.addPass(this.ao); comp.addPass(this.bloom); comp.addPass(this.lens); comp.addPass(new OutputPass()); this.lens.enabled = this.q > 0; this.size();
   }
   size() { const w = innerWidth, h = innerHeight; this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); this.comp.setPixelRatio(this.ratio); this.comp.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
-  setScene(scene) { this.scene = scene; this.rp.scene = scene; }
+  setScene(scene) { this.scene = scene; this.rp.scene = scene; this.ao.scene = scene; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; if (q < 2) this.ratio = Math.min(this.ratio, 1); this.build(); this.onTier(q); }
   // The player's Picture setting. 'auto' starts from what suits the device (high on a computer, medium on a phone)
   // and steps down if frames run slow; a chosen level (2 high, 1 medium, 0 low) is kept and never changes by itself.
@@ -79,6 +82,7 @@ export class Post {
   // world: the active World; lens: CameraDirector.lens; inset: { cam, rect: [x, y, w, h] in CSS px from the top-left } or null
   render(world, lens, expo, inset) {
     const gl = this.gl, u = this.lens.uniforms;
+    this.ao.enabled = this.q > 1;
     gl.toneMappingExposure = expo ?? 1; gl.shadowMap.needsUpdate = true; // one shadow pass a frame, shared by the mirrors and the main view
     world.prerender(gl, this.cam);
     u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat; u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
