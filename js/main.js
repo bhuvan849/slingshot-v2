@@ -50,27 +50,30 @@ addEventListener('resize', size);
 
 // ------------------------------------------------------------------ worlds: one per sector, built when needed, a few kept
 const locs = new Map(), worldCache = new Map();
-const keyOf = (k) => `${G.T.loops[k].id}${G.T.multi ? '+gate' : ''}${k === 0 ? '+finish' : ''}`;
+const keyOf = (k, T = G.T) => `${T.loops[k].id}${T.multi ? '+gate' : ''}${k === 0 ? '+finish' : ''}`;
 // Build a sector's world: its land, scenery and circuit, and the sky baked into a reflection map. This blocks for
 // 0.05 to 0.6 s, so it is only done where a pause cannot be seen. The world is not ready to draw yet.
-function makeWorld(k) {
-  const T = G.T, id = T.loops[k].id, opt = { gate: T.multi, finish: k === 0 }, t0 = now(); let w;
+function makeWorld(k, T = G.T) {
+  const id = T.loops[k].id, opt = { gate: T.multi, finish: k === 0 }, t0 = now(); let w;
   try { w = new World(T.loops[k], locs.get(id), post.q, opt); } catch (e) { G.broken[id] = String(e?.stack || e); console.warn(`World "${id}" failed to build: ${G.broken[id]}`); w = new World(T.loops[k], PLAIN, post.q, opt); }
-  w.bake(post.gl); w.q0 = post.q; w.key = keyOf(k); w.buildMs = w.jsMs = Math.round(now() - t0); worldCache.set(w.key, w); return w;
+  w.q0 = post.q; w.key = keyOf(k, T); w.buildMs = w.jsMs = Math.round(now() - t0); worldCache.set(w.key, w); return w;
 }
 // First draw of a world (off screen): uploads its geometry and completes its shaders. After this it can be shown
 // without a stall.
-function finish(w) { if (w.ready) return w; const t0 = now(); post.prime(w); w.ready = true; w.buildMs += Math.round(now() - t0); post.warmScreen(w); return w; }
+function finish(w) { if (w.ready) return w; const t0 = now(); if (!w.env) w.bake(post.gl); post.prime(w); w.ready = true; w.buildMs += Math.round(now() - t0); return w; }
 // The world of sector k, ready to draw now. If it was not prepared ahead of time this blocks while it is built.
 function getWorld(k) { const w = finish(worldCache.get(keyOf(k)) || makeWorld(k)); w.used = now(); G.worlds[k] = w; return w; }
+// One ship with its trail, wake and name tag, never shown. While it is here the shaders of all ships stay compiled: they
+// used to be dropped and compiled again whenever the ships of one race were cleared away for the next.
+let spare = null; const spares = () => { if (spare) return []; const s = createShip(0, COLORS[0]), g = (spare = new THREE.Group()); g.add(s.o, new Trail(COLORS[0]).o, new Wake().o, label('x', COLORS[0])); fx.ambientMats(); return [g, fx.o]; };
 // Start getting sector k's world ready ahead of time: built now, its shaders compiled in the background, and its
 // first draw done later by frame() at a quiet moment.
-function prepare(k) {
-  let w = worldCache.get(keyOf(k)); if (!w) { w = makeWorld(k); w.warm = post.warm(w).then(() => { w.warmed = true; }); }
-  w.used = now(); G.worlds[k] = w; return w;
+function prepare(k, T = G.T, told) {
+  let w = worldCache.get(keyOf(k, T)); if (!w) { w = makeWorld(k, T); w.warm = post.warm(w, told, spares()).then(() => { w.warmed = true; }); }
+  w.used = now(); if (T === G.T) G.worlds[k] = w; return w;
 }
 function trimWorlds() { // keep the worlds this race is using; drop the stalest of the rest
-  const live = new Set(G.worlds.filter(Boolean)), old = [...worldCache.values()].filter((w) => w !== G.world).sort((a, b) => (live.has(a) - live.has(b)) || a.used - b.used);
+  const live = new Set(G.worlds.filter(Boolean)), old = [...worldCache.values()].filter((w) => w !== G.world && w !== G.next).sort((a, b) => (live.has(a) - live.has(b)) || a.used - b.used);
   while (worldCache.size > 3 && old.length) { const w = old.shift(); worldCache.delete(w.key); const i = G.worlds.indexOf(w); if (i >= 0) G.worlds[i] = null; if (w.warm && !w.warmed) w.warm.then(() => w.dispose()); else w.dispose(); } // a world still compiling is let finish first
 }
 function setActive(k) {
@@ -84,7 +87,23 @@ function setActive(k) {
 const aheadOf = (T) => (T.multi ? [...new Set([1, 2 % T.n])].filter((k) => k) : []);
 // In the lobby the next worlds of the chosen route are built a moment after you settle on it, so that the countdown
 // shot of the race does not have to stop for them.
-function showCourse(c) { G.T = new Track(COURSES[c]); G.worlds = []; setActive(0); G.buildQ = aheadOf(G.T); G.buildT = now() + 900; trimWorlds(); }
+// A world nobody has opened on this device yet can take the graphics driver seconds to get ready. With `calm` set the
+// menu stays alive meanwhile: the old world stays up, the new one is made in the background and swapped in when it is
+// done. Tapping through several tracks only ever finishes the last one.
+let asked = 0;
+function showCourse(c, calm = false, told) {
+  const mine = ++asked, T = new Track(COURSES[c]), have = worldCache.get(keyOf(0, T)), show = () => { G.busy = false; G.T = T; G.worlds = []; setActive(0); G.buildQ = aheadOf(T); G.buildT = now() + 900; trimWorlds(); };
+  if (!calm || have?.ready) { show(); return; }
+  G.busy = true; document.body.classList.add('busy'); G.coming = (async () => {
+    await new Promise((r) => setTimeout(r, G.world ? 160 : 20)); if (mine !== asked) return;
+    const w = (G.next = prepare(0, T, told)); await w.warm; if (mine !== asked || G.mode === 'race') return;
+    finish(w); show(); lobbyShips(); frameView(); if (!document.body.classList.contains('boot')) drawLobby(G);
+  })().catch((e) => { console.warn('world: ' + e); if (mine === asked) show(); }).then(() => { if (mine === asked) { G.busy = false; document.body.classList.remove('busy'); } });
+}
+// wait until the world now being made (if any) is up
+const settled = async () => { while (G.busy) await G.coming; };
+// While the results are on screen: get the next track's world ready, so that Next race starts at once.
+function getNext() { const T = new Track(COURSES[(G.race.c + 1) % COURSES.length]), k = keyOf(0, T); if (worldCache.get(k)) { G.next = worldCache.get(k); return; } setTimeout(() => { if (G.mode === 'race' && G.done) G.next = prepare(0, T); }, 1200); }
 post.onTier = (q) => { for (const w of worldCache.values()) w.setQ(q); if (G.mode === 'lobby' && G.world) drawLobby(G); };
 // The Graphics preset (lobby and race menu). A world is built for a level of detail, so changing the level builds the worlds again:
 // the new one first, then the old ones are let go (ships are taken out of them first; they join the new scene on
@@ -93,15 +112,14 @@ G.pic = (() => { const v = store.get('pic', 'auto'); return [0, 1, 2, 3].include
 G.setPic = (v) => {
   if (v === G.pic || cinema.kind) return; G.pic = v; store.set('pic', v); const had = G.world?.q0 ?? post.q; post.choose(v);
   if (post.q !== had) {
-    const old = [...worldCache.values()], taken = G.world?.taken?.slice(); worldCache.clear();
-    for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.contact?.removeFromParent(); e.wake?.o.removeFromParent(); e.tag?.removeFromParent(); }
-    if (G.mode === 'lobby') { showCourse(G.sel.c); lobbyShips(); }
+    const old = [...worldCache.values()], taken = G.world?.taken?.slice(); worldCache.clear(); G.next = null;
+    const free = () => { for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.contact?.removeFromParent(); e.wake?.o.removeFromParent(); e.tag?.removeFromParent(); } }, drop = () => { for (const w of old) { if (w.warm && !w.warmed) w.warm.then(() => w.dispose()); else w.dispose(); } };
+    if (G.mode === 'lobby') { showCourse(G.sel.c, true); settled().then(() => { free(); drop(); }); }
     else { // in a race: the same place, built again, with what is lying on the track put back into it
-      G.worlds = []; setActive(G.sec); if (taken) G.world.taken?.set(taken);
+      free(); G.worlds = []; setActive(G.sec); if (taken) G.world.taken?.set(taken);
       for (const o of G.objs) if (o.m) { o.m.removeFromParent(); o.m2?.removeFromParent(); if (o.sec === G.sec) { G.world.scene.add(o.m); if (o.m2) G.world.scene.add(o.m2); } }
-      if (G.T.multi) { const nx = (G.sec + 1) % G.T.n; if (nx !== G.sec) G.buildQ = [nx]; } last = now();
+      if (G.T.multi) { const nx = (G.sec + 1) % G.T.n; if (nx !== G.sec) G.buildQ = [nx]; } last = now(); drop();
     }
-    for (const w of old) { if (w.warm && !w.warmed) w.warm.then(() => w.dispose()); else w.dispose(); }
   }
   drawLobby(G); drawGfx(G); G.sound.boot(); G.sound.play('click');
 };
@@ -344,7 +362,7 @@ const alone = () => ![...G.ents.values()].some((e) => !e.bot && e !== G.my && !e
 function pause(on) { G.paused = on && alone(); $('pause').hidden = !on; $('pNote').textContent = on ? (G.paused ? 'The race is paused.' : 'Other pilots are still racing, so the clock keeps running.') : ''; }
 function finishCheck() {
   const me = G.my, wait = G.T.multi ? HYPER * 1000 + 1100 : 1400; // on a route, come out of light speed first
-  if (me?.fin && !G.awarded && G.t * 1000 > me.fin + wait) { G.awarded = true; const l = ranking(); if (l.length > 1) G.pts += POINTS[l.indexOf(me)] || 0; G.done = true; $('sheet').hidden = false; drawResults(G, l, me); frameView(); send(true); }
+  if (me?.fin && !G.awarded && G.t * 1000 > me.fin + wait) { G.awarded = true; const l = ranking(); if (l.length > 1) G.pts += POINTS[l.indexOf(me)] || 0; G.done = true; getNext(); $('sheet').hidden = false; drawResults(G, l, me); frameView(); send(true); }
   if (G.done && !cinema.kind && !cinema.pod && !cinema.podDone && !$('sheet').hidden) { const l = ranking().filter((e) => !e.gone); if (l.slice(0, 3).every((e) => e.fin) && l[0]?.fin && G.t * 1000 > (me?.fin || 0) + wait + 5000 && G.focus.p.hyp <= 0) { cinema.podDone = true; cinema.podium(l); frameView(); } }
   if (G.spec && !G.done && ranking().every((e) => e.fin || e.gone)) { G.done = true; $('sheet').hidden = false; drawResults(G, ranking(), null); }
 }
@@ -352,7 +370,7 @@ function finishCheck() {
 // ------------------------------------------------------------------ multiplayer state
 G.setMe = (o) => { Object.assign(G.me, o); for (const k in o) store.set(k, o[k]); lobbyShips(true); drawLobby(G); send(true); G.sound.play('click'); };
 function setSel(o) { if ('c' in o && !('l' in o)) o.l = COURSES[o.c].laps; Object.assign(G.sel, o); G.sel.t++; store.set('sel', G.sel); }
-G.setSel = (o) => { const c = G.sel.c; setSel(o); if (G.sel.c !== c && G.mode === 'lobby') { showCourse(G.sel.c); lobbyShips(); } drawLobby(G); frameView(); send(true); G.sound.boot(); G.sound.play('click'); };
+G.setSel = (o) => { const c = G.sel.c; setSel(o); if (G.sel.c !== c && G.mode === 'lobby') showCourse(G.sel.c, true); drawLobby(G); frameView(); send(true); G.sound.boot(); G.sound.play('click'); };
 let lastSend = 0;
 const flags = (e) => { const p = e.p; return (p.boost > 0) | ((p.shield > 0) << 1) | ((p.spin > 0) << 2) | ((p.warp > 0) << 3) | ((p.drift > 0) << 4) | ((p.drift < 0) << 5) | ((p.fall > 0) << 6) | ((p.ground ? 1 : 0) << 7) | ((p.hyp > 0) << 8) | ((p.fly ? 1 : 0) << 9); };
 const pack = (e) => [r2(e.p.d), r2(e.p.x), r2(e.p.h), r2(e.p.psi), r2(e.p.vs), r2(e.p.vx), flags(e), Math.round(e.fin), e.p.sec];
@@ -377,7 +395,7 @@ function pull() { // read what every peer last published
     const e = G.ents.get(id); if (e && !e.bot) take(e, pr.s, q.at); if (id === G.auth && Array.isArray(pr.b)) for (const b of pr.b) { const o = Array.isArray(b) && G.ents.get(b[0]); if (o?.bot) take(o, b.slice(1), q.at); }
     let s = G.seen.get(id) || 0; for (const ev of pr.ev || []) if (Array.isArray(ev) && num(ev[0]) > s) { s = ev[0]; apply(ev); } G.seen.set(id, s);
   }
-  if (sel) { const c = G.sel.c; G.sel = { c: clamp(sel.c | 0, 0, COURSES.length - 1), b: clamp(sel.b | 0, 0, 7), k: clamp(sel.k | 0, 0, 2), l: clamp(sel.l | 0, 1, 9), t: num(sel.t) }; if (G.mode === 'lobby') { if (c !== G.sel.c) { showCourse(G.sel.c); lobbyShips(); } drawLobby(G); } }
+  if (sel) { const c = G.sel.c; G.sel = { c: clamp(sel.c | 0, 0, COURSES.length - 1), b: clamp(sel.b | 0, 0, 7), k: clamp(sel.k | 0, 0, 2), l: clamp(sel.l | 0, 1, 9), t: num(sel.t) }; if (G.mode === 'lobby') { if (c !== G.sel.c) showCourse(G.sel.c, true); drawLobby(G); } }
   if (G.mode === 'race') { // who flies the rivals: the pilot who started, or the longest-present racer left
     const own = G.race.o, inR = hs.filter(([, q]) => q.pr.R === G.race.i && !q.pr.w && q.pr.s).map(([k, q]) => [k, num(q.pr.jt)]); if (G.my) inR.push([G.net.id, G.jt]);
     const was = G.auth; G.auth = inR.some(([k]) => k === own) ? own : inR.sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1))[0]?.[0] ?? G.net.id;
@@ -510,8 +528,9 @@ const full = { can: !!(document.documentElement.requestFullscreen || document.do
   leave() { if (full.on) try { (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); } catch { /* already gone */ } },
   draw() { $('full').hidden = full.app || !(full.can || full.phone); $('vFull').textContent = full.can ? (full.want ? 'On' : 'Off') : 'How to'; } };
 $('full').onclick = () => { if (!full.can) { $('fullNote').hidden = !$('fullNote').hidden; $('fullNote').scrollIntoView({ block: 'center' }); return; } full.want = !full.want; store.set('full', full.want); if (full.want) full.enter(); else full.leave(); full.draw(); }; full.draw();
-drawSound(G); $('go').onclick = () => { if (full.want) full.enter(); G.sound.boot(); const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
-$('camBtn').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('again').onclick = () => { if (full.want) full.enter(); const c = (G.race.c + 1) % COURSES.length; setSel({ c }); newRace(c); };
+drawSound(G); const ready = async (b, then) => { const t = b.textContent, m = G.mode; if (G.busy) { b.textContent = 'Loading the track'; b.disabled = true; await settled(); b.textContent = t; b.disabled = false; if (G.mode !== m) return; } then(); };
+$('go').onclick = () => { if (full.want) full.enter(); G.sound.boot(); ready($('go'), launch); }; const launch = () => { const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
+$('camBtn').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('again').onclick = () => { if (full.want) full.enter(); const c = (G.race.c + 1) % COURSES.length, w = worldCache.get(keyOf(0, new Track(COURSES[c]))), b = $('again'), t = b.textContent, go = () => { b.textContent = t; b.disabled = false; if (G.mode === 'race' && G.done) { setSel({ c }); newRace(c); } }; if (w?.warm && !w.warmed) { b.textContent = 'Loading the track'; b.disabled = true; w.warm.then(go); } else go(); };
 $('replay').onclick = () => { cinema.replay(); frameView(); }; $('filmX').onclick = () => { if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); frameView(); }; $('photo').onclick = $('photo2').onclick = $('filmPhoto').onclick = () => cinema.photo(true); $('card').onclick = () => skipIntro();
 for (const id of ['setBtn', 'set2']) $(id).onclick = () => { $('set').hidden = false; drawLobby(G); drawSound(G); $('setX').focus({ preventScroll: true }); }; $('setX').onclick = () => { $('set').hidden = true; $('fullNote').hidden = true; };
 for (const id of ['gfxBtn']) $(id).onclick = () => { $('gfx').hidden = false; drawGfx(G); $('gfxX').focus({ preventScroll: true }); }; $('gfxX').onclick = () => { $('gfx').hidden = true; };
@@ -555,9 +574,8 @@ const PLAIN = { look: { top: '#04060f', mid: '#10182e', hor: '#2a3558', low: '#1
 G.broken = {};
 await Promise.all(Object.keys(LOCATIONS).map(async (id) => { try { locs.set(id, await loadLocation(id)); } catch (e) { G.broken[id] = String(e?.message || e); console.warn(`World "${id}" failed to load: ${G.broken[id]}`); locs.set(id, PLAIN); } $('bootMsg').textContent = `Charting the worlds, ${locs.size} of ${Object.keys(LOCATIONS).length}`; }));
 $('bootMsg').textContent = 'Raising the first world'; await new Promise((r) => setTimeout(r, 30)); // let the line paint: the build below blocks
-buildLobby(G); { const id = (() => { const c = post.gl.getContext(), x = c.getExtension('WEBGL_debug_renderer_info'); return `4|${x ? c.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''}|${Math.min(innerWidth, innerHeight)}`; })(), known = store.get('fit', null); G.fitId = id; if (known?.id === id && [0, 1, 2].includes(known.q)) post.fit = known; }
-post.choose(G.pic); showCourse(G.sel.c);
-if (G.pic === 'auto' && !post.fit) { // a new device: time it once, and build the world again only if the answer is another level
-  $('bootMsg').textContent = 'Tuning the picture to your device'; await new Promise((r) => setTimeout(r, 30)); try { frameView(); lobbyShips(); for (const e of G.ents.values()) poseShip(e, 0.016, 0); director.update(0.016, { mode: 'lobby', T: G.T, e: G.focus, t: 0, now: 0, calm: G.calm, finished: false, lookBack: false, aspect: innerWidth / innerHeight, lobbyR: G.lobbyR || 14 }); G.world.update(0, cam, null); post.fit = { ...post.test(G.world, director.lens), id: G.fitId }; store.set('fit', post.fit); const q = post.q; for (const e of [...G.ents.keys()]) { dropMesh(G.ents.get(e)); G.ents.delete(e); } if (post.fit.q !== q) { for (const w of worldCache.values()) w.dispose(); worldCache.clear(); } post.choose('auto'); showCourse(G.sel.c); } catch (e) { console.warn('tuning skipped: ' + e); }
-} frameView(); lobbyShips(); drawLobby(G); try { warmExtras(); } catch (e) { console.warn('warm-up skipped: ' + e); } frameView(); G.net.start(clean(location.hash.slice(1)) || 'open'); requestAnimationFrame(frame); document.body.classList.remove('boot');
+buildLobby(G); { const id = (() => { const c = post.gl.getContext(), x = c.getExtension('WEBGL_debug_renderer_info'); return `5|${x ? c.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''}|${Math.min(innerWidth, innerHeight)}`; })(), known = store.get('fit', null); G.fitId = id; if (known?.id === id && [0, 1, 2].includes(known.q)) post.fit = known; }
+if (G.pic === 'auto' && !post.fit) { try { post.fit = { ...post.fitFor(post.gauge()), id: G.fitId }; store.set('fit', post.fit); } catch (e) { console.warn('speed test skipped: ' + e); } } // a new device: time it once
+post.choose(G.pic); showCourse(G.sel.c, true, (n, of) => { $('bootMsg').textContent = `Preparing the first world, ${n} of ${of}`; }); await settled();
+frameView(); lobbyShips(); drawLobby(G); try { warmExtras(); } catch (e) { console.warn('warm-up skipped: ' + e); } frameView(); G.net.start(clean(location.hash.slice(1)) || 'open'); requestAnimationFrame(frame); document.body.classList.remove('boot');
 document.fonts?.ready.then(() => { frameView(); for (const e of G.ents.values()) dropMesh(e); });

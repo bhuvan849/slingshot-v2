@@ -6,12 +6,13 @@
 //   gather      things that never move and share a material, drawn together with one command
 import * as THREE from 'three';
 
-const V = THREE.Vector3, _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), _e = new V();
+const _pl = new Float32Array(24), V = THREE.Vector3, _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _e = new V();
 const triCount = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
 // pieces: [{ geos: [finest, coarser, ...], err: [0, how far (m) the coarser ones stray from the real shape] }]
 export class Pieces extends THREE.BatchedMesh {
   constructor(pieces, mat, tol = 0.003) {
+    for (const p of pieces) while (p.geos.length > 1 && p.err[p.geos.length - 1] > tol * 3 * 16000) { p.geos.pop().dispose(); p.err.length = p.geos.length; } // (so rough that no distance would ever allow it)
     let nv = 0, ni = 0; for (const p of pieces) for (const g of p.geos) { nv += g.attributes.position.count; ni += g.index.count; }
     super(Math.max(1, pieces.length), nv, ni, mat); this.tol = tol; this.sortObjects = false; this.frustumCulled = false; this.eye = new V(); this.list = [];
     // Kept level by level, and within a level so that neighbours lie next to each other: pieces side by side that are
@@ -20,14 +21,22 @@ export class Pieces extends THREE.BatchedMesh {
       const spread = (v) => { let r = 0; for (let i = 0; i < 10; i++) r += ((v >> i) & 1) * 4 ** i; return r; }, key = new Map(pieces.map((p, i) => [p, spread(((at[i].x - x0) * k) | 0) + 2 * spread(((at[i].z - z0) * k) | 0)])); pieces = [...pieces].sort((a, c) => key.get(a) - key.get(c)); }
     const idOf = new Map(), deep = Math.max(0, ...pieces.map((p) => p.geos.length)); for (let l = 0; l < deep; l++) for (const p of pieces) if (p.geos[l]) idOf.set(p.geos[l], this.addGeometry(p.geos[l]));
     for (const p of pieces) { const ids = p.geos.map((g) => idOf.get(g)); if (!this.list.length) this.addInstance(ids[0]); const g = p.geos[0]; if (!g.boundingSphere) g.computeBoundingSphere(); this.list.push({ c: g.boundingSphere.center.clone(), r: g.boundingSphere.radius + (p.err[p.err.length - 1] || 0), ids, err: p.err }); for (const q of p.geos) q.dispose(); }
-    this._indirectTexture.needsUpdate = true;
+    this._indirectTexture.needsUpdate = true; const N = this.list.length; this.at = new Float32Array(N * 4); this.list.forEach((p, i) => this.at.set([p.c.x, p.c.y, p.c.z, p.r], i * 4));
+    // neighbours come in blocks of 8: if a block as a whole is out of sight, none of it is looked at
+    this.blocks = new Float32Array(Math.ceil(N / 8) * 4); for (let b = 0; b * 8 < N; b++) { const l = this.list.slice(b * 8, b * 8 + 8), c = new V(); for (const p of l) c.add(p.c); c.multiplyScalar(1 / l.length); this.blocks.set([c.x, c.y, c.z, Math.max(...l.map((p) => p.c.distanceTo(c) + p.r))], b * 4);
+      // and far enough off, all of it is drawn at its coarsest: those stretches are known beforehand
+      const run = [], per = this.geometry.index.array.BYTES_PER_ELEMENT; for (const g of l.map((p) => this._geometryInfo[p.ids[p.ids.length - 1]]).filter((g) => g.count).sort((a, c) => a.start - c.start)) { const e = run[run.length - 1]; if (e && e[0] + e[1] * per === g.start * per) e[1] += g.count; else run.push([g.start * per, g.count]); } (this.runs ||= []).push({ run, e: Math.max(...l.map((p) => p.err[p.ids.length - 1] || 0)) }); }
   }
   onBeforeRender(gl, scene, camera, geometry, material, group, shadow) {
     if (!camera?.projectionMatrix) return; const eye = this.eye, per = this.geometry.index.array.BYTES_PER_ELEMENT, info = this._geometryInfo, st = this._multiDrawStarts, ct = this._multiDrawCounts, mirror = !shadow && camera.layers.mask === 1;
     if (!shadow) eye.setFromMatrixPosition(camera.matrixWorld); _e.copy(eye); if (this.moved) _e.applyMatrix4(this.moved);
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld)); const tol = this.tol * (mirror || shadow ? 3 : 1); let n = 0;
-    for (const p of this.list) {
-      _s.center.copy(p.c); _s.radius = p.r; if (!_f.intersectsSphere(_s)) continue; const d = Math.max(0, _e.distanceTo(p.c) - p.r); let k = p.ids.length - 1; while (k > 0 && p.err[k] > tol * d) k--;
+    const at = this.at, list = this.list, ex = _e.x, ey = _e.y, ez = _e.z; for (let j = 0; j < 6; j++) { const q = _f.planes[j]; _pl[j * 4] = q.normal.x; _pl[j * 4 + 1] = q.normal.y; _pl[j * 4 + 2] = q.normal.z; _pl[j * 4 + 3] = q.constant; }
+    const bl = this.blocks; outer: for (let i = 0, o = 0; i < list.length; i++, o += 4) {
+      if ((i & 7) === 0 && list.length > 64) { const b = i >> 1, x = bl[b], y = bl[b + 1], z = bl[b + 2], r = bl[b + 3]; let inside = true; for (let j = 0; j < 24; j += 4) { const h = _pl[j] * x + _pl[j + 1] * y + _pl[j + 2] * z + _pl[j + 3]; if (h < -r) { i += 7; o += 28; continue outer; } if (h < r) inside = false; }
+        if (inside) { const R = this.runs[i >> 3], d = Math.sqrt((x - ex) ** 2 + (y - ey) ** 2 + (z - ez) ** 2) - r; if (d > 0 && R.e <= tol * d) { for (const [s, c] of R.run) if (n && st[n - 1] + ct[n - 1] * per === s) ct[n - 1] += c; else { st[n] = s; ct[n++] = c; } i += 7; o += 28; continue; } } }
+      const x = at[o], y = at[o + 1], z = at[o + 2], r = at[o + 3]; for (let j = 0; j < 24; j += 4) if (_pl[j] * x + _pl[j + 1] * y + _pl[j + 2] * z + _pl[j + 3] < -r) continue outer;
+      const p = list[i], d = Math.max(0, Math.sqrt((x - ex) ** 2 + (y - ey) ** 2 + (z - ez) ** 2) - r); let k = p.ids.length - 1; while (k > 0 && p.err[k] > tol * d) k--;
       const g = info[p.ids[k]]; if (!g.count) continue; if (n && st[n - 1] + ct[n - 1] * per === g.start * per) ct[n - 1] += g.count; else { st[n] = g.start * per; ct[n++] = g.count; }
     }
     this._multiDrawCount = n; // (every piece uses matrix 0, which is what the index texture holds)
@@ -113,6 +122,19 @@ export function cutMesh(m, cell = 260) {
 const batchable = (m) => m && !Array.isArray(m) && !m.transparent && m.visible && (m.userData.batch || ((m.isMeshBasicMaterial || m.isMeshStandardMaterial) && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile));
 // Put together everything in a finished world that never moves. What moves is found by running the world's own clock
 // through a few minutes and watching: whatever has shifted, turned, grown or blinked by the end is left alone.
+// three.js 0.170 asks a batch for `colorTexture`, which it does not have, and takes the missing answer for a change: every
+// batch then had its whole shader set-up worked out again each time it was drawn.
+if (!('colorTexture' in THREE.BatchedMesh.prototype)) THREE.BatchedMesh.prototype.colorTexture = null;
+// The shadow pass draws everything with one material, which would be set up again at every change between single things,
+// batches and instances. One for each kind, then.
+const DEPTH = [0, 1, 2].map(() => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
+export function depths(w) { w.scene.traverse((o) => { if (o.castShadow && !o.customDepthMaterial && o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && !o.material.alphaTest && !o.material.alphaMap) { o.customDepthMaterial = DEPTH[o.isBatchedMesh ? 0 : o.isInstancedMesh ? 1 : 2]; } }); }
+// ...and have their shaders compiled ahead: one of each kind of thing that casts a shadow, wearing the shadow's material
+export function warmDepths(gl, cam, scene) {
+  const done = new Set(), mats = []; scene.traverse((o) => { const d = o.customDepthMaterial, m = o.material; if (!o.castShadow || !DEPTH.includes(d)) return; const side = m.shadowSide ?? [THREE.BackSide, THREE.FrontSide, THREE.DoubleSide][m.side], k = DEPTH.indexOf(d) + '|' + side + '|' + !!o.instanceColor + '|' + !!o._colorsTexture; if (done.has(k)) return; done.add(k);
+    d.side = side; d.needsUpdate = true; o.material = d; try { gl.compile(o, cam, scene); } finally { o.material = m; } mats.push(d); }); return mats;
+}
+
 export function gather(w, cam) {
   const list = [], hands = new Set([...w.deckHide || [], ...w.mirrors.flatMap((m) => m.hide), ...w.cull.map((c) => c.m), ...(w.trim || []).map((t) => t.m), w.land, w.deck]), watch = new Map();
   const visit = (o, moving) => { if (o === w.far || o.userData.keep || o.userData.moves) return; for (const c of o.children) { if (c.isLight || c === w.far) continue; if (c.isMesh && !c.isInstancedMesh && !c.isBatchedMesh && !c.isSkinnedMesh && !c.children.length && c.visible && !hands.has(c) && c.geometry?.attributes.position && c.geometry.attributes.normal && batchable(c.material) && c.layers.mask === 1 && c.renderOrder === 0) list.push(c); else if (c.children.length) visit(c); } };

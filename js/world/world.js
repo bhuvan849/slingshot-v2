@@ -6,7 +6,14 @@ import * as kit from './kit.js';
 import { buildTrack } from './trackmesh.js';
 import { occupancy, dress } from './dressing.js';
 import { events } from './events.js';
-import { gather } from './batch.js';
+import { gather, depths } from './batch.js';
+import { herd } from './herd.js';
+
+let pmrem = null, blank = null; const sky = (gl) => (pmrem ||= new THREE.PMREMGenerator(gl));
+// before a sky is ready its world is given an empty one of the same kind, so that its shaders can be compiled at once
+const noSky = () => { if (!blank) { blank = new THREE.WebGLRenderTarget(768, 1024, { type: THREE.HalfFloatType, depthBuffer: false }); blank.texture.mapping = THREE.CubeUVReflectionMapping; blank.texture.name = 'PMREM.cubeUv'; } return blank.texture; };
+// have the blur shader compiled in the background, with the rest
+export function warmSky(gl) { const p = sky(gl); p._setSize(256); p._allocateTargets().dispose(); p._compileMaterial(p._blurMaterial); return [p._blurMaterial]; }
 
 const V = THREE.Vector3;
 const mods = new Map(); // location modules, loaded on demand
@@ -43,7 +50,7 @@ export class World {
     this.scene.traverse((o) => { o.userData.loc = 1; }); // what the location put there, as opposed to the circuit's own parts (for tools/audit.mjs)
     const taken = occupancy(this); buildTrack(this, { ...opt, arch: loc.arch });
     if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
-    if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= []; this.backdrop();
+    if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= []; if (!opt.loose) herd(this); depths(this); this.backdrop(); this.scene.environment = noSky(); this.scene.environmentIntensity = this.look.envK ?? 0.8;
   }
   // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
   place(o, s, x, h) { const fr = this.fr; this.loop.pos(s, x, h, o.position, fr); this.m4.makeBasis(fr.R, fr.U, fr.T.clone().negate()); o.quaternion.setFromRotationMatrix(this.m4); return o; }
@@ -73,10 +80,11 @@ export class World {
     this.far.traverse((o) => { const m = o.material; if (!m || Array.isArray(m) || m.transparent || m.depthWrite) return; o.renderOrder += 1000; m.depthTest = true; o.onBeforeRender = back; o.onAfterRender = front; });
   }
   // The sky and far bodies as an environment map, so every glossy surface reflects this place.
+  // (Taken from the world's own scene with everything else hidden, so that the sky is drawn by the very shaders the race
+  // uses, and with one generator for all worlds: a new one each time would have its slow blur shader compiled again.)
   bake(gl) {
-    const pm = new THREE.PMREMGenerator(gl), s = new THREE.Scene(); s.add(this.far); this.far.position.set(0, 0, 0);
-    this.env = pm.fromScene(s, 0.02, 1, 12000); this.scene.add(this.far); pm.dispose();
-    this.scene.environment = this.env.texture; this.scene.environmentIntensity = this.look.envK ?? 0.8;
+    const out = this.scene.children.filter((o) => o !== this.far && !o.isLight && o.visible), sh = gl.shadowMap.needsUpdate; for (const o of out) o.visible = false; gl.shadowMap.needsUpdate = false; this.scene.matrixWorldAutoUpdate = true;
+    this.far.position.set(0, 0, 0); this.env = sky(gl).fromScene(this.scene, 0.02, 1, 12000); for (const o of out) o.visible = true; gl.shadowMap.needsUpdate = sh; this.scene.environment = this.env.texture;
   }
   // t: race clock. cam: the camera. f: what the camera's ship is doing { s, x, gateDist } (or null in menus).
   update(t, cam, f) {
@@ -98,6 +106,7 @@ export class World {
       if (l.on) { l.m2.visible = false; if (l.m.count !== l.mats.length) { l.mats.forEach((q, i) => l.m.setMatrixAt(i, q)); l.m.count = l.mats.length; l.m.instanceMatrix.needsUpdate = true; l.at = null; } continue; }
       if (!l.at || l.at.distanceToSquared(cam.position) > 144) { (l.at ||= new V()).copy(cam.position); let a = 0, b = 0; const lim = (l.k * near + 40) ** 2; for (const q of l.mats) { const e = q.elements, x = e[12] - l.at.x, y = e[13] - l.at.y, z = e[14] - l.at.z; if (x * x + y * y + z * z < lim) l.m.setMatrixAt(a++, q); else l.m2.setMatrixAt(b++, q); } l.m.count = a; l.m2.count = b; l.m.instanceMatrix.needsUpdate = l.m2.instanceMatrix.needsUpdate = true; }
       l.m2.visible = l.m2.count > 0; }
+    if (this.herds) for (const h of this.herds) h.look(cam, this.frustum, near, this.q);
     if (f) this.loop.pos(f.s, f.x, 0, this.focus, this.fr); else this.focus.copy(cam.position);
     if (this.sun.castShadow) { // keep the shadow box on the ship, moving in whole texels so shadows do not shimmer
       const k = (this.shadowR * 2) / this.sun.shadow.mapSize.x, p = this.sun.target.position.copy(this.focus); p.set(Math.round(p.x / k) * k, Math.round(p.y / k) * k, Math.round(p.z / k) * k);
@@ -109,6 +118,8 @@ export class World {
   // Mirrors are drawn before the main picture. The deck's is fresh every frame, because the ships in it move; water is
   // redrawn every second frame (every fourth on the middle tier): its picture is looked up by place, so it stays put.
   // Scenery far down the road is left out of both: at a glancing angle it would be a few smeared pixels.
+  // The rear-view window looks the other way: put what it sees into the lists for one picture (the next update puts them back).
+  glance(cam) { if (!this.herds) return; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const h of this.herds) h.look(cam, this.frustum, 5, this.q); }
   prerender(gl, cam) {
     this.u.uPx.value = gl.domElement.height / 720; if (this.q < 1 || this.veiled) return; this.frame++;
     const far = this.q > 1 ? 750 : 420, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) if (c.m.visible && c.c.distanceTo(cam.position) - c.b > far) { c.m.visible = false; off.push(c.m); }
@@ -116,7 +127,7 @@ export class World {
     const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : 90);
     const low = (this.low ||= []); low.length = 0; for (const l of this.lods) if (!l.on && l.m.visible && (this.q < 2 || l.c.distanceTo(cam.position) - l.b > 60)) { l.m.geometry = l.lo; low.push(l); } // reflections are small and blurred: the coarse shapes do
     if (this.deckMirror) this.deckMirror.render(gl, this.scene, cam, this.deckHide);
-    if (this.mirrors.length && this.trim) for (const c of this.trim) drop(c, -1e9); const n = this.q > 1 ? 2 : 4; this.mirrors.forEach((m, i) => { if ((this.frame + i) % n === 0 || !m.drawn) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
+    if (this.mirrors.length) { if (this.trim) for (const c of this.trim) drop(c, -1e9); if (this.herds) for (const h of this.herds) if (h.trim && h.mir) { h.mir.visible = false; off.push(h.mir); } } const n = this.q > 1 ? 2 : 4; this.mirrors.forEach((m, i) => { if ((this.frame + i * 2) % n === (n > 2 ? 1 : 0) || !m.drawn) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
     for (const m of off) m.visible = true; for (const l of low) l.m.geometry = l.hi;
   }
   // At light speed the world is hidden: only the ship, the effects and the lights stay (they are marked userData.keep).
@@ -128,7 +139,7 @@ export class World {
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
   dispose() {
-    for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
+    for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
     this.gone = true; this.env?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
   }
 }

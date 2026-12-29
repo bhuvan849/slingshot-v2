@@ -6,12 +6,15 @@
 // fewer pixels, then by dropping a tier.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { NOISE } from './world/kit.js';
+import { warmDepths } from './world/batch.js';
+import { warmSky } from './world/world.js';
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const mat = (uniforms, fragmentShader, p = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...p });
 const buffer = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
 // the most pixels each tier may draw, in millions: a big or very dense screen is drawn a little under its own resolution
-const BUDGET = [0.75, 1.25, 2.6], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
+const BUDGET = [0.75, 1.0, 2.6], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
 
 export class Post {
   constructor(canvas, cam, touch) {
@@ -50,8 +53,11 @@ export class Post {
         for(int i=0;i<9;i++){float k=(float(i)+.5)/9.;vec2 u=vUv+vec2(cos(an),sin(an))*r*sqrt(k);an+=2.39996;vec3 v=at(u)-p;float l2=dot(v,v),h=dot(v,n)-.012*z*.1-.03;o+=max(h,0.)/(l2+.12)*smoothstep(11.,2.5,l2);}
         gl_FragColor=vec4(clamp(1.-o*.42*smoothstep(240.,120.,z),0.,1.),z,0.,1.);}`);
     this.aoB = mat({ t: { value: null }, uPx: { value: this.texel } }, `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;void main(){vec2 c=texture2D(t,vUv).rg;float s=0.,w=0.;for(int y=-2;y<2;y++)for(int x=-2;x<2;x++){vec2 q=texture2D(t,vUv+(vec2(x,y)+.5)*uPx).rg;float k=max(0.,1.-abs(q.g-c.g)/(.05*c.g+.2));s+=q.r*k;w+=k;}gl_FragColor=vec4(w>.01?s/w:c.r,0.,0.,1.);}`);
-    this.fin = mat({ tAO: { value: null }, uAO: { value: 0 }, uPx: { value: new THREE.Vector2() }, uWet: { value: 0 }, uWetC: { value: new THREE.Vector4() }, uAA: { value: 1 }, t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() } }, `
-      uniform vec4 uHeat,uWetC;uniform sampler2D tAO;uniform float uAO,uWet,uAA;uniform vec2 uPx;uniform sampler2D t,tGlow,tRays;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
+    this.copy = mat({ t: { value: null }, toneMappingExposure: { value: 1 } }, `uniform sampler2D t;varying vec2 vUv;
+      #include <tonemapping_pars_fragment>
+      void main(){gl_FragColor=linearToOutputTexel(vec4(ACESFilmicToneMapping(texture2D(t,vUv).rgb),1.));}`);
+    this.fin = mat({ tAO: { value: null }, uAO: { value: 0 }, uPx: { value: new THREE.Vector2() }, uWet: { value: 0 }, uWetC: { value: new THREE.Vector4() }, uAA: { value: 1 }, uSharp: { value: 0 }, t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() } }, `
+      uniform vec4 uHeat,uWetC;uniform sampler2D tAO;uniform float uAO,uWet,uAA,uSharp;uniform vec2 uPx;uniform sampler2D t,tGlow,tRays;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
       #include <tonemapping_pars_fragment>
       float hsh(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
       float vno(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y);}
@@ -83,7 +89,8 @@ export class Post {
         if(uAA>.5&&amt<.004){vec3 n1=texture2D(t,at+uPx*vec2(-1.,-1.)).rgb,n2=texture2D(t,at+uPx*vec2(1.,-1.)).rgb,n3=texture2D(t,at+uPx*vec2(-1.,1.)).rgb,n4=texture2D(t,at+uPx).rgb;const vec3 W=vec3(.3,.59,.11);
           float l1=dot(n1,W),l2=dot(n2,W),l3=dot(n3,W),l4=dot(n4,W),l0=dot(c,W);l1/=1.+l1;l2/=1.+l2;l3/=1.+l3;l4/=1.+l4;l0/=1.+l0;float lo=min(l0,min(min(l1,l2),min(l3,l4))),hi=max(l0,max(max(l1,l2),max(l3,l4)));
           if(hi-lo>max(.045,hi*.11)){vec2 g=vec2((l3+l4)-(l1+l2),(l1+l3)-(l2+l4));g=clamp(g/(min(abs(g.x),abs(g.y))+max((l1+l2+l3+l4)*.03,.008)),-4.,4.)*uPx;vec3 a1=texture2D(t,at+g*.17).rgb,a2=texture2D(t,at-g*.17).rgb,b1=texture2D(t,at+g*.5).rgb,b2=texture2D(t,at-g*.5).rgb;
-            float w1=1./(1.+dot(a1,W)),w2=1./(1.+dot(a2,W)),w3=1./(1.+dot(b1,W)),w4=1./(1.+dot(b2,W));vec3 A=(a1*w1+a2*w2)/(w1+w2),B=(a1*w1+a2*w2+b1*w3+b2*w4)/(w1+w2+w3+w4);float lb=dot(B,W);lb/=1.+lb;c=mix(c,lb<lo||lb>hi?A:B,smoothstep(.004,.002,amt));}}
+            float w1=1./(1.+dot(a1,W)),w2=1./(1.+dot(a2,W)),w3=1./(1.+dot(b1,W)),w4=1./(1.+dot(b2,W));vec3 A=(a1*w1+a2*w2)/(w1+w2),B=(a1*w1+a2*w2+b1*w3+b2*w4)/(w1+w2+w3+w4);float lb=dot(B,W);lb/=1.+lb;c=mix(c,lb<lo||lb>hi?A:B,smoothstep(.004,.002,amt));}
+          else if(uSharp>.01)c*=1.+clamp((l0-(l1+l2+l3+l4)*.25)*uSharp/max(l0,.06),-.25,.25);} // drawn at less than the screen's own sharpness: fine detail is lifted to make up for it (edges are left to the lines above)
         #if RAYS > 0
         if(uAO>.01){float s=texture2D(tAO,vUv).r,l=dot(c,vec3(.2126,.7152,.0722));c*=mix(1.,mix(s,1.,smoothstep(.55,1.6,l)),uAO);}
         #endif
@@ -107,22 +114,13 @@ export class Post {
   }
   size() {
     const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
-    this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.w = a; this.h = b;
+    this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.w = a; this.h = b; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1.5, (Math.min(devicePixelRatio || 1, 2) / this.ratio - 1) * 2));
     if (this.q < 2) { a >>= 1; b >>= 1; } this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
   setScene(scene) { this.scene = scene; }
   reset() { this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; this.build(); this.onTier(q); }
-  // The first time the game runs on a device: draw the view a few times, wait for each to be finished, and pick the
-  // level and sharpness that leaves room for a steady 60 frames a second. Takes under a second; the answer is kept.
-  // A race is heavier than the lobby, hence the allowance. Returns { q, k }.
-  test(world, lens) {
-    const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), f = () => { const t = performance.now(); this.render(world, lens, 0.85, null); gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); return performance.now() - t; };
-    f(); f(); const s = [], t0 = performance.now(); while (s.length < 12 && performance.now() - t0 < 500) s.push(f()); s.sort((a, b) => a - b); const ms = s[s.length >> 1] * 1.4; let q = this.q, k = 1;
-    if (ms < 5 && q === 1) q = 2; else if (ms > 13) { k = Math.sqrt(12.5 / ms); if (k < 0.72) { if (q > 0) { q--; k = Math.min(1, k * (q === 1 ? 1.6 : 1.45)); } } k = Math.max(0.6, Math.min(1, k)); if (ms > 60) q = 0; }
-    return { q, k: Math.round(k * 100) / 100, ms: Math.round(ms * 10) / 10 };
-  }
   // The player's Graphics preset. 'auto' starts from what suits the device (high on a computer, medium on a phone) and
   // adapts; a chosen level (3 ultra: high at the screen's own sharpness, 2 high, 1 medium, 0 low) is kept and never changes by itself. Worlds are built for a level
   // (how much scenery, whether there are mirrors), so the caller rebuilds them.
@@ -131,31 +129,44 @@ export class Post {
   // promise resolves (true) when all are ready, so nothing stalls while the game keeps drawing. The float buffer is
   // bound while they are requested because three.js builds different programs for a buffer and for the screen, and
   // the main view draws into a buffer.
-  warm(world) {
+  warm(world, told, more = []) {
     const gl = this.gl, cur = gl.getRenderTarget(); let mats;
-    try { gl.setRenderTarget(this.primeTarget()); mats = gl.compile(world.scene, this.cam); } catch { mats = new Set(); }
+    try { gl.setRenderTarget(this.primeTarget()); mats = gl.compile(world.scene, this.cam); for (const m of warmDepths(gl, this.cam, world.scene)) mats.add(m); } catch { mats = new Set(); }
+    try { // the first time: also what every world needs, all asked for at once so that it is compiled side by side
+      for (const o of more) for (const m of gl.compile(o, this.cam, world.scene)) mats.add(m);
+      if (!this.warmed) { this.warmed = true; for (const m of warmSky(gl)) mats.add(m); for (const m of [this.first, this.down, this.up, this.rays, this.aoM, this.aoB, this.copy, this.fin]) { if ((m === this.rays && !this.rayRT) || ((m === this.aoM || m === this.aoB) && !this.aoA)) continue; gl.setRenderTarget(m === this.fin || m === this.copy ? null : this.primeTarget()); const q = new THREE.Mesh(this.quad._mesh.geometry, m); gl.compile(q, this.cam); mats.add(m); } }
+    } catch (e) { console.warn('warm: ' + e); }
     gl.setRenderTarget(cur);
-    return new Promise((done) => {
+    const all = mats.size; return new Promise((done) => {
       const t0 = performance.now(), check = () => {
-        if (world.gone || performance.now() - t0 > 12000) return done(false);
+        if (world.gone || performance.now() - t0 > 25000) return done(false);
         for (const m of mats) { const p = gl.properties.get(m).currentProgram; if (!p || p.isReady()) mats.delete(m); }
+        told?.(all - mats.size, all);
         if (mats.size) setTimeout(check, 16); else done(true);
       };
       check();
     });
   }
-  // The rear-view window is drawn straight to the screen, which needs its own set of programs: request them in the
-  // background once the world is on its feet, so the first comet on your tail does not stall the picture.
-  warmScreen(world) { if (this.q < 1 || world.gone) return; const gl = this.gl, cur = gl.getRenderTarget(); try { gl.setRenderTarget(null); gl.compile(world.scene, this.cam); } catch { /* not vital */ } gl.setRenderTarget(cur); }
   // The same for things that are added to a world later (effects, what pilots drop on the track): their programs are
   // requested as they will be drawn in `scene`, so the first boost ring or wormhole does not stall the picture.
   warmWith(obj, scene) { const gl = this.gl, cur = gl.getRenderTarget(); try { gl.setRenderTarget(this.primeTarget()); gl.compile(obj, this.cam, scene); } catch { /* not vital */ } gl.setRenderTarget(cur); }
+  // How fast is this device, before anything is built? A fixed amount of the kind of sums the surfaces do, timed. The
+  // number is about how many milliseconds the picture will take on Medium. (Building a world for one level and then again
+  // for another would double the wait on the very first visit.)
+  gauge() {
+    const gl = this.gl, c = gl.getContext(), rt = new THREE.WebGLRenderTarget(512, 512, { depthBuffer: false }), px = new Uint8Array(4);
+    const m = mat({ s: { value: 0 } }, `uniform float s;varying vec2 vUv;${NOISE}void main(){vec3 p=vec3(vUv*5.12,s);float a=0.;for(int i=0;i<6;i++){a+=fb(p);p=p.yzx*1.3+a*.1;}gl_FragColor=vec4(a*.2);}`);
+    const go = (n) => { const t = performance.now(); for (let i = 0; i < n; i++) { m.uniforms.s.value = i; this.pass(m, rt); } c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); return performance.now() - t; };
+    go(1); const one = go(1); let ms = one * 12; if (one < 30) ms = Math.min(go(12), go(12)); gl.setRenderTarget(null); m.dispose(); rt.dispose(); return ms * 0.75;
+  }
+  // The level that suits such a device, and how much of its resolution to draw to begin with.
+  fitFor(ms) { const q = ms < 5.5 ? 2 : ms < 24 ? 1 : 0, own = ms * [0.5, 1, 1.7][q]; return { q, k: Math.round(Math.max(0.6, Math.min(1, Math.sqrt(13 / own))) * 100) / 100, ms: Math.round(ms * 10) / 10 }; }
   primeTarget() { return (this.primeRT ||= new THREE.WebGLRenderTarget(48, 48, { type: THREE.HalfFloatType })); }
   // Draw a freshly built world once, off screen and tiny, looking every way from its start line. That uploads its
   // geometry and finishes any shader that warm() has not (the shadow pass, the mirrors) now, in the lobby, the
   // countdown or the light-speed tunnel, instead of in the first frames after you arrive.
   prime(world) {
-    const gl = this.gl, lp = world.loop, c = (this.primeCam ||= new THREE.PerspectiveCamera(100, 1, 0.4, 16000)), rt = this.primeTarget(), at = new THREE.Vector3(), cur = gl.getRenderTarget(); c.layers.enable(1);
+    world.scene.matrixWorldAutoUpdate = true; const gl = this.gl, lp = world.loop, c = (this.primeCam ||= new THREE.PerspectiveCamera(100, 1, 0.4, 16000)), rt = this.primeTarget(), at = new THREE.Vector3(), cur = gl.getRenderTarget(); c.layers.enable(1);
     lp.pos(10, 0, 6, c.position); world.update(0, c, { s: 10, x: 0, gateDist: 1e9 }); gl.shadowMap.needsUpdate = true; gl.setRenderTarget(rt);
     for (const [x, y, z] of [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0.01], [0, -1, 0.01]]) { c.lookAt(at.copy(c.position).add({ x, y, z })); c.updateMatrixWorld(); if (!z || z === -1) world.prerender(gl, c); gl.setRenderTarget(rt); gl.render(world.scene, c); }
     gl.setRenderTarget(cur);
@@ -166,7 +177,8 @@ export class Post {
     const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear; (this.view ||= []).splice(0, 3, world, lens, expo);
     // One shadow pass, shared by the mirrors and the main view. On a phone it is made every second frame: there the ships' own
     // shadows are drawn another way (main.js), so nothing in it moves.
-    this.tock = !this.tock; gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || this.tock);
+    gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || (world.frame & 1) === 1); // (not in the frames that redraw a sea's mirror)
+    world.scene.matrixWorldAutoUpdate = false; world.scene.updateMatrixWorld(); // where everything is: once for the frame, not again for every mirror and shadow
     world.prerender(gl, cam); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); gl.autoClear = false;
     const pp = cam.projectionMatrix.elements, ao = this.aoA && !world.veiled ? 1 : 0; if (ao) { // depth d in 0..1 back to metres: z = a / (b - d)
       const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.w, 1 / this.h); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = ao * 0.85; u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
@@ -183,9 +195,10 @@ export class Post {
     }
     u.uRays.value = ray; u.t.value = this.rt.texture; u.tGlow.value = low.texture; u.uGlow.value = 0.17 * (world.look.glowK ?? 1) * (1 + (lens.bloom || 0)); u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat * (world.look.sat ?? 1.06); u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
     u.uFocus.value.set(lens.fx, lens.fy); if (lens.heat) u.uHeat.value.copy(lens.heat); u.uT.value = world.u.uT.value % 100; u.uAspect.value = this.w / this.h; u.toneMappingExposure.value = gl.toneMappingExposure = expo ?? 0.85; this.pass(this.fin, null); gl.autoClear = auto;
-    if (inset && this.q > 0) { // rear view: drawn straight to the screen in a small window
-      const [x, y, w, h] = inset.rect, H = innerHeight; gl.setRenderTarget(null); gl.setScissorTest(true); gl.setScissor(x, H - y - h, w, h); gl.setViewport(x, H - y - h, w, h);
-      inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); gl.render(world.scene, inset.cam); gl.setScissorTest(false); gl.setViewport(0, 0, innerWidth, H);
+    if (inset && this.q > 0) { // rear view: a small picture of its own, put over the big one. (Into a buffer first: drawn straight to the screen, every surface in the world would need a second program just for this.)
+      const [x, y, w, h] = inset.rect, H = innerHeight, r = (this.rearRT ||= buffer({ depthBuffer: true, samples: 2, resolveDepthBuffer: false })), W2 = Math.max(2, Math.round((w * this.w) / innerWidth)), H2 = Math.max(2, Math.round((h * this.w) / innerWidth)); if (r.width !== W2 || r.height !== H2) r.setSize(W2, H2);
+      inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); world.glance?.(inset.cam); gl.setRenderTarget(r); gl.render(world.scene, inset.cam); gl.autoClear = false;
+      this.copy.uniforms.t.value = r.texture; this.copy.uniforms.toneMappingExposure.value = gl.toneMappingExposure; gl.setRenderTarget(null); gl.setScissorTest(true); gl.setScissor(x, H - y - h, w, h); gl.setViewport(x, H - y - h, w, h); this.pass(this.copy, null); gl.setScissorTest(false); gl.setViewport(0, 0, innerWidth, H); gl.autoClear = auto;
     }
   }
   // Call once a frame with the real frame time. When half a second or so runs slow it draws fewer pixels; when that is

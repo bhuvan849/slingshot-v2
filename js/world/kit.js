@@ -11,9 +11,11 @@ export const hdr = (h, k) => new THREE.Color(h).multiplyScalar(k); // emissive c
 export const ADD = THREE.AdditiveBlending, D2 = THREE.DoubleSide;
 export { mergeGeometries };
 
+// (ns: smooth noise. The eight corners are worked out four at a time: the same numbers for a fraction of the sums, and it
+// compiles faster, which is most of what a player waits for the first time a world is opened.)
 export const NOISE = `
 float hs(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hs(i),hs(i+vec3(1,0,0)),f.x),mix(hs(i+vec3(0,1,0)),hs(i+vec3(1,1,0)),f.x),f.y),mix(mix(hs(i+vec3(0,0,1)),hs(i+vec3(1,0,1)),f.x),mix(hs(i+vec3(0,1,1)),hs(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float ns(vec3 x){vec3 i=floor(x),f=x-i;f=f*f*(3.-2.*f);vec2 X=fract(vec2(i.x,i.x+1.)*.3183099+.1)*17.,Y=fract(vec2(i.y,i.y+1.)*.3183099+.1)*17.,Z=fract(vec2(i.z,i.z+1.)*.3183099+.1)*17.;vec4 P=X.xyxy*Y.xxyy,S=X.xyxy+Y.xxyy,c=mix(fract(P*Z.x*(S+Z.x)),fract(P*Z.y*(S+Z.y)),f.z);vec2 e=mix(c.xz,c.yw,f.x);return mix(e.x,e.y,f.y);}
 float fb(vec3 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(p);p=p*2.03+7.1;a*=.5;}return s;}`;
 
 // Fog that is thicker low down and thins with height: gives valleys mist and keeps peaks and sky objects clear.
@@ -281,6 +283,7 @@ export function instances(w, geo, mat, list, set, o = {}) {
     let m2 = null, tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3; if (lo && tris >= 300 && mats.length > 2) { m2 = new THREE.InstancedMesh(lo, mat, mats.length); m2.castShadow = m.castShadow; m2.receiveShadow = m.receiveShadow; m2.frustumCulled = false; m2.visible = false; w.scene.add(m2); } // near and far ones of the same group, sorted out as you pass (world.js)
     if (lo) (w.lods ||= []).push({ m, m2, mats: m2 ? mats : null, hi: geo, lo, c: m.boundingSphere.center.clone(), b: m.boundingSphere.radius, k: (geo.boundingSphere || (geo.computeBoundingSphere(), geo.boundingSphere)).radius * mats[0].getMaxScaleOnAxis() });
     if (o.range) w.cull.push({ m, c: m.boundingSphere.center.clone(), b: m.boundingSphere.radius, r: o.range + m.boundingSphere.radius });
+    { const all = new Float32Array(mats.length * 16); mats.forEach((q, i) => all.set(q.elements, i * 16)); (w.made ||= []).push({ m, m2, geo, lo, mats: all, split: !!m2, c: m.boundingSphere.center.clone(), b: m.boundingSphere.radius, r: o.range || 1e9, k: lo ? (geo.boundingSphere || (geo.computeBoundingSphere(), geo.boundingSphere)).radius * mats[0].getMaxScaleOnAxis() : 0 }); } // (herd.js draws them)
   }
   return out;
 }
@@ -326,7 +329,7 @@ const _n = new V(), _view = new V(), _look = new V(), _tgt = new V(), _rot = new
 export class Mirror {
   constructor(w = 768, h = 432) {
     this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    this.cam = new THREE.PerspectiveCamera(); this.m = new THREE.Matrix4(); this.point = new V(); this.normal = new V(0, 1, 0); this.ok = false;
+    this.cam = new THREE.PerspectiveCamera(); this.cam.layers.enable(3); this.m = new THREE.Matrix4(); this.point = new V(); this.normal = new V(0, 1, 0); this.ok = false;
     this.u = { tRefl: { value: this.rt.texture }, uReflM: { value: this.m }, uReflP: { value: this.point }, uReflN: { value: this.normal }, uReflOn: { value: 0 } };
   }
   render(gl, scene, camera, hide = []) {
