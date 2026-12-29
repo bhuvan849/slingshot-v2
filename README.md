@@ -13,7 +13,7 @@ stretches of free flight, and power-ups.
   drag on the picture to look around.
   "How to fly" in the game has the rest. On a phone, use the on-screen controls.
 - The menu shows your ship, the track and Start. Track, Ship and Rules each open a panel of their own; Friends is at
-  the top. Everything else is in Settings, which is also in the race menu: graphics, sound, camera view and Motion
+  the top. Everything else is in Settings, which is also in the race menu: graphics, sound, full screen, camera view and Motion
   (Reduced turns off shake, blur and most of the lens movement).
 - Graphics has five presets: Auto, Low, Medium, High and Ultra. Auto tests the device once, picks a level to suit and
   keeps the frame rate up from there; the others stay as you set them. You can switch in the middle of a race.
