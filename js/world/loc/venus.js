@@ -2,14 +2,9 @@
 // the summits carry a frost of metal; below, rock runs slowly in long canals, and round flat domes swell out of the plain.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#a35f1c', mid: '#d68a34', hor: '#ffd99a', low: '#6a3a16', sun: '#ffe9bc', sunDir: [0.46, 0.5, -0.66], sunK: 2.5, amb: 1, skyFill: '#e0a860', groundFill: '#7a3a1c',
-  stars: 0, haze: 0.5, cloud: 0.85, cloudc: '#e9b362', disc: 0.12, fog: 0.00062, fogc: '#dc9a4e', fogY: 34, fogH: 0.007, envK: 0.8, expo: 0.84, glowK: 0.9,
-  track: '#17130f', edge: '#eaff9a', glow: '#b6f53a', pad: '#39e6ff', prop: '#4a3d30', rock: '#6b4a33', dust: '#d8a862', wash: '#c99a5c', deckMirror: 0.6, deckRough: 0.3, deckGlint: 0.8, streak: '#fff0c4',
-  ambient: { color: '#f4ffb0', size: 0.09, count: 620, drift: [9, -22, 3], twinkle: 0, glow: 1.2, box: 110 }, // acid drizzle
-  ui: '#46240c', ink: '#fff4dc', accent: '#c4f53a', on: '#161f00',
-};
+export const look = LOOKS.venus;
 const MELT = 6;
 
 export function build(w, kit) {

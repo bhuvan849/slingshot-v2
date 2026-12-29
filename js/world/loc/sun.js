@@ -2,14 +2,9 @@
 // spots drift across it, and arches of glowing gas stand over the road. White ceramic shields shade the stations.
 import * as THREE from 'three';
 import { fbm2 } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#020105', mid: '#1c0504', hor: '#a8330a', low: '#ff6a16', sun: '#ffb070', sunDir: [0.42, 0.36, -0.83], sunK: 2.6, amb: 1.5, skyFill: '#7a3420', groundFill: '#ff7a2a',
-  stars: 0.55, band: 0.2, haze: 0.3, disc: 0, fog: 0.00012, fogc: '#c4430e', fogY: -120, fogH: 0.006, envK: 0.95, expo: 0.9, rays: 0, glowK: 0.8, posterSky: '#ff7a1e',
-  track: '#0f0c10', edge: '#fff1dc', glow: '#ffb03a', pad: '#46e0ff', prop: '#ece6dc', rock: '#5a2412', dust: '#ffb070', deckMirror: 0.75, deckRough: 0.2, deckGlint: 0.8, streak: '#ffd9a0',
-  ambient: { color: '#ffb060', size: 0.13, count: 620, drift: [2, 9, 1], twinkle: 1, glow: 2.2, box: 140 }, // embers, rising
-  ui: '#4a1206', ink: '#fff4e2', accent: '#ffc02e', on: '#2a0f00',
-};
+export const look = LOOKS.sun;
 const FIRE = -170;
 
 export function build(w, kit) {

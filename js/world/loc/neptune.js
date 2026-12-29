@@ -2,14 +2,9 @@
 // out of it and flicker from inside, and it rains diamonds.
 import * as THREE from 'three';
 import { fbm2, noise2 } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#02071f', mid: '#0b3aa6', hor: '#8ed2ff', low: '#0a2f8e', sun: '#fff4dc', sunDir: [0.5, 0.42, -0.62], sunK: 3, amb: 1, skyFill: '#5c9dff', groundFill: '#2a5fd6',
-  stars: 0.75, haze: 0.35, cloud: 0.36, cloudc: '#d6ecff', disc: 0.35, fog: 0.00022, fogc: '#5aa4ee', fogY: -120, fogH: 0.006, envK: 0.95, expo: 0.96, rays: 0.6,
-  track: '#0c1a3c', edge: '#c9f7ff', glow: '#a9f2ff', pad: '#ffe14a', prop: '#dfe8f5', rock: '#5f8ae0', dust: '#d8ecff', deckMirror: 0.72, deckRough: 0.24, deckGlint: 1.2, accent: '#ffd83d',
-  ambient: { color: '#f2fbff', size: 0.17, count: 620, drift: [3, -9, 2], twinkle: 1, glow: 2.4, box: 130 },
-  ui: '#0c2a72', ink: '#f2f8ff', on: '#1c1400',
-};
+export const look = LOOKS.neptune;
 const SEA = -130;
 
 export function build(w, kit) {

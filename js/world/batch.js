@@ -39,8 +39,18 @@ export class Pieces extends THREE.BatchedMesh {
       const p = list[i], d = Math.max(0, Math.sqrt((x - ex) ** 2 + (y - ey) ** 2 + (z - ez) ** 2) - r); let k = p.ids.length - 1; while (k > 0 && p.err[k] > tol * d) k--;
       const g = info[p.ids[k]]; if (!g.count) continue; if (n && st[n - 1] + ct[n - 1] * per === g.start * per) ct[n - 1] += g.count; else { st[n] = g.start * per; ct[n++] = g.count; }
     }
+    // Land hides land: a near hill, then the valley and the range behind it. Drawn nearest first, what is hidden is thrown
+    // away before its light is worked out, which is a quarter of the picture on a hilly world.
+    if (this.front && !shadow && n > 1 && gl.extensions.has('WEBGL_multi_draw')) n = this.nearest(n, per);
     this._multiDrawCount = n; // (every piece uses matrix 0, which is what the index texture holds)
   }
+  // put the n stretches to be drawn in order of distance from _e, piece by piece
+  nearest(n, per) {
+    const st = this._multiDrawStarts, ct = this._multiDrawCounts, W = (this.where ||= this.byStart(per)), S = W.s, N = S.length, F = (this.far0 ||= new Float32Array(this.list.length * 8)), I = (this.ord ||= new Uint16Array(this.list.length * 8)); let k = 0;
+    for (let i = 0; i < n; i++) { const end = st[i] + ct[i] * per; let lo = 0, hi = N - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S[m] <= st[i]) lo = m; else hi = m - 1; } for (; lo < N && S[lo] < end; lo++) { const c = W.p[lo] * 4, at = this.at, d = Math.sqrt((at[c] - _e.x) ** 2 + (at[c + 1] - _e.y) ** 2 + (at[c + 2] - _e.z) ** 2) - at[c + 3]; let j = k++; while (j > 0 && F[j - 1] > d) { F[j] = F[j - 1]; I[j] = I[j - 1]; j--; } F[j] = d; I[j] = lo; } }
+    n = 0; for (let i = 0; i < k; i++) { const s = S[I[i]], c = W.c[I[i]]; if (n && st[n - 1] + ct[n - 1] * per === s) ct[n - 1] += c; else { st[n] = s; ct[n++] = c; } } return n;
+  }
+  byStart(per) { const l = []; this.list.forEach((p, i) => p.ids.forEach((id) => { const g = this._geometryInfo[id]; if (g.count) l.push([g.start * per, g.count, i]); })); l.sort((a, b) => a[0] - b[0]); return { s: l.map((x) => x[0]), c: l.map((x) => x[1]), p: l.map((x) => x[2]) }; }
   onBeforeShadow(gl, object, camera, shadowCamera, geometry, depthMaterial) { this.onBeforeRender(gl, null, shadowCamera, geometry, depthMaterial, null, true); }
 }
 const sub = (g, verts, idx) => { // a new geometry from some of the vertices of another
@@ -83,7 +93,7 @@ export function cutGrid(g, seg, mat) {
     }
     out.push({ geos, err });
   }
-  return new Pieces(out, mat);
+  const land = new Pieces(out, mat); land.front = true; return land;
 }
 
 // The same shape with far fewer triangles. Vertices in one cell of a grid (`cell` metres) become one; where a hard
@@ -113,11 +123,28 @@ export function lodOf(g) {
 // A big still mesh (a crater wall, a city block) cut into pieces by place, with a coarse version of each.
 export function cutMesh(m, cell = 260) {
   const g = m.geometry, n = triCount(g); g.computeBoundingBox(); const sz = g.boundingBox.getSize(new V()), far = Math.max(sz.x, sz.z); if (far < cell * 1.6) return null;
-  const lo = simplify(g, Math.max(3, Math.sqrt((sz.x * sz.z) / n) * 3.2)), parts = new Map(), put = (h, slot) => { const p = h.attributes.position.array, ix = h.index?.array, c = ix ? ix.length : p.length / 3; for (let t = 0; t < c; t += 3) { const q = [0, 1, 2].map((k) => (ix ? ix[t + k] : t + k)), x = (p[q[0] * 3] + p[q[1] * 3] + p[q[2] * 3]) / 3, z = (p[q[0] * 3 + 2] + p[q[1] * 3 + 2] + p[q[2] * 3 + 2]) / 3, k = Math.floor(x / cell) * 4096 + Math.floor(z / cell); let s = parts.get(k); if (!s) parts.set(k, (s = [picker(), picker()])); for (const v of q) s[slot].add(v); } };
+  cell = Math.max(cell, far / 14); /* (the far apron of a world is 26 km wide: cut into 260 m squares it was thousands of pieces of one triangle) */ const lo = simplify(g, Math.max(3, Math.sqrt((sz.x * sz.z) / n) * 3.2)), parts = new Map(), put = (h, slot) => { const p = h.attributes.position.array, ix = h.index?.array, c = ix ? ix.length : p.length / 3; for (let t = 0; t < c; t += 3) { const q = [0, 1, 2].map((k) => (ix ? ix[t + k] : t + k)), x = (p[q[0] * 3] + p[q[1] * 3] + p[q[2] * 3]) / 3, z = (p[q[0] * 3 + 2] + p[q[1] * 3 + 2] + p[q[2] * 3 + 2]) / 3, k = Math.floor(x / cell) * 4096 + Math.floor(z / cell); let s = parts.get(k); if (!s) parts.set(k, (s = [picker(), picker()])); for (const v of q) s[slot].add(v); } };
   put(g, 0); if (lo) put(lo, 1); const list = []; for (const [a, b] of parts.values()) if (a.idx.length) { const geos = [sub(g, a.verts, a.idx)], err = [0]; if (b.idx.length) { geos.push(sub(lo, b.verts, b.idx)); err.push(lo.err); } list.push({ geos, err }); }
   const o = new Pieces(list, m.material); m.updateWorldMatrix(true, false); o.matrixAutoUpdate = false; o.matrix.copy(m.matrixWorld); o.matrixWorld.copy(m.matrixWorld); o.moved = m.matrixWorld.clone().invert(); return o;
 }
 
+// Things that never move, in one draw command. three.js would write the list of those in sight into a small texture and
+// send it to the graphics card again for every picture, mirror and shadow. Here each keeps its own number for good, and
+// one that is out of sight is simply drawn with no triangles.
+class Batch extends THREE.BatchedMesh {
+  constructor(...a) { super(...a); this.sortObjects = false; }
+  settle() {
+    const per = this.geometry.index.array.BYTES_PER_ELEMENT, m = new THREE.Matrix4(), s = new THREE.Sphere(), n = this._instanceInfo.length, I = this._indirectTexture.image.data; this.at = new Float32Array(n * 4); this.full = new Int32Array(n);
+    for (let i = 0; i < n; i++) { const id = this._instanceInfo[i].geometryIndex, g = this._geometryInfo[id]; this.getMatrixAt(i, m); this.getBoundingSphereAt(id, s).applyMatrix4(m); this.at.set([s.center.x, s.center.y, s.center.z, s.radius], i * 4); I[i] = i; this._multiDrawStarts[i] = g.start * per; this.full[i] = g.count; }
+    this._indirectTexture.needsUpdate = true; this._visibilityChanged = false;
+  }
+  onBeforeRender(gl, scene, camera) {
+    if (!camera?.projectionMatrix) return; _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld)); const at = this.at, ct = this._multiDrawCounts, full = this.full; let last = 0;
+    for (let i = 0, o = 0; i < full.length; i++, o += 4) { let on = true; for (let j = 0; j < 6; j++) { const q = _f.planes[j], v = q.normal; if (v.x * at[o] + v.y * at[o + 1] + v.z * at[o + 2] + q.constant < -at[o + 3]) { on = false; break; } } ct[i] = on ? full[i] : 0; if (on) last = i + 1; }
+    this._multiDrawCount = last;
+  }
+  onBeforeShadow(gl, object, camera, shadowCamera) { this.onBeforeRender(gl, null, shadowCamera); }
+}
 // Can this material be drawn by a batch? Ours can (kit.js marks them); three's own can if nobody has spliced into them.
 const batchable = (m) => m && !Array.isArray(m) && !m.transparent && m.visible && (m.userData.batch || ((m.isMeshBasicMaterial || m.isMeshStandardMaterial) && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile));
 // Put together everything in a finished world that never moves. What moves is found by running the world's own clock
@@ -148,8 +175,8 @@ export function gather(w, cam) {
   }
   for (const l of groups.values()) {
     if (l.length < 2) continue; const geos = new Map(); let nv = 0, ni = 0; for (const o of l) if (!geos.has(o.geometry)) { const g = o.geometry; if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)); geos.set(g, -1); nv += g.attributes.position.count; ni += g.index.count; }
-    const b = new THREE.BatchedMesh(l.length, nv, ni, l[0].material); b.sortObjects = false; b.frustumCulled = false; b.castShadow = l[0].castShadow; b.receiveShadow = l[0].receiveShadow; b.userData.loc = l[0].userData.loc; for (const g of geos.keys()) geos.set(g, b.addGeometry(g));
-    for (const o of l) { b.setMatrixAt(b.addInstance(geos.get(o.geometry)), o.matrixWorld); o.removeFromParent(); } for (const g of geos.keys()) g.dispose(); w.scene.add(b); saved += l.length - 1;
+    const b = new Batch(l.length, nv, ni, l[0].material); b.frustumCulled = false; b.castShadow = l[0].castShadow; b.receiveShadow = l[0].receiveShadow; b.userData.loc = l[0].userData.loc; for (const g of geos.keys()) geos.set(g, b.addGeometry(g));
+    for (const o of l) { b.setMatrixAt(b.addInstance(geos.get(o.geometry)), o.matrixWorld); o.removeFromParent(); } for (const g of geos.keys()) g.dispose(); b.settle(); w.scene.add(b); saved += l.length - 1;
   }
   w.gathered = saved;
 }

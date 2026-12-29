@@ -6,19 +6,14 @@
 // sized by how far it is from the path.
 import * as THREE from 'three';
 import { smooth, noise2 } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
 // The sun stands in the south-east, 20 degrees up: behind you at the start (the station is fully lit), ahead and to the
 // left across the great asteroid and on the second flight (long shadows, rim-lit rocks). Ceres hangs low in the
 // north, ahead and to the right of the start, a little more than half lit. The comet is in the southern sky, its tail blown away from the sun.
-const SUN = [0.72, 0.34, 0.6], CERES = [0.5, 0.12, -0.85], COMET = [0.3, 0.32, 0.9];
+const SUN = LOOKS.belt.sunDir, CERES = [0.5, 0.12, -0.85], COMET = [0.3, 0.32, 0.9];
 
-export const look = {
-  top: '#000001', mid: '#010103', hor: '#020206', low: '#010103', sun: '#fff6ea', sunDir: SUN, sunK: 4.1, amb: 0.26, skyFill: '#42506e', groundFill: '#2c241d',
-  stars: 1.7, band: 0.5, haze: 0, disc: 0, fog: 0, fogc: '#000000', envK: 0.75, expo: 1.15,
-  track: '#1f2227', edge: '#ffb02e', glow: '#ffb02e', pad: '#5ad1ff', prop: '#7d8086', rock: '#8a8076', deckRough: 0.16, deckSpec: 0.3, deckGlint: 0.6, deckMirror: 0.55,
-  ambient: { color: '#ffe6bd', size: 0.11, count: 420, drift: [0.4, 0.06, -0.3], twinkle: 1, glow: 1.5, box: 170 }, // dust motes: something to fly past
-  ui: '#1b1d22', ink: '#f1ece0', accent: '#ffb02e', on: '#1e1400',
-};
+export const look = LOOKS.belt;
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), HALF = Math.PI / 2, TAU = Math.PI * 2;
 const unit = (a) => new V3(...a).normalize();

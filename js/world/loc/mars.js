@@ -4,17 +4,9 @@
 // the rims. Layered red mesas stand in ranks into an ochre haze under a butterscotch sky with a small pale sun.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth, clamp, lerp } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#7b4a3a', mid: '#c98b5d', hor: '#f0cb9c', low: '#b97a4f',
-  sun: '#ffdcb4', sunDir: [-0.92, 0.35, -0.25], sunK: 2.9, amb: 1, skyFill: '#e3a67c', groundFill: '#7c3c27',
-  stars: 0.04, haze: 0.32, disc: 0, cloud: 0.42, cloudc: '#ffe7ca',
-  fog: 0.00058, fogc: '#e4b688', fogY: 55, fogH: 0.012, envK: 0.9, expo: 1,
-  track: '#241a22', edge: '#45dcc6', glow: '#49f0d8', pad: '#ffe066', deckMirror: 0.5, deckRough: 0.5, // a satin deck: with the sun this low, a glossier one turns to glare when you head west
-  prop: '#7d3f2a', rock: '#9a452c', dust: '#e6b58a', wash: '#dba577', accent: '#4be0ca',
-  ambient: { color: '#efc49a', size: 0.13, count: 900, drift: [16, -0.4, 5], glow: 0.9, box: 140, solid: true },
-  ui: '#5b1f22', ink: '#ffeeda', on: '#062420',
-};
+export const look = LOOKS.mars;
 
 const V3 = THREE.Vector3;
 const MOSS = ['#1c6f63', '#3f8f55', '#6fa64c']; // teal to green: the only cool colours in the place, with the deck's edge light

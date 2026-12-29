@@ -7,18 +7,14 @@
 // on a shadowed crater floor are dark too.
 import * as THREE from 'three';
 import { clamp, lerp, smooth, noise2, fbm2 } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
 // North-west and 16 degrees up: shadows three and a half times as long as things are tall. No long straight of the lap
 // heads straight at it (the glare off the glossy deck would hide the way ahead); it stands off to one side instead.
-const SUN = [-0.68, 0.27, -0.68];
+const SUN = LOOKS.moon.sunDir;
 const EARTH = [0.42, 0.33, -0.85]; // ahead and to the right of the start straight
 
-export const look = {
-  top: '#000002', mid: '#010206', hor: '#03040a', low: '#6b655a', sun: '#fff0d8', sunDir: SUN, sunK: 3.9, amb: 1, skyFill: '#8fa3c8', groundFill: '#a39680',
-  stars: 1.25, band: 0.42, haze: 0, disc: 0, fog: 0, fogc: '#000000', fogY: 0, fogH: 0.02, envK: 0.9, expo: 1.25,
-  track: '#1d2028', edge: '#ff5a36', glow: '#ff6a3c', pad: '#46b7ff', prop: '#8f897d', rock: '#8d867a', dust: '#cfc8ba', wash: '#807a70', deckRough: 0.15, deckSpec: 0.3, deckGlint: 0.6, deckMirror: 0.55,
-  ui: '#1a2348', ink: '#f4eee0', accent: '#ff5a36', on: '#160603',
-};
+export const look = LOOKS.moon;
 
 const V3 = THREE.Vector3;
 const ridged = (x, z) => 1 - Math.abs(2 * fbm2(x, z, 3) - 1); // 0..1 with sharp crests: spurs and gullies

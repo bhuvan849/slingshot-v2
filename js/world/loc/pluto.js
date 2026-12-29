@@ -3,14 +3,9 @@
 // into great tiles, winds between mountains of water ice afloat in it, and comes home over old red highlands.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#02030b', mid: '#0f1a3c', hor: '#6f9fe0', low: '#1c1a34', sun: '#d6e0ff', sunDir: [0.6, 0.23, -0.74], sunK: 3, amb: 0.95, skyFill: '#7f9fe0', groundFill: '#a88a9a',
-  stars: 1.35, band: 0.55, haze: 0.34, disc: 0.9, fog: 0.00024, fogc: '#5a83c8', fogY: 6, fogH: 0.03, envK: 0.95, expo: 1.05, rays: 0.3,
-  track: '#12131f', edge: '#ffe6d2', glow: '#ffb48a', pad: '#58ecff', prop: '#d8d4e0', rock: '#8a94ae', dust: '#f0e4e4', wash: '#e8dce4', deckMirror: 0.66, deckRough: 0.24, deckGlint: 0.9, streak: '#e6ecff',
-  ambient: { color: '#eef0ff', size: 0.09, count: 420, drift: [0.5, -0.8, 0.3], twinkle: 1, glow: 1.6, box: 130 }, // the air itself, snowing out
-  ui: '#20244e', ink: '#f6f3ff', accent: '#ffb48a', on: '#2a1000',
-};
+export const look = LOOKS.pluto;
 
 export function build(w, kit) {
   const { C, hdr } = kit, T = THREE, V = T.Vector3, lp = w.loop, f = w.field, sun = new V(...look.sunDir).normalize();

@@ -18,6 +18,11 @@ float hs(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y
 float ns(vec3 x){vec3 i=floor(x),f=x-i;f=f*f*(3.-2.*f);vec2 X=fract(vec2(i.x,i.x+1.)*.3183099+.1)*17.,Y=fract(vec2(i.y,i.y+1.)*.3183099+.1)*17.,Z=fract(vec2(i.z,i.z+1.)*.3183099+.1)*17.;vec4 P=X.xyxy*Y.xxyy,S=X.xyxy+Y.xxyy,c=mix(fract(P*Z.x*(S+Z.x)),fract(P*Z.y*(S+Z.y)),f.z);vec2 e=mix(c.xz,c.yw,f.x);return mix(e.x,e.y,f.y);}
 float fb(vec3 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(p);p=p*2.03+7.1;a*=.5;}return s;}`;
 
+// On a phone the picture is kept in 32 bits a pixel instead of 64: half as much to carry to and from its memory every pass, which is
+// most of what limits it. That is a little coarse for a smooth sky, so there every pixel is nudged by less than one step, and the steps vanish.
+export const lean = { on: false, of(o) { if (!this.on) return o; const { texture: t } = o; t.internalFormat = 'R11F_G11F_B10F'; t.format = THREE.RGBFormat; return o; } };
+const NUDGE = () => (lean.on ? '\n{ vec3 k = max(gl_FragColor.rgb, vec3(1e-4)); gl_FragColor.rgb += exp2(floor(log2(k)) - vec3(6., 6., 5.)) * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .25); }' : '');
+
 // Fog that is thicker low down and thins with height: gives valleys mist and keeps peaks and sky objects clear.
 const FOG = `
 #ifdef USE_FOG
@@ -29,6 +34,28 @@ const FOG = `
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, ff); }
 #endif`;
 
+// The sky's light on a surface. three.js reads it from the blurred sky map with a page of sums for every pixel and up to
+// five lookups. For anything but a polished surface that light changes so slowly with direction that a small table does
+// as well: SKY_T squares of 64, one for each degree of blur the sky map has, each the whole sphere folded flat
+// (world.js fills it when it makes the sky map). Polished spots still read the sky map itself.
+export const SKY_N = 64, SKY_T = 6, SKY_R = [1, 0.8, 2 / 3, 1.6 / 3, 0.4, 0.305]; // the roughness of each square
+const SKY = `
+uniform sampler2D tSky;
+vec2 skyAt(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);vec2 q=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);return (q*.5+.5)*${(SKY_N - 1).toFixed(1)}+.5;}
+vec3 skyBox(vec2 p,float i){return texture2D(tSky,vec2((p.x+i*${SKY_N.toFixed(1)})/${(SKY_N * SKY_T).toFixed(1)},p.y/${SKY_N.toFixed(1)})).rgb;}
+`, SKYLIT = `
+#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
+  iblIrradiance += PI * envMapIntensity * skyBox(skyAt(inverseTransformDirection(geometryNormal, viewMatrix)), 0.);
+  { float sr = material.roughness;
+    #ifndef DULL
+    if (sr < .305) radiance += getIBLRadiance(geometryViewDir, geometryNormal, sr); else
+    #endif
+    { vec3 rv = reflect(-geometryViewDir, geometryNormal); vec2 rp = skyAt(inverseTransformDirection(normalize(mix(rv, geometryNormal, sr * sr)), viewMatrix)); float sm = clamp(roughnessToMip(sr) + 2., 0., 5.), si = min(floor(sm), 4.); radiance += envMapIntensity * mix(skyBox(rp, si), skyBox(rp, si + 1.), sm - si); } }
+  #ifdef USE_CLEARCOAT
+  clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness);
+  #endif
+#endif`;
+
 // A lit, shadowed, reflective three.js material with our own procedural detail spliced in.
 // Snippets run in the standard material's shader with these extra names available:
 //   vWp world position, vWn world normal, vOp object position, vU uv, uT time, the noise functions above.
@@ -36,14 +63,15 @@ const FOG = `
 //   emissive: totalEmissiveRadiance                normal: normal (view space)  final: outgoingLight
 //   vert:     may move `transformed` (object space) before the world position is taken
 export function surface(w, mat, o = {}) {
-  const uniforms = { ...w.u, ...(o.uniforms || {}) };
+  const uniforms = { ...w.u, ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}\n${o.fpars || ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${o.fpars || ''}`)
+      .replace('#include <lights_fragment_maps>', SKYLIT)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Small local variation breaks up uniform highlights across rocks, ice,
@@ -57,10 +85,10 @@ export function surface(w, mat, o = {}) {
         { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); ${o.rim === false ? '' : 'outgoingLight += uRimL * rim;'} }
         { outgoingLight = max(outgoingLight, vec3(0.)); float sfMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); if (sfMax > 10.) outgoingLight *= 10. / sfMax; } // keep extreme glints controlled before bloom
         #include <opaque_fragment>`)
-      .replace('#include <fog_fragment>', FOG);
+      .replace('#include <fog_fragment>', FOG + NUDGE());
   };
   const tier = w.q; mat.userData.turn = o.turn ?? (/^deck/.test(o.key) ? 1 : /^under/.test(o.key) ? 7 : /^(terrain|mars-terrace)/.test(o.key) ? 8 : /^water/.test(o.key) ? 9 : 4); mat.userData.batch = true; // (the tier is in the key: some snippets are written differently for each one)
-  mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier;
+  mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier + (dull ? 'd' : '');
   return mat;
 }
 // Wind for plants: merge into a surface() option object. Bends each instance more the higher a vertex is above its
@@ -133,7 +161,7 @@ export function sky(w, l) {
       if(m>.01){float to=fb(q+vec3(normalize(uSun.xz+1e-3)*.22,.12));float lit=clamp(.55+(cl-.18-to)*1.5,0.,1.),thick=smoothstep(lo+.02,lo+.42,cl); // how much cloud lies between here and the sun
         vec3 cc=mix(uCloudC*mix(.72,.34,thick),uCloudC*1.06,lit);cc=mix(cc,uHor,.25*(1.-lit)*thick)+uSunC*pow(sd,4.)*(.35+1.1*(1.-thick))*.6;c=mix(c,cc,m*.94);}}
     c+=uSunC*(pow(sd,900.)*3.+pow(sd,30.)*.22)*uDisc;
-    gl_FragColor=vec4(c,1.);`, u, { pre: 'uniform vec3 uTop,uMid,uHor,uLow,uSun,uSunC,uNebC,uNebC2,uCloudC,uAurC,uAurC2;uniform float uStars,uNeb,uHaze,uCloud,uAur,uBand,uDisc;', p: { side: THREE.BackSide, depthWrite: false, fog: false } }));
+    gl_FragColor=vec4(c,1.);${NUDGE()}`, u, { pre: 'uniform vec3 uTop,uMid,uHor,uLow,uSun,uSunC,uNebC,uNebC2,uCloudC,uAurC,uAurC2;uniform float uStars,uNeb,uHaze,uCloud,uAur,uBand,uDisc;', p: { side: THREE.BackSide, depthWrite: false, fog: false } }));
   dome.renderOrder = -10; dome.frustumCulled = false; w.skyU = u; return dome;
 }
 
@@ -180,9 +208,14 @@ export function field(loop, margin = 1500, cell = 30) {
   const pts = []; for (let i = 0; i < loop.N; i += 5) pts.push([loop.P[i].x, loop.P[i].y, loop.P[i].z, i]);
   const box = new THREE.Box3().setFromPoints(loop.P), x0 = box.min.x - margin, z0 = box.min.z - margin, nx = Math.ceil((box.max.x - box.min.x + 2 * margin) / cell) + 1, nz = Math.ceil((box.max.z - box.min.z + 2 * margin) / cell) + 1;
   const D = new Float32Array(nx * nz), Y = new Float32Array(nx * nz), Lo = new Float32Array(nx * nz), I = new Int32Array(nx * nz);
+  const runs = []; let near0 = 0; for (let a = 0; a < pts.length; a += 12) { const l = pts.slice(a, a + 12), cx = l.reduce((s, p) => s + p[0], 0) / l.length, cz = l.reduce((s, p) => s + p[2], 0) / l.length; runs.push([cx, cz, Math.max(...l.map((p) => Math.hypot(p[0] - cx, p[2] - cz))) + 0.01, a, Math.min(pts.length, a + 12)]); }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * cell, z = z0 + j * cell; let dm = 1e12, ym = 0, im = 0, lo = 1e9;
-    for (const p of pts) { const q = (p[0] - x) ** 2 + (p[2] - z) ** 2; if (q < dm) { dm = q; ym = p[1]; im = p[3]; } if (q < 12000 && p[1] < lo) lo = p[1]; }
+    // (stretch by stretch: one that lies farther than what has been found already, and farther than the reach of `lo`, is not looked at.
+    // The point nearest to the last cell says roughly what to expect here.)
+    if (i) { const p = pts[near0]; dm = (p[0] - x) ** 2 + (p[2] - z) ** 2 + 1e-6; }
+    for (let b = 0; b < runs.length; b++) { const R = runs[b], c = Math.sqrt((R[0] - x) ** 2 + (R[1] - z) ** 2) - R[2]; if (c > 0 && c * c > dm && c * c > 12000) continue;
+      for (let a = R[3]; a < R[4]; a++) { const p = pts[a], q = (p[0] - x) ** 2 + (p[2] - z) ** 2; if (q < dm) { dm = q; ym = p[1]; im = p[3]; near0 = a; } if (q < 12000 && p[1] < lo) lo = p[1]; } }
     const k = j * nx + i; D[k] = Math.sqrt(dm); Y[k] = ym; Lo[k] = lo; I[k] = im;
   }
   const at = (A, x, z) => { const fx = clamp((x - x0) / cell, 0, nx - 1.001), fz = clamp((z - z0) / cell, 0, nz - 1.001), i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, k = j * nx + i; return lerp(lerp(A[k], A[k + 1], a), lerp(A[k + nx], A[k + nx + 1], a), b); };
@@ -332,14 +365,25 @@ export const merged = (parts) => mergeGeometries(parts.map((p) => (p.index ? p.t
 // ------------------------------------------------------------------------------------------------ mirrors
 // A flat mirror: renders the scene reflected in a plane into a texture. The deck uses one that follows the ship,
 // water and ice use fixed ones. Sampled in the main pass with uReflM * worldPosition.
-const _n = new V(), _view = new V(), _look = new V(), _tgt = new V(), _rot = new THREE.Matrix4(), _plane = new THREE.Plane(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
+const _n = new V(), _vd = new V(), _view = new V(), _look = new V(), _tgt = new V(), _rot = new THREE.Matrix4(), _plane = new THREE.Plane(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
 export class Mirror {
   constructor(w = 768, h = 432) {
-    this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.rt = lean.of(new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
     this.cam = new THREE.PerspectiveCamera(); this.cam.layers.enable(3); this.m = new THREE.Matrix4(); this.point = new V(); this.normal = new V(0, 1, 0); this.ok = false;
     this.u = { tRefl: { value: this.rt.texture }, uReflM: { value: this.m }, uReflP: { value: this.point }, uReflN: { value: this.normal }, uReflOn: { value: 0 } };
   }
-  render(gl, scene, camera, hide = []) {
+  // Only spots below the mirror's own horizon ever look into it, each at its own place on the screen (left and right
+  // swapped). So the rest, about half the picture, is not drawn. `slack` is how far over that line to go on (as the sine
+  // of an angle): surfaces a little above the plane use the picture too, and a sea's picture is used for several frames.
+  crop(n, camera, slack) {
+    const e = camera.projectionMatrix.elements, m = camera.matrixWorld.elements, nx = n.x * m[0] + n.y * m[1] + n.z * m[2], ny = n.x * m[4] + n.y * m[5] + n.z * m[6], nz = n.x * m[8] + n.y * m[9] + n.z * m[10];
+    const ax = nx / e[0], ay = ny / e[5], c = nx * (e[8] / e[0]) + ny * (e[9] / e[5]) - nz - slack * Math.hypot((1 + Math.abs(e[8])) / e[0], (1 + Math.abs(e[9])) / e[5], 1), L = (x, y) => ax * x + ay * y + c;
+    let x0 = 1, x1 = -1, y0 = 1, y1 = -1; const put = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }, Q = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (let i = 0; i < 4; i++) { const a = Q[i], b = Q[(i + 1) % 4], u = L(a[0], a[1]), v = L(b[0], b[1]); if (u < 0) put(a[0], a[1]); if (u < 0 !== v < 0) { const k = u / (u - v); put(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k); } }
+    const t = this.rt, W = t.width, H = t.height; if (x0 > x1) { x0 = x1 = y0 = y1 = 0; } const l = Math.max(0, Math.floor((0.5 - x1 / 2 - 0.05) * W)), r = Math.min(W, Math.ceil((0.5 - x0 / 2 + 0.05) * W)), b = Math.max(0, Math.floor((0.5 + y0 / 2 - 0.07) * H)), h = Math.min(H, Math.ceil((0.5 + y1 / 2 + 0.07) * H));
+    t.scissor.set(l, b, r - l, h - b); t.scissorTest = r - l < W || h - b < H;
+  }
+  render(gl, scene, camera, hide = [], slack = 0.22) {
     const n = _n.copy(this.normal).normalize(), p = this.point, v = this.cam;
     _view.subVectors(p, camera.position); this.ok = _view.dot(n) < 0; this.u.uReflOn.value = this.ok ? 1 : 0; if (!this.ok) return; // camera is under the mirror
     _view.reflect(n).negate().add(p);
@@ -353,7 +397,7 @@ export class Mirror {
     const e = v.projectionMatrix.elements; _q.set((Math.sign(_clip.x) + e[8]) / e[0], (Math.sign(_clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); _clip.multiplyScalar(2 / _clip.dot(_q));
     e[2] = _clip.x; e[6] = _clip.y; e[10] = _clip.z + 1 - 0.003; e[14] = _clip.w;
     const was = hide.map((o) => o.visible); for (const o of hide) o.visible = false;
-    const cur = gl.getRenderTarget(); gl.setRenderTarget(this.rt); gl.clear(); gl.render(scene, v); gl.setRenderTarget(cur);
+    const cur = gl.getRenderTarget(); this.crop(n, camera, slack ?? Math.max(0.1, Math.min(0.55, (4 - Math.abs(_vd.subVectors(camera.position, p).dot(n))) / 7 + 0.05))); gl.setRenderTarget(this.rt); if (!gl.autoClear) gl.clear(); gl.render(scene, v); { const c = gl.getContext(); c.invalidateFramebuffer(c.FRAMEBUFFER, [c.DEPTH_ATTACHMENT]); } gl.setRenderTarget(cur);
     hide.forEach((o, i) => (o.visible = was[i])); // as they were: something culled for distance stays culled
   }
   dispose() { this.rt.dispose(); }

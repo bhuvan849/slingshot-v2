@@ -4,19 +4,11 @@
 // stars and shoals of crystal.
 import * as THREE from 'three';
 import { fbm2, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
 const V = THREE.Vector3;
 
-export const look = {
-  top: '#03040c', mid: '#06101e', hor: '#0c2230', low: '#060a14',
-  // the key light is the cluster; the fill is the gas itself: teal from above, rose from below
-  sun: '#ffe6bd', sunDir: [-0.587, 0.469, -0.66], sunK: 2.4, amb: 0.9, skyFill: '#2f8f8c', groundFill: '#70304a',
-  stars: 1.2, band: 0, haze: 0.08, disc: 0.2, fog: 0.00018, fogc: '#0c2028', envK: 1.1, expo: 1,
-  track: '#10262e', edge: '#ffd98a', glow: '#ffd98a', pad: '#22b8a8', prop: '#2c3a40', rock: '#5a4a52', accent: '#f0b24a',
-  deckRough: 0.42, deckMetal: 0.4, deckMirror: 0.6,
-  ambient: { color: '#ffe2b0', size: 0.16, count: 500, drift: [0.4, 0.2, 0.3], twinkle: 1, glow: 1.6, box: 170 },
-  ui: '#10262b', ink: '#fbefd8', on: '#231300',
-};
+export const look = LOOKS.nebula;
 const GOLD = '#ffc56a', TEAL = '#2fd0c0', ROSE = '#e0507a';
 
 export function build(w, kit) {

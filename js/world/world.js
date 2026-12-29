@@ -2,7 +2,9 @@
 // The game shows the world that the camera's ship is in.
 import * as THREE from 'three';
 import { rng, clamp, smooth } from '../util.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import * as kit from './kit.js';
+import { LOOKS } from './looks.js';
 import { buildTrack } from './trackmesh.js';
 import { occupancy, dress } from './dressing.js';
 import { events } from './events.js';
@@ -12,13 +14,17 @@ import { herd } from './herd.js';
 let pmrem = null, blank = null; const sky = (gl) => (pmrem ||= new THREE.PMREMGenerator(gl));
 // before a sky is ready its world is given an empty one of the same kind, so that its shaders can be compiled at once
 const noSky = () => { if (!blank) { blank = new THREE.WebGLRenderTarget(768, 1024, { type: THREE.HalfFloatType, depthBuffer: false }); blank.texture.mapping = THREE.CubeUVReflectionMapping; blank.texture.name = 'PMREM.cubeUv'; } return blank.texture; };
+// The sky map once more as the small table that most surfaces read (see SKY in kit.js).
+let foldM = null, foldQ = null; const fold = () => (foldM ||= new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false, defines: { ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: '(1./768.)', CUBEUV_TEXEL_HEIGHT: '(1./1024.)', CUBEUV_MAX_MIP: '8.' }, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `uniform sampler2D t;\n#include <common>\n#include <cube_uv_reflection_fragment>\nvoid main(){float i=floor(gl_FragCoord.x/${kit.SKY_N}.),r=${kit.SKY_R.slice(0, -1).map((v, i) => `i<${i}.5?${v.toFixed(6)}:`).join('')}${kit.SKY_R[kit.SKY_T - 1].toFixed(6)};vec2 q=(vec2(gl_FragCoord.x-i*${kit.SKY_N}.,gl_FragCoord.y)-.5)/${kit.SKY_N - 1}.*2.-1.;float y=1.-abs(q.x)-abs(q.y);vec3 n=vec3(q.x,y,q.y);if(y<0.)n.xz=(1.-abs(q.yx))*vec2(q.x>=0.?1.:-1.,q.y>=0.?1.:-1.);gl_FragColor=vec4(textureCubeUV(t,normalize(n),r).rgb,1.);}` }));
+function foldSky(gl, map) { const rt = new THREE.WebGLRenderTarget(kit.SKY_N * kit.SKY_T, kit.SKY_N, { type: THREE.HalfFloatType, depthBuffer: false }), was = gl.getRenderTarget(); foldQ ||= new FullScreenQuad(); foldQ.material = fold(); foldM.uniforms.t.value = map; gl.setRenderTarget(rt); foldQ.render(gl); gl.setRenderTarget(was); return rt; }
 // have the blur shader compiled in the background, with the rest
-export function warmSky(gl) { const p = sky(gl); p._setSize(256); p._allocateTargets().dispose(); p._compileMaterial(p._blurMaterial); return [p._blurMaterial]; }
+export function warmSky(gl) { const p = sky(gl); p._setSize(256); p._allocateTargets().dispose(); p._compileMaterial(p._blurMaterial); const was = gl.getRenderTarget(), m = fold(), rt = (warmSky.rt ||= new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })); gl.setRenderTarget(rt); gl.compile(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), new THREE.PerspectiveCamera()); gl.setRenderTarget(was); return [p._blurMaterial, m]; }
 
 const V = THREE.Vector3;
 const mods = new Map(); // location modules, loaded on demand
 export async function loadLocation(id) { if (!mods.has(id)) mods.set(id, await import(`./loc/${id}.js`)); return mods.get(id); }
-export const lookOf = (id) => mods.get(id)?.look;
+export const lookOf = (id) => LOOKS[id];
 
 export class World {
   // loop: the circuit (track.js Loop). loc: its module from world/loc. q: quality tier 0..2.
@@ -32,7 +38,7 @@ export class World {
     // bounded meshes, so rejecting a whole chunk is much cheaper than visiting its
     // instances in the renderer.
     this.viewProj = new THREE.Matrix4(); this.frustum = new THREE.Frustum(); this.bounds = new THREE.Sphere();
-    this.u = { uT: { value: 0 }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
+    this.u = { uT: { value: 0 }, tSky: { value: null }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
       c.lerp(new THREE.Color(0.35 * m, 0.55 * m, m), 0.5).multiplyScalar(0.075 / m); } // the thin light along every silhouette takes the colour of this world's horizon
     this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
     this.scene.fog = new THREE.FogExp2('#090a14', l.fog);
@@ -84,7 +90,7 @@ export class World {
   // uses, and with one generator for all worlds: a new one each time would have its slow blur shader compiled again.)
   bake(gl) {
     const out = this.scene.children.filter((o) => o !== this.far && !o.isLight && o.visible), sh = gl.shadowMap.needsUpdate; for (const o of out) o.visible = false; gl.shadowMap.needsUpdate = false; this.scene.matrixWorldAutoUpdate = true;
-    this.far.position.set(0, 0, 0); this.env = sky(gl).fromScene(this.scene, 0.02, 1, 12000); for (const o of out) o.visible = true; gl.shadowMap.needsUpdate = sh; this.scene.environment = this.env.texture;
+    this.far.position.set(0, 0, 0); this.env = sky(gl).fromScene(this.scene, 0.02, 1, 12000); for (const o of out) o.visible = true; gl.shadowMap.needsUpdate = sh; this.scene.environment = this.env.texture; this.table = foldSky(gl, this.env.texture); this.u.tSky.value = this.table.texture;
   }
   // t: race clock. cam: the camera. f: what the camera's ship is doing { s, x, gateDist } (or null in menus).
   update(t, cam, f) {
@@ -126,7 +132,7 @@ export class World {
     // trackside dressing: near things show in the deck, none of it in the sea
     const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : 90);
     const low = (this.low ||= []); low.length = 0; for (const l of this.lods) if (!l.on && l.m.visible && (this.q < 2 || l.c.distanceTo(cam.position) - l.b > 60)) { l.m.geometry = l.lo; low.push(l); } // reflections are small and blurred: the coarse shapes do
-    if (this.deckMirror) this.deckMirror.render(gl, this.scene, cam, this.deckHide);
+    if (this.deckMirror) this.deckMirror.render(gl, this.scene, cam, this.deckHide, null);
     if (this.mirrors.length) { if (this.trim) for (const c of this.trim) drop(c, -1e9); if (this.herds) for (const h of this.herds) if (h.trim && h.mir) { h.mir.visible = false; off.push(h.mir); } } const n = this.q > 1 ? 2 : 4; this.mirrors.forEach((m, i) => { if ((this.frame + i * 2) % n === (n > 2 ? 1 : 0) || !m.drawn) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
     for (const m of off) m.visible = true; for (const l of low) l.m.geometry = l.hi;
   }
@@ -140,7 +146,7 @@ export class World {
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
   dispose() {
     for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
-    this.gone = true; this.env?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
+    this.gone = true; this.env?.dispose(); this.table?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
   }
 }
 export { clamp };

@@ -3,21 +3,13 @@
 // climbs onto, far ranges, and the rift under the jump, where the light of the ocean below comes up.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth, lerp, rng } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
 const V3 = THREE.Vector3;
 const ICE_Y = 10; // height of the ice plain. The lowest banked deck edge of the lap is at 12.6, so the sheet sits just under it.
 const TAU = Math.PI * 2;
 
-export const look = {
-  top: '#020a18', mid: '#0a3a54', hor: '#9fd6e4', low: '#4f9db0',
-  sun: '#eaf4ff', sunDir: [-0.74, 0.4, -0.58], sunK: 3.3, amb: 0.6, skyFill: '#6fa8cc', groundFill: '#8fc8d6',
-  stars: 0.9, haze: 0.15, disc: 0.2, // the aurora is drawn as curtains of its own (below), not by the sky shader
-  fog: 0.0003, fogc: '#9bd0de', fogY: 14, fogH: 0.012, envK: 0.9, expo: 1,
-  track: '#0d2733', edge: '#ff7a3a', glow: '#ff8a48', pad: '#fff27a', prop: '#c8dfe6', rock: '#bfe6e6', wash: '#86bcd0', // (the spray is drawn unlit: pure white would glare against this dark sky)
-  deckMirror: 0.6, deckRough: 0.56, // (satin, so that the low sun does not flare across the deck when you drive into it; the mirror image stays sharp)
-  ambient: { color: '#dff6ff', size: 0.15, count: 380, drift: [1.4, -0.3, 0.5], twinkle: 1, glow: 1.7, box: 140 }, // diamond dust
-  ui: '#0b3a45', ink: '#eafaf7', accent: '#ff8142', on: '#220b00',
-};
+export const look = LOOKS.europa;
 const ICE = { deep: '#0f5878', mid: '#62b4d2', tip: '#eaf8ff', crack: '#27e8d8', algae: '#3dffa8' };
 
 // ------------------------------------------------------------------------------------------------ shapes

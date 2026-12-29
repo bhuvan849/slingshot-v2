@@ -2,14 +2,9 @@
 // river in a gorge that the half-pipe follows, mushrooms, ferns, glowing flowers, mist and fireflies.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#170d2b', mid: '#5c2748', hor: '#ff9358', low: '#2c1830', sun: '#ff9466', sunDir: [0.72, 0.2, -0.5], sunK: 3.1, amb: 1.05, skyFill: '#a04a6a', groundFill: '#0e3a3c',
-  stars: 0.4, band: 0.3, haze: 0.8, cloud: 0.45, cloudc: '#ff9a7a', disc: 0.2, fog: 0.00085, fogc: '#7d3b55', fogY: 4, fogH: 0.014, envK: 0.9, expo: 1.05,
-  track: '#15101a', edge: '#5ff5e0', glow: '#5ff5e0', pad: '#ffd166', prop: '#33212c', rock: '#3a2c36', wash: '#8fd8cc', deckMirror: 0.5,
-  ambient: { color: '#c8ff9a', size: 0.2, count: 700, drift: [0.5, 0.15, 0.2], twinkle: 1, glow: 2.2, box: 150 },
-  ui: '#123034', ink: '#f6efe2', accent: '#5ff5e0', on: '#04201c',
-};
+export const look = LOOKS.trappist;
 const TEAL = ['#0c3a3a', '#114a44', '#0a2f35', '#16574c'], GLOW = ['#5ff5e0', '#ffb45a', '#b8ff5a', '#7fd8ff'];
 
 // ---- plant shapes (all about 1 unit tall, scaled when placed)

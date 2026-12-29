@@ -4,19 +4,11 @@
 import * as THREE from 'three';
 import { FLY_H } from '../../track.js';
 import { mod, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
 const V = THREE.Vector3;
 
-export const look = {
-  // deep space: the colour comes from the planet, the rings and the ice
-  top: '#01020a', mid: '#040814', hor: '#0a1024', low: '#020308',
-  sun: '#fff1de', sunDir: [0.866, 0.5, 0], sunK: 3.1, amb: 0.62, skyFill: '#3b4a78', groundFill: '#b3956a',
-  stars: 1.3, band: 0.7, haze: 0.05, disc: 0.2, fog: 0.00012, fogc: '#0a0f20', envK: 1, expo: 1,
-  track: '#14223a', edge: '#ff3b58', glow: '#ff3b58', pad: '#35d0ff', prop: '#aeb6c4', rock: '#a9c6da', accent: '#ff4560',
-  deckRough: 0.34, deckMetal: 0.3, deckMirror: 0.74,
-  ambient: { color: '#dff2ff', size: 0.14, count: 420, drift: [0.6, 0.1, 0.3], twinkle: 1, glow: 1.8, box: 170 },
-  ui: '#45193a', ink: '#ffefd6', on: '#1f0208',
-};
+export const look = LOOKS.rings;
 
 const SATURN_AZ = 150; // degrees to the left of the start straight's heading: dead ahead in the dive
 const SATURN_SIZE = 36; // angular radius in the sky, degrees

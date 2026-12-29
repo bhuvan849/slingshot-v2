@@ -2,14 +2,9 @@
 // a lake that gives it all back, a dam to run along, wind turbines turning on the hills and balloons up for the race.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#1d5bc8', mid: '#5aa4ec', hor: '#d6ecfb', low: '#86aecb', sun: '#fff0d0', sunDir: [-0.6, 0.5, -0.6], sunK: 3.1, amb: 0.95, skyFill: '#a8ccf4', groundFill: '#6d7f4a',
-  stars: 0, haze: 0.3, cloud: 0.62, cloudc: '#ffffff', disc: 0.5, fog: 0.0003, fogc: '#b4d4ee', fogY: 14, fogH: 0.006, envK: 0.85, expo: 0.82, rays: 0.5, glowK: 0.8,
-  track: '#1f242e', edge: '#ffffff', glow: '#ff7b3a', pad: '#22d8ff', prop: '#e9edf0', rock: '#8a857c', dust: '#c8b890', deckMirror: 0.5, deckRough: 0.34, deckGlint: 0.6, streak: '#ffffff',
-  ambient: { color: '#fffbe0', size: 0.08, count: 300, drift: [2, 0.4, 1], twinkle: 1, glow: 1, box: 100 }, // seeds on the wind
-  ui: '#103a70', ink: '#f5fbff', accent: '#ff7b3a', on: '#2a0d00',
-};
+export const look = LOOKS.earth;
 const LAKE = 6;
 
 export function build(w, kit) {

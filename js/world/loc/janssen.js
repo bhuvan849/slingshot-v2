@@ -4,18 +4,9 @@
 // crust has set into a shelf of black glass that mirrors the star, the crystals and the glow.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth, clamp, lerp } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#0a0407', mid: '#2a0b10', hor: '#a83c18', low: '#3a0d08',
-  sun: '#ffb478', sunDir: [-0.9, 0.2, -0.38], sunK: 2, amb: 0.85, skyFill: '#3e1b28', groundFill: '#7e2c13',
-  stars: 0.14, haze: 0.22, disc: 0.15, cloud: 0.6, cloudc: '#4c1f1b',
-  fog: 0.00048, fogc: '#3d140f', fogY: 25, fogH: 0.015, envK: 0.55, expo: 1,
-  // a dark deck with a cool edge reads against any amount of glow
-  track: '#121016', edge: '#6fe6ff', glow: '#7deaff', pad: '#b8ff6a', deckMirror: 0.6, deckRough: 0.6, // satin: the star is low and often dead ahead
-  prop: '#2a1c22', rock: '#1d1519', wash: '#ff9450', accent: '#6fe6ff',
-  ambient: { color: '#ff8a3a', size: 0.16, count: 1000, drift: [2.5, 5, 1], twinkle: 1, glow: 2.4, box: 150 }, // embers on the updraught
-  ui: '#3d0e12', ink: '#fff0d8', on: '#04222a',
-};
+export const look = LOOKS.janssen;
 
 const V3 = THREE.Vector3;
 const LAVA = 13; // level of the sea of lava, and of the lakes

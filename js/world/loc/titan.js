@@ -2,14 +2,9 @@
 // everything is wet: lit towers crowd the deck on both sides, signs hang over it, traffic streams overhead, and the
 // sea and the road give all of it back.
 import * as THREE from 'three';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#0d0a1c', mid: '#43202f', hor: '#e07a3a', low: '#2a1420', sun: '#ffb070', sunDir: [0.62, 0.2, -0.62], sunK: 1.7, amb: 0.95, skyFill: '#7a4a78', groundFill: '#1d3a4a',
-  stars: 0.1, haze: 0.5, cloud: 0.55, cloudc: '#a8553a', disc: 0.15, fog: 0.0008, fogc: '#6b3038', fogY: 4, fogH: 0.009, envK: 0.95, expo: 1.02, glowK: 1.15,
-  track: '#0b0d15', edge: '#1fe3ff', glow: '#1fe3ff', pad: '#ffe14a', prop: '#1c2030', rock: '#3a2c30', wash: '#c98a6a', deckMirror: 0.72, deckRough: 0.25, railShine: 1.3, streak: '#ffd9c0',
-  ambient: { color: '#ffd2a8', size: 0.12, count: 800, drift: [1.5, -11, 1], twinkle: 0, glow: 1.5, box: 120 }, // methane rain falls slowly here, in big drops
-  ui: '#2a1434', ink: '#fdf0e2', accent: '#ff4fa0', on: '#22000f',
-};
+export const look = LOOKS.titan;
 const NEON = ['#1fe3ff', '#ff4fa0', '#ffb53a', '#8a6bff'];
 
 export function build(w, kit) {

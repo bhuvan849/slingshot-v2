@@ -3,14 +3,9 @@
 // creatures the size of airships graze between them.
 import * as THREE from 'three';
 import { noise2 } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#24101e', mid: '#8c4630', hor: '#f7cf98', low: '#5c2014', sun: '#ffe6c0', sunDir: [0.58, 0.4, -0.62], sunK: 2.9, amb: 1.05, skyFill: '#e0a070', groundFill: '#a04024',
-  stars: 0.35, haze: 0.4, cloud: 0.55, cloudc: '#f0cfa0', disc: 0.3, fog: 0.00022, fogc: '#d08a58', fogY: -200, fogH: 0.004, envK: 0.9, expo: 0.92, rays: 0.5,
-  track: '#17100f', edge: '#fff2da', glow: '#ffc76a', pad: '#3fe4ff', prop: '#e8d8c0', rock: '#a8674a', dust: '#ecc296', deckMirror: 0.68, deckRough: 0.25, deckGlint: 0.8, streak: '#ffe9cc',
-  ambient: { color: '#ffe2b8', size: 0.13, count: 560, drift: [12, -3, 6], twinkle: 0, glow: 1.3, box: 130 },
-  ui: '#4c1a10', ink: '#fff3e2', accent: '#ff8a4a', on: '#260a00',
-};
+export const look = LOOKS.jupiter;
 
 export function build(w, kit) {
   const { C, hdr } = kit, T = THREE, V = T.Vector3, lp = w.loop, sun = new V(...look.sunDir).normalize();

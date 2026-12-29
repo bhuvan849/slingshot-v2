@@ -1,14 +1,9 @@
 // Vela, Lighthouse: a circuit round a neutron star, twenty kilometres of dead sun spinning so fast that its two beams
 // sweep the road like a lighthouse. Its magnetic field shows as threads of light; pulses run out along the plane below.
 import * as THREE from 'three';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#04020e', mid: '#0d0628', hor: '#2c0d4c', low: '#0b0420', sun: '#dfe0ff', sunDir: [0.1, 0.5, -0.86], sunK: 2.2, amb: 0.9, skyFill: '#5a4ac0', groundFill: '#8a2a90',
-  stars: 1.3, band: 0.5, neb: 0.34, nebc: '#7a1f9c', nebc2: '#1c55c8', haze: 0.1, disc: 0, fog: 0.00012, fogc: '#1a0a38', envK: 1.15, expo: 1, rays: 0, glowK: 1.1, posterSky: '#7a2aa0',
-  track: '#0a0716', edge: '#b88aff', glow: '#a66bff', pad: '#45f0ff', prop: '#2a2340', rock: '#33294e', deckMirror: 0.8, deckRough: 0.18, deckMetal: 0.45, deckGlint: 1, accent: '#ff5fd2', streak: '#dcc8ff',
-  ambient: { color: '#d9b8ff', size: 0.13, count: 460, drift: [0.5, 0.1, 0.4], twinkle: 1, glow: 2, box: 160 },
-  ui: '#1d1040', ink: '#f6efff', on: '#23001a',
-};
+export const look = LOOKS.pulsar;
 
 export function build(w, kit) {
   const { C, hdr } = kit, T = THREE, V = T.Vector3, lp = w.loop; kit.sky(w, look);

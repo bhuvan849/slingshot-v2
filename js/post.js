@@ -6,19 +6,23 @@
 // fewer pixels, then by dropping a tier.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { NOISE } from './world/kit.js';
+import { NOISE, lean } from './world/kit.js';
 import { warmDepths } from './world/batch.js';
 import { warmSky } from './world/world.js';
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const mat = (uniforms, fragmentShader, p = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...p });
-const buffer = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
+const deep = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o }), buffer = (o) => lean.of(deep(o));
 // the most pixels each tier may draw, in millions: a big or very dense screen is drawn a little under its own resolution
 const BUDGET = [0.75, 1.0, 2.6], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
 
 export class Post {
   constructor(canvas, cam, touch) {
-    const gl = (this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
+    // The page never shows through the picture and nothing solid is drawn straight to the screen, so the screen's own buffer
+    // needs neither transparency (the browser would blend the whole page every frame) nor depth.
+    const context = canvas.getContext('webgl2', { alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'high-performance' }) || undefined;
+    const gl = (this.gl = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
+    { const c = gl.getContext(); lean.on = touch && gl.extensions.has('EXT_color_buffer_float') && Math.max(0, ...c.getInternalformatParameter(c.RENDERBUFFER, c.R11F_G11F_B10F, c.SAMPLES)) >= 2; }
     // At the rim of a triangle the smoothing of edges asks for colours a hair outside it, where something that runs from
     // 0 to 1 can come out just under 0. A power or a root of that is no number at all, and shows as a string of black
     // dots along the edge (on real graphics chips; the software one hides it). So in every shader both start from 0.
@@ -84,7 +88,10 @@ export class Post {
         vec2 sh=(vUv-vec2(.5,.27))*vec2(uAspect*.95,1.55);float keep=smoothstep(.16,.42,length(sh));
         float amt=uBlur*.115*smoothstep(.16,.95,r)*keep;vec2 f=d*uCA*.016*smoothstep(.25,1.,r);vec3 c;
         #if TAPS > 1
-        if(amt>.0006){c=vec3(0.);for(int i=0;i<TAPS;i++){float k=(float(i)+j)/float(TAPS);vec2 uv=at-d*amt*k;c+=min(vec3(texture2D(t,uv-f).r,texture2D(t,uv).g,texture2D(t,uv+f).b),vec3(12.));}c/=float(TAPS);}
+        // (inside a quarter of the height from the centre f is nothing, so one look does for all three colours)
+        if(amt>.0006&&r<=.25){c=vec3(0.);for(int i=0;i<TAPS;i++)c+=min(texture2D(t,at-d*amt*(float(i)+j)/float(TAPS)).rgb,vec3(12.));c/=float(TAPS);}
+        else if(amt>.0006){c=vec3(0.);for(int i=0;i<TAPS;i++){float k=(float(i)+j)/float(TAPS);vec2 uv=at-d*amt*k;c+=min(vec3(texture2D(t,uv-f).r,texture2D(t,uv).g,texture2D(t,uv+f).b),vec3(12.));}c/=float(TAPS);}
+        else if(r<=.25)c=texture2D(t,at).rgb;
         else c=vec3(texture2D(t,at-f).r,texture2D(t,at).g,texture2D(t,at+f).b);
         #else
         c=texture2D(t,vUv).rgb;
@@ -112,8 +119,8 @@ export class Post {
   }
   build() {
     this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.aoA?.dispose(); this.aoC?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: this.q > 1 }); // (only High looks at the depth afterwards)
-    if (this.q > 1) { this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = buffer({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = buffer(); } else this.aoA = this.aoC = null;
+    this.rt = buffer({ depthBuffer: true, samples: SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: this.q > 1 }); // (only High looks at the depth afterwards)
+    if (this.q > 1) { this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = deep({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = deep(); } else this.aoA = this.aoC = null;
     this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 1 ? buffer() : null;
     this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 1 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
   }
@@ -176,7 +183,10 @@ export class Post {
     for (const [x, y, z] of [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0.01], [0, -1, 0.01]]) { c.lookAt(at.copy(c.position).add({ x, y, z })); c.updateMatrixWorld(); if (!z || z === -1) world.prerender(gl, c); gl.setRenderTarget(rt); gl.render(world.scene, c); }
     gl.setRenderTarget(cur);
   }
-  pass(m, to) { this.quad.material = m; this.gl.setRenderTarget(to); this.quad.render(this.gl); }
+  // A phone's graphics chip works in small tiles, and copies each one from memory before drawing and back after. drop() says
+  // which of that is not worth keeping: what a pass is about to paint over, and depth and spare samples once they are used.
+  drop(where, ...what) { const c = this.gl.getContext(); c.invalidateFramebuffer(c[where], what.map((k) => c[k])); }
+  pass(m, to) { this.quad.material = m; this.gl.setRenderTarget(to); if (to) this.drop('FRAMEBUFFER', 'COLOR_ATTACHMENT0'); this.quad.render(this.gl); }
   // world: the active World; lens: CameraDirector.lens; inset: { cam, rect: [x, y, w, h] in CSS px from the top-left } or null
   render(world, lens, expo, inset) {
     const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear; (this.view ||= []).splice(0, 3, world, lens, expo);
@@ -184,7 +194,7 @@ export class Post {
     // shadows are drawn another way (main.js), so nothing in it moves.
     gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || (world.frame & 1) === 1); // (not in the frames that redraw a sea's mirror)
     world.scene.matrixWorldAutoUpdate = false; world.scene.updateMatrixWorld(); // where everything is: once for the frame, not again for every mirror and shadow
-    world.prerender(gl, cam); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); gl.autoClear = false;
+    world.prerender(gl, cam); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); if (this.rt.samples > 0) this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
     const pp = cam.projectionMatrix.elements, ao = this.aoA && !world.veiled ? 1 : 0; if (ao) { // depth d in 0..1 back to metres: z = a / (b - d)
       const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.w, 1 / this.h); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = ao * 0.85; u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
     // glow
@@ -202,7 +212,7 @@ export class Post {
     u.uFocus.value.set(lens.fx, lens.fy); if (lens.heat) u.uHeat.value.copy(lens.heat); u.uT.value = world.u.uT.value % 100; u.uAspect.value = this.w / this.h; u.toneMappingExposure.value = gl.toneMappingExposure = expo ?? 0.85; this.pass(this.fin, null); gl.autoClear = auto;
     if (inset && this.q > 0) { // rear view: a small picture of its own, put over the big one. (Into a buffer first: drawn straight to the screen, every surface in the world would need a second program just for this.)
       const [x, y, w, h] = inset.rect, H = innerHeight, r = (this.rearRT ||= buffer({ depthBuffer: true, samples: 2, resolveDepthBuffer: false })), W2 = Math.max(2, Math.round((w * this.w) / innerWidth)), H2 = Math.max(2, Math.round((h * this.w) / innerWidth)); if (r.width !== W2 || r.height !== H2) r.setSize(W2, H2);
-      inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); world.glance?.(inset.cam); gl.setRenderTarget(r); gl.render(world.scene, inset.cam); gl.autoClear = false;
+      inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); world.glance?.(inset.cam); gl.setRenderTarget(r); gl.render(world.scene, inset.cam); this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
       this.copy.uniforms.t.value = r.texture; this.copy.uniforms.toneMappingExposure.value = gl.toneMappingExposure; gl.setRenderTarget(null); gl.setScissorTest(true); gl.setScissor(x, H - y - h, w, h); gl.setViewport(x, H - y - h, w, h); this.pass(this.copy, null); gl.setScissorTest(false); gl.setViewport(0, 0, innerWidth, H); gl.autoClear = auto;
     }
   }

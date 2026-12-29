@@ -2,14 +2,9 @@
 // upright like a hoop, and everything out here lies down with it: needles of ice grow sideways, stations are built
 // sideways, and the road rolls over and over until up is only a habit.
 import * as THREE from 'three';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#03131c', mid: '#0e4a58', hor: '#8fe8dc', low: '#0a3a48', sun: '#bff5ea', sunDir: [-0.52, 0.36, -0.72], sunK: 2.6, amb: 1, skyFill: '#7adcd4', groundFill: '#2a7f92',
-  stars: 1, band: 0.3, haze: 0.22, aurora: 0.4, aurc: '#4affd0', aurc2: '#ff7ad8', disc: 0.4, fog: 0.00016, fogc: '#5cc0bc', fogY: -140, fogH: 0.005, envK: 1, expo: 0.98, rays: 0.4,
-  track: '#0a1c22', edge: '#ecfffb', glow: '#ff8ad2', pad: '#ffe14a', prop: '#dcefee', rock: '#3a6a74', dust: '#d4fff6', deckMirror: 0.74, deckRough: 0.2, deckGlint: 1, streak: '#e2fff8',
-  ambient: { color: '#e4fff8', size: 0.12, count: 460, drift: [8, 0.3, 2], twinkle: 1, glow: 1.8, box: 140 },
-  ui: '#0a3f4a', ink: '#f0fffc', accent: '#ff8ad2', on: '#2c0019',
-};
+export const look = LOOKS.uranus;
 
 export function build(w, kit) {
   const { C, hdr } = kit, T = THREE, V = T.Vector3, lp = w.loop, sun = new V(...look.sunDir).normalize(), mid = new T.Box3().setFromPoints(lp.P).getCenter(new V());

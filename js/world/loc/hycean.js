@@ -3,23 +3,13 @@
 // stacks rise out of it; cumulus towers stand all round the horizon.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth, lerp, clamp, rng } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2;
 const SEA = -5.5; // sea level. The banked entry to the bowl dips to -4.5, so the water lies just under the lowest edge of the deck.
-const SUN_A = [0.82, 0.42, -0.4], SUN_B = [0.95, 0.17, -0.14]; // both low over the water beyond the arch (the larger just high enough to warm the beaches)
+const SUN_A = LOOKS.hycean.sunDir, SUN_B = [0.95, 0.17, -0.14]; // both low over the water beyond the arch (the larger just high enough to warm the beaches)
 
-export const look = {
-  top: '#1253b4', mid: '#3d99df', hor: '#a6d6ea', low: '#2c7fb0',
-  sun: '#fff0cf', sunDir: SUN_A, sunK: 2.7, amb: 0.7, skyFill: '#8fbfe8', groundFill: '#a9b9ad',
-  stars: 0, haze: 0.25, disc: 0.2, // (no cloud from the sky shader: the cumulus towers are built below)
-  fog: 0.00016, fogc: '#a9d6e8', fogY: 0, fogH: 0.006, envK: 0.8, expo: 0.84,
-  // the deck is white ceramic: pale grey paint reads as white in this light without flaring, and a good share of
-  // mirror lets it pick up the sky, the clouds and the colour of the water beside it
-  track: '#aab3bb', edge: '#ff5a6e', glow: '#ff5a6e', pad: '#ffac1c', prop: '#eef2f4', rock: '#d9c7a8', wash: '#d8eef5',
-  deckMirror: 0.5, deckRough: 0.38, deckMetal: 0,
-  ambient: { color: '#ffd3dc', size: 0.16, count: 240, drift: [2.2, 0.25, 1.1], twinkle: 0.4, glow: 1.1, box: 130 }, // petals on the wind
-  ui: '#0d3b66', ink: '#fdf6e3', accent: '#ff5f6d', on: '#2b0508',
-};
+export const look = LOOKS.hycean;
 const CORAL = ['#ff5a5e', '#ff8fb3', '#ffa23a', '#9a6bdc', '#ffe3b8'];
 
 // ------------------------------------------------------------------------------------------------ shapes

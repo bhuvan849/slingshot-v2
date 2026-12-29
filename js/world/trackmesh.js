@@ -60,7 +60,7 @@ export function buildTrack(w, opt) {
       float dkScuff = smoothstep(.5, .78, ns(vec3(dks * .16, dkx * .24, 13.))) * exp(-pow(dkx / max(dkw * .42, 1.), 2.));
       dkc *= 1. - .055 * dkScuff; // faint, broken-in racing line through the middle of the deck
       float dkWet = fb(vec3(vWp.xz * .028, 4.)); dkPud = smoothstep(.40, .33, dkWet) * uGrime.x; // water stands where the road is slickest
-      dkDust = smoothstep(.5, .95, ns(vec3(dkx * .16, dks * .035, 5.)) * .55 + ns(vec3(dkx * .9, dks * .16, 7.)) * .3 + .42 * pow(dka / dkw, 4.)) * uGrime.y * (1. - dkPud); // dust combed along the road by passing ships, deeper at the edges
+      dkDust = uGrime.y == 0. ? 0. : smoothstep(.5, .95, ns(vec3(dkx * .16, dks * .035, 5.)) * .55 + ns(vec3(dkx * .9, dks * .16, 7.)) * .3 + .42 * pow(dka / dkw, 4.)) * uGrime.y * (1. - dkPud); // dust combed along the road by passing ships, deeper at the edges
       dkc = mix(dkc, uDustC * (.75 + .4 * hs(floor(vWp * 9.))), dkDust * .7); dkc *= 1. - .3 * dkPud;
       float dkNear = smoothstep(.09, .02, dfw); if (dkNear > 0.) { float ln = dkx * 7. + dks * .02 * (hs(vec3(floor(dks / 31.), 1., 1.)) - .5); float sc = step(.93, hs(vec3(floor(ln), floor(dks / 13. + hs(vec3(floor(ln), 2., 2.)) * 9.), 3.))) * smoothstep(.5, .1, abs(fract(ln) - .5)) * step(.45, ns(vec3(dks * .3, ln, 1.))); dkc += (.05 + .3 * dkc) * sc * dkNear * (1. - dkPud); } // fine scratches down the road
       dkSeam = smoothstep(.09 + dfs, .02, abs(mod(dks + 7., 14.) - 7.)) + smoothstep(.07 + dfw, .015, abs(mod(dkx + dkw + dkw * .1667, dkw * .3334) - dkw * .1667));

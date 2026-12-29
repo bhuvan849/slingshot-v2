@@ -2,15 +2,10 @@
 // and throw the light at the tops of tall towers, which blaze; everything else is black sky and long shadow.
 import * as THREE from 'three';
 import { fbm2, noise2, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-const SUN = [0.06, 0.125, -1];
-export const look = {
-  top: '#010103', mid: '#05040a', hor: '#1d1210', low: '#0a0706', sun: '#ffe2ae', sunDir: SUN, sunK: 4.4, amb: 0.8, skyFill: '#6b5a52', groundFill: '#a8683a',
-  stars: 1.1, band: 0.35, haze: 0.06, disc: 0, fog: 0, fogc: '#000000', envK: 1.05, expo: 1.05, rays: 0.35, glowK: 0.8, posterSky: '#8a4a1c',
-  track: '#101015', edge: '#ffcf5a', glow: '#ffbe3d', pad: '#35e0ff', prop: '#8b8580', rock: '#6f665f', dust: '#a59a8c', wash: '#8d8071', deckMirror: 0.8, deckRough: 0.2, deckSpec: 0.25, deckGlint: 0.9, streak: '#ffe9c4',
-  ambient: { color: '#ffdf9e', size: 0.1, count: 360, drift: [0.6, 0.5, 2], twinkle: 1, glow: 1.6, box: 150 },
-  ui: '#2b1a12', ink: '#fff3df', accent: '#ffb52e', on: '#231200',
-};
+const SUN = LOOKS.mercury.sunDir;
+export const look = LOOKS.mercury;
 
 export function build(w, kit) {
   const { C, hdr } = kit, T = THREE, V = T.Vector3, lp = w.loop, sun = new V(...SUN).normalize();
@@ -26,7 +21,7 @@ export function build(w, kit) {
     height: (x, z, d) => { const u = f.u(x, z), cliff = smooth(0.25, 0.3, u) * (1 - smooth(0.42, 0.47, u)); return fbm2(x * 0.0018, z * 0.0018) * 120 - 44 + crater(x, z, 620, 210) + crater(x + 91, z - 47, 190, 62) + cliff * smooth(40, 210, d) * (x < -860 ? 190 : -40); },
     uniforms: { uA: { value: C('#4c443e') }, uB: { value: C('#9a8d7e') }, uG: { value: C('#c98d4a') } }, fpars: 'uniform vec3 uA, uB, uG;',
     color: 'float a = fb(vec3(vWp.xz * .012, 1.)), b = ns(vec3(vWp.xz * .5, 3.)); vec3 c = mix(uA, uB, smoothstep(.3, .75, a)); c *= .8 + .35 * b; c = mix(c, uG, smoothstep(.62, .8, fb(vec3(vWp.xz * .004, 8.))) * .35); diffuseColor.rgb = c;',
-    normal: '{ float e = .9; vec3 p = vec3(vWp.xz * .35, 1.); float n0 = fb(p), nx = fb(p + vec3(e * .35, 0., 0.)), nz = fb(p + vec3(0., e * .35, 0.)); float fd = smoothstep(420., 40., length(vWp - cameraPosition)); normal = normalize(normal - mat3(viewMatrix) * vec3(nx - n0, 0., nz - n0) * 1.3 * fd); }' });
+    normal: '{ float fd = smoothstep(420., 40., length(vWp - cameraPosition)); if (fd > 0.) { float e = .9; vec3 p = vec3(vWp.xz * .35, 1.); float n0 = fb(p), nx = fb(p + vec3(e * .35, 0., 0.)), nz = fb(p + vec3(0., e * .35, 0.)); normal = normalize(normal - mat3(viewMatrix) * vec3(nx - n0, 0., nz - n0) * 1.3 * fd); } }' });
 
   // ---- heliostats: two thousand mirrors on tall posts, each turned to the towers, so that coming down the road you see
   // their faces full of dawn

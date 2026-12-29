@@ -7,14 +7,9 @@
 // the thin photon ring, and the star field behind pulled into arcs, and it is right from every point of the lap.
 import * as THREE from 'three';
 import { fbm2, smooth } from '../../util.js';
+import { LOOKS } from '../looks.js';
 
-export const look = {
-  top: '#020308', mid: '#05060d', hor: '#150b0a', low: '#040306', sun: '#ffd9ae', sunDir: [0, 0.3, -0.95], sunK: 2.6, amb: 0.9, skyFill: '#1c2a44', groundFill: '#9a4416',
-  stars: 1.25, band: 0, neb: 0, haze: 0, disc: 0, fog: 0.00016, fogc: '#2a1208', fogY: 20, fogH: 0.006, envK: 1, expo: 1,
-  track: '#0b0c12', edge: '#8fe4ff', glow: '#62d2ff', pad: '#45f2b4', prop: '#3c3a44', rock: '#4a4038', deckRough: 0.16, deckMetal: 0.55, deckMirror: 0.85,
-  ambient: { color: '#ffb36b', size: 0.15, count: 420, drift: [0.4, -0.1, 0.3], twinkle: 1, glow: 2.2, box: 150 },
-  ui: '#1b1118', ink: '#fdf3e6', accent: '#ff9a3c', on: '#1e0b00',
-};
+export const look = LOOKS.horizon;
 
 // ------------------------------------------------------------------------------------------------ the hole
 // Lengths in the shaders are in units of RS, the hole's Schwarzschild radius, so the physics reads as in a textbook:
