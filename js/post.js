@@ -163,7 +163,7 @@ export class Post {
   pass(m, to) { this.quad.material = m; this.gl.setRenderTarget(to); this.quad.render(this.gl); }
   // world: the active World; lens: CameraDirector.lens; inset: { cam, rect: [x, y, w, h] in CSS px from the top-left } or null
   render(world, lens, expo, inset) {
-    const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear;
+    const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear; (this.view ||= []).splice(0, 3, world, lens, expo);
     // One shadow pass, shared by the mirrors and the main view. On a phone it is made every second frame: there the ships' own
     // shadows are drawn another way (main.js), so nothing in it moves.
     this.tock = !this.tock; gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || this.tock);
@@ -196,11 +196,19 @@ export class Post {
     this.sum += raw; if (++this.n < 40) return; const ms = (this.sum / this.n) * 1000; this.sum = this.n = 0;
     if (ms < 19) { this.slow1 = 0; this.tries = 0; this.last = 0; if (ms < 17.4 && this.k < 1 && ++this.good > 14 && !this.upOnce) { this.upOnce = true; this.good = 0; this.k = Math.min(1, this.k + 0.14); this.size(); this.wait = 0.4; } return; }
     this.good = 0; if (++this.slow1 < (ms > 24 ? 1 : 2)) return; this.slow1 = 0;
+    if (this.own() < 16) { this.wait = 8; this.last = 0; return; } // the picture is quick enough: something else holds the rate down, and a plainer picture would not help
     if (Math.abs(ms - 33.4) < 1.2 && this.last && Math.abs(ms - this.last) < 1.2 && ++this.tries >= 2) { this.capped = true; this.k = 1; this.size(); return; }
     this.last = ms; this.wait = 0.5;
     if (this.k > 0.72) { this.k = Math.max(0.7, this.k * Math.max(0.78, Math.sqrt(16 / ms))); this.size(); } else if (this.q > 0) { this.lowered = true; this.k = 0.86; this.setTier(this.q - 1); } else if (this.k > 0.56) { this.k = 0.55; this.size(); }
   }
   slow1 = 0;
+  // How long the picture on screen really takes to draw, in milliseconds: drawn twice more and waited for, the better of the two. A battery saver
+  // or a browser that holds pages at 30 frames a second makes every frame look slow; this tells the two apart.
+  own() {
+    if (!this.view) return 1e9; const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), wait = () => { gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); };
+    const once = () => { const t = performance.now(); this.render(...this.view, null); wait(); return performance.now() - t; };
+    wait(); return Math.min(once(), once());
+  }
   // average milliseconds a frame of the current view costs on the GPU
   bench(world, lens, n = 30) {
     const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), frames = Math.max(4, n | 0), samples = [], f = () => { this.render(world, lens, 1, null); gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); };
