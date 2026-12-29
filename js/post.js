@@ -19,6 +19,11 @@ const BUDGET = [0.75, 1.0, 2.6], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (be
 export class Post {
   constructor(canvas, cam, touch) {
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
+    // At the rim of a triangle the smoothing of edges asks for colours a hair outside it, where something that runs from
+    // 0 to 1 can come out just under 0. A power or a root of that is no number at all, and shows as a string of black
+    // dots along the edge (on real graphics chips; the software one hides it). So in every shader both start from 0.
+    { const c = gl.getContext(), put = c.shaderSource.bind(c), SAFE = '#define pow(a,b) pow(max(a,0.),b)\n#define sqrt(a) sqrt(max(a,0.))\n';
+      c.shaderSource = (s, t) => { const m = [...t.matchAll(/^#(version|extension)[^\n]*\n/gm)].pop(), i = m ? m.index + m[0].length : 0; put(s, t.slice(0, i) + SAFE + t.slice(i)); }; }
     gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 0.85; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
     // Solid things nearest first, by kind: ships, the road, structures, then the land under it all, then water. What is
     // hidden is then thrown away before its light is worked out. Within a kind, by material, to save switching.

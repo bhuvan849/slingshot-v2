@@ -28,6 +28,7 @@ const LOCAL = {
   rings: [['sat', 70, 12, 60], ['pod', 48, 8, 30]], janssen: [['vent', 34, 6, 34], ['tank', 110, 10, 28]], horizon: [['sail', 62, 12, 54], ['pod', 60, 8, 30], ['lamp', 62, 3.5, 3.5]],
   trappist: [['bulb', 15, 4, 26], ['jelly', 46, 8, 40]], hycean: [['kite', 60, 9, 44], ['jelly', 140, 10, 30]], belt: [['pod', 34, 8, 34], ['sat', 95, 14, 60], ['lamp', 66, 3.5, 3.5]], nebula: [['jelly', 28, 8, 60], ['sat', 160, 14, 50]],
   titan: [], mercury: [['pod', 120, 9, 24]], neptune: [['kite', 95, 10, 44]], pulsar: [['sail', 90, 14, 50]],
+  sun: [['pod', 110, 9, 26]], venus: [['vent', 60, 7, 34], ['tank', 90, 9, 28], ['lamp', 64, 3.5, 3.5]], earth: [['kite', 110, 10, 44], ['lamp', 60, 3.5, 3.5]], jupiter: [['kite', 100, 12, 46], ['pod', 90, 9, 28]], uranus: [['sat', 110, 14, 56]], pluto: [['heater', 80, 7, 24], ['dish', 170, 16, 40], ['lamp', 66, 3.5, 3.5]],
 };
 const ADS = ['HALLEY FUELS', 'KUIPER ICE', 'ORBITAL TEA', 'NOVA TYRES', 'PERSEID AIR', 'LONG DAY SOLAR', 'TYCHO TOOLS', 'WARP & WEFT'];
 

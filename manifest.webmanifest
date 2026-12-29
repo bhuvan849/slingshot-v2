@@ -1,7 +1,7 @@
 {
   "name": "Slingshot space racer",
   "short_name": "Slingshot",
-  "description": "Race anti-gravity ships across fourteen worlds, alone or with friends.",
+  "description": "Race anti-gravity ships across twenty worlds, alone or with friends.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

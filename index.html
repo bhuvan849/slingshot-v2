@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Slingshot space racer</title>
-<meta name="claude:search" content="Slingshot is a multiplayer 3D racing game in the browser. Pilots pick one of eight ships and race anti-gravity circuits across fourteen worlds: the Moon, Mars, Mercury, Titan, Europa, Saturn's rings, Neptune, a lava planet, a pulsar, a black hole, a jungle world, an ocean world, the asteroid belt and a nebula. Routes link several worlds with light-speed jumps, and some stretches are free flight through open space. Drift, ride half-pipes, skim gravity wells, and use wormholes, comets and shields. Looks like retro space travel posters. Similar to futuristic racers such as F-Zero and Wipeout, or a kart racer in space.">
+<meta name="claude:search" content="Slingshot is a multiplayer 3D racing game in the browser. Pilots pick one of eight ships and race anti-gravity circuits across twenty worlds: the Sun, every planet from Mercury to Pluto, the Moon, Titan, Europa, a lava planet, a pulsar, a black hole, a jungle world, an ocean world, the asteroid belt and a nebula. Routes link several worlds with light-speed jumps, and some stretches are free flight through open space. Drift, ride half-pipes, skim gravity wells, and use wormholes, comets and shields. Looks like retro space travel posters. Similar to futuristic racers such as F-Zero and Wipeout, or a kart racer in space.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0d1c">
 <link rel="icon" type="image/png" href="icons/192.png">
@@ -23,9 +23,11 @@
 <link rel="modulepreload" href="js/audio.js">
 <link rel="modulepreload" href="js/bank.js">
 <link rel="modulepreload" href="js/camera.js">
+<link rel="modulepreload" href="js/career.js">
 <link rel="modulepreload" href="js/cinema.js">
 <link rel="modulepreload" href="js/courses.js">
 <link rel="modulepreload" href="js/fx.js">
+<link rel="modulepreload" href="js/ghost.js">
 <link rel="modulepreload" href="js/net.js">
 <link rel="modulepreload" href="js/physics.js">
 <link rel="modulepreload" href="js/post.js">
@@ -53,6 +55,7 @@
   <button id="fresh" class="ghost" hidden>New version ready. Load it</button>
   <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><p id="cBest"></p></section>
   <nav id="picks" aria-label="Set up the race">
+    <button data-open="career"><b>Career</b><span id="vCareer"></span></button>
     <button data-open="track"><b>Track</b><span id="vTrack"></span></button>
     <button data-open="ship"><b>Ship</b><span id="vShip"></span></button>
     <button data-open="race"><b>Rules</b><span id="vRace"></span></button>
@@ -61,16 +64,25 @@
   <aside id="panel" aria-labelledby="pTitle" hidden>
     <header><h2 id="pTitle"></h2><button id="pDone" class="big">Done</button></header>
     <section id="pane-track" hidden><p id="tInfo"></p><h3 id="rtL">Routes</h3><div id="routes" class="rack" role="group" aria-labelledby="rtL"></div><h3 id="wdL">Single worlds</h3><div id="worlds" class="rack" role="group" aria-labelledby="wdL"></div></section>
+    <section id="pane-career" hidden>
+      <p id="mCount"></p>
+      <div id="cups" role="group" aria-label="Cups"></div>
+      <ol id="cupTracks"></ol>
+      <p id="cupNote"></p>
+      <div class="row"><button id="cupGo" class="big">Start cup</button><button id="cupNew" class="ghost">Start over</button></div>
+    </section>
     <section id="pane-ship" hidden>
       <div id="shipHead"><b id="shipName"></b><span id="shipNote"></span></div>
       <div id="ships" role="group" aria-label="Ship"></div>
       <div id="colors" role="group" aria-label="Ship colour"></div>
+      <div class="opt"><h3>Paint</h3><div class="seg" id="skins" role="group" aria-label="Paint"></div><p id="skinNote" role="status"></p></div>
       <div id="stats"></div>
     </section>
     <section id="pane-race" hidden>
+      <div class="opt"><h3>Race type</h3><div class="seg" id="kindSeg"></div><p id="trialNote" hidden>You against the clock: no rivals and no items. On a single world your best lap flies beside you as a ghost.</p></div>
       <div class="opt"><h3>Laps</h3><div class="seg" id="laps"></div></div>
-      <div class="opt"><h3>Rival ships</h3><div class="seg" id="bots"></div></div>
-      <div class="opt"><h3>Rival skill</h3><div class="seg" id="skill"></div></div>
+      <div class="opt vs"><h3>Rival ships</h3><div class="seg" id="bots"></div></div>
+      <div class="opt vs"><h3>Rival skill</h3><div class="seg" id="skill"></div></div>
     </section>
     <section id="pane-grid" hidden>
       <div><label for="pilot">Your pilot name</label><input id="pilot" maxlength="16" autocomplete="off" spellcheck="false"></div>
@@ -84,7 +96,7 @@
 <div id="hud" hidden>
   <div id="rank"><b>1</b><span>of 6</span></div>
   <ol id="board"></ol>
-  <div id="lap"><div class="plate"><b>Lap 1 of 3</b><span id="clock">0:00.00</span></div><div id="prog"><i></i></div><div id="route"></div></div>
+  <div id="lap"><div class="plate"><b>Lap 1 of 3</b><span id="clock">0:00.00</span></div><div id="prog"><i></i></div><div id="split"><b id="splitB"></b><span id="splitT"></span></div><div id="route"></div></div>
   <div id="rear" hidden><span>Behind you</span></div>
   <div id="tools"><button id="camBtn" aria-label="Change camera"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM15 11l6-4v10l-6-4z" fill="currentColor"/></svg></button><button id="menu" aria-label="Race menu"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor"/></svg></button></div>
   <canvas id="map" width="320" height="320"></canvas>
@@ -104,7 +116,7 @@
 <button id="card"><span id="cardPlace"></span><b id="cardName"></b><span id="cardLaps"></span><small id="cardSkip">Tap or press Space to skip</small></button>
 <div id="filmBar"><b id="filmTag">Replay</b><label id="lensL">Lens <input id="lensR" type="range" min="14" max="90" value="44"></label><div class="seg" id="looks" role="group" aria-label="Look"></div><button id="snap" class="big">Save photo</button><button id="filmPhoto" class="ghost">Photo mode</button><button id="filmX" class="ghost">Close</button></div>
 
-<div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Main menu</button></div></div></div>
+<div id="sheet" class="over" hidden><div><h2 id="rTitle">Results</h2><p id="rSub"></p><ul id="rNews" hidden></ul><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Main menu</button></div></div></div>
 <div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="set2" class="ghost">Settings</button><button id="photo" class="ghost">Photo mode</button><button id="leave" class="ghost">Leave race</button></div></div></div>
 <div id="set" class="over" hidden><div><h2>Settings</h2>
   <div class="list"><button id="gfxBtn"><b>Graphics</b><span id="vGfx"></span></button><button id="mute"><b>Sound</b><span id="vSnd"></span></button><button id="full"><b>Full screen</b><span id="vFull"></span></button><button id="help2"><b>How to fly</b><span>Controls and tips</span></button></div>
@@ -126,6 +138,8 @@
   <p>Your ship has weight. Brake into a bend and the nose digs in and turns harder; ask for too much and it slides. Heavy ships shove light ones, and a tap on the tail turns a rival round. Banked bends and half-pipe walls give you grip: carry speed through them. Skim the deck beside a small moon and its gravity slings you faster, but that side has no rail. Tuck in behind a ship to ride its wake. Land with the nose straight for a small kick. Violet rifts open and close on a timer and skip part of the lap.</p>
   <h3>Open space and light speed</h3>
   <p>Where the deck ends you are in free flight: follow the line of light, fly through the rings for a boost, dodge the asteroids. Shift does a barrel roll to the side. On a route, each circuit ends at a gate that takes you to the next world at light speed.</p>
+  <h3>Career, medals and ghosts</h3>
+  <p>A cup is a run of races against the same five rivals. Finish it in the top three to win a ship and open the next cup. Every track has a bronze, a silver and a gold lap time; medals earn new paint. Choose Time trial under Rules to fly alone, with your best lap beside you as a ghost.</p>
   <h3>Items</h3><ul id="itemList"></ul>
   <div class="row"><button id="helpX" class="big">Got it</button></div>
 </div></div>

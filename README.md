@@ -1,7 +1,7 @@
 # Slingshot
 
-A multiplayer space racing game for the browser: eight ships, fourteen worlds, routes that link them at light speed,
-stretches of free flight, and power-ups.
+A multiplayer space racing game for the browser: eight ships, twenty worlds (the Sun and every planet
+from Mercury to Pluto among them), routes that link them at light speed, stretches of free flight, and power-ups.
 
 **Play it:** https://bhuvan849.github.io/slingshot-v2/
 
@@ -12,7 +12,12 @@ stretches of free flight, and power-ups.
 - Controls: arrow keys or WASD, Shift to drift, Space to use an item, V to change the camera, C to look back,
   drag on the picture to look around.
   "How to fly" in the game has the rest. On a phone, use the on-screen controls.
-- The menu shows your ship, the track and Start. Track, Ship and Rules each open a panel of their own; Friends is at
+- Career: six cups, each a run of races against the same five rivals. Finish one in the top three to win a ship and open
+  the next. Three ships are there from the start.
+- Every track has a bronze, a silver and a gold lap time. Medals earn new paint: matt, chrome, aurora.
+- Time trial (under Rules) is you against the clock, with your best lap beside you as a ghost. Progress, lap times and
+  ghosts are kept in your own browser.
+- The menu shows your ship, the track and Start. Career, Track, Ship and Rules each open a panel of their own; Friends is at
   the top. Everything else is in Settings, which is also in the race menu: graphics, sound, full screen, camera view and Motion
   (Reduced turns off shake, blur and most of the lens movement).
 - Graphics has five presets: Auto, Low, Medium, High and Ultra. Auto tests the device once, picks a level to suit and
@@ -22,7 +27,7 @@ stretches of free flight, and power-ups.
 
 - Each race opens with a fly-past of the course (press Space or tap to skip it when you race alone). After the finish
   you can watch a replay of the best moments, and photo mode, in the race menu or a replay, saves a picture.
-- Every sound and all fourteen tunes are original: the game's own code makes them when it starts, so there are no
+- Every sound and all twenty tunes are original: the game's own code makes them when it starts, so there are no
   recordings or samples from anywhere else. Sound (in Settings) has separate volumes for
   music, effects and engines; M turns it all on or off.
 

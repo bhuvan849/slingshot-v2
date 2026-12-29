@@ -3,11 +3,21 @@
 import { clamp, mod } from './util.js';
 import { SHIPS, ASSIST, HOLD, hazardX, turnRate } from './physics.js';
 
-const A = {}, B = {};
+const A = {}, B = {}, D = {};
+// The rivals. Each one always turns up with the same ship and the same way of flying:
+//   drift  how keen it is to slide through bends for a boost (and how long it dares to hold the slide)
+//   draft  how much it likes to sit in the wake of the ship in front before it pulls out to pass
+//   push   whether it leans on whoever is beside it
+export const RIVALS = [
+  { name: 'Vesper', kind: 0, drift: 0.9, draft: 0.5, push: 0 }, { name: 'Okonkwo', kind: 6, drift: 0.35, draft: 0.4, push: 1 }, { name: 'Halley', kind: 3, drift: 0.7, draft: 1, push: 0 }, { name: 'Zubrin', kind: 1, drift: 0.2, draft: 0.8, push: 0.7 },
+  { name: 'Lacaille', kind: 4, drift: 1, draft: 0.2, push: 0 }, { name: 'Tycho', kind: 5, drift: 0.8, draft: 0.9, push: 0.3 }, { name: 'Perseid', kind: 2, drift: 0.6, draft: 0.6, push: 0 }, { name: 'Quill', kind: 7, drift: 1, draft: 0.5, push: 0.4 },
+];
+const KEEN = [0.25, 0.75, 1]; // how much of that each level of skill dares to use: cadet, pilot, ace
 const near = (d, s, L) => mod(d - s + L / 2, L) - L / 2;
 
 // lane: -1..1, the rival's preferred side of the deck. skill: about 0.9 (cadet) to 1 (ace).
-export function drive(p, T, t, lane, skill = 1) {
+// who: one of RIVALS. k: the level of skill, 0 to 2. all: every ship in the race.
+export function drive(p, T, t, lane, skill = 1, who = null, k = 1, all = null) {
   const lp = T.loops[p.sec], s = T.local(p.d, p.sec), L = lp.L;
   const look = clamp(p.vs * 0.5, 16, 70), a = lp.sample(s + look, A), n = lp.sample(s, B), lim = a.w - 4;
   // the racing line: inside of the bend, plus the rival's own lane
@@ -19,10 +29,16 @@ export function drive(p, T, t, lane, skill = 1) {
     tx = rx;
   }
   for (const q of lp.wells) { const k = Math.abs(near(s + 40, q.s, L)); if (k < q.len * 0.6) tx = q.side * a.w * (0.12 + 0.2 * skill * Math.abs(lane)); }
+  // the ships around: tuck in behind the one in front, then go round it on the side with more room; or lean on a neighbour
+  let busy = false;
+  if (who && all && p.inv <= 0) {
+    let q = 1e9, f = null; for (const e of all) { const b = e.p; if (b === p || b.sec !== p.sec || b.warp > 0 || b.hyp > 0 || b.fall > 0) continue; const dq = b.d - p.d, dx = b.x - p.x; if (dq > 3 && dq < 62 && dq < q && Math.abs(dx) < 9) { q = dq; f = b; } if (who.push * KEEN[k] > 0.3 && Math.abs(dq) < 4.5 && Math.abs(dx) > 3.4 && Math.abs(dx) < 8 && p.boost <= 0) tx = clamp(b.x, -lim, lim); }
+    if (f) { const pull = 11 + clamp(p.vs - f.vs, 0, 30) * 0.7; if (q < pull) { const side = f.x + 6 > lim ? -1 : f.x - 6 < -lim ? 1 : Math.abs(p.x - f.x) > 0.6 ? Math.sign(p.x - f.x) : f.x > 0 ? -1 : 1; tx = f.x + side * 6.4; busy = q < 9; } else if (Math.abs(a.kh) * p.vs * p.vs < 70) tx += (f.x - tx) * who.draft * KEEN[k] * 0.85; }
+  }
   // hazards have the last word: step round whatever will be in the way when the ship gets there
   for (const z of lp.hazards) {
     if (z.t === 'ice' || z.t === 'wind' || z.t === 'geyser') continue; const q = near(z.s, s, L);
-    if (q > 0 && q < 170) { const zx = hazardX(z, t + q / Math.max(40, p.vs)), room = z.r + 5; if (Math.abs(tx - zx) < room) {
+    if (q > 0 && q < 170) { const zx = hazardX(z, t + q / Math.max(40, p.vs)), room = z.r + 5; if (q < 110) busy = true; if (Math.abs(tx - zx) < room) {
       // pass on the side the ship is already on (so it never changes its mind half way), unless that side is against a rail
       let side = Math.abs(p.x - zx) > 2 ? Math.sign(p.x - zx) : tx >= zx ? 1 : -1;
       if (!(n.fly || a.fly) && Math.abs(zx + side * (room + 1.5)) > lim) side = -side;
@@ -32,5 +48,12 @@ export function drive(p, T, t, lane, skill = 1) {
   if (!(n.fly || a.fly)) tx = clamp(tx, -lim, lim);
   const want = clamp(((tx - p.x) / look) * 1.5 - p.vx * 0.012, -0.5, 0.5), ff = (n.kh * p.vs * (1 - ASSIST) + want * HOLD) / turnRate(SHIPS[p.kind], p.vs);
   const v2 = Math.abs(a.kh) * p.vs * p.vs;
-  return { steer: clamp((want - p.psi) * 3 + ff, -1, 1), gas: v2 < 150, brake: p.ground && v2 > 175, drift: false };
+  const o = { steer: clamp((want - p.psi) * 3 + ff, -1, 1), gas: v2 < 150, brake: p.ground && v2 > 175, drift: false };
+  // Slide through a real bend with room to spare, and let go once the boost is worth having. The bold hold on longer.
+  const keen = who ? who.drift * KEEN[k] : 0;
+  if (keen > 0.15 && !n.fly && !a.fly && p.ground && p.spin <= 0) {
+    const c = lp.sample(s + p.vs * 0.25, D), kh = Math.abs(c.kh), hold = keen > 0.8 ? 1.95 : keen > 0.45 ? 1.2 : 0.55, in0 = p.drift ? 0.0022 : 0.0062 - keen * 0.0017;
+    if (kh > in0 && Math.abs(p.x) < c.w - 5 && c.surf && !busy && p.charge < hold && c.cs * c.w < 0.25) { o.drift = true; if (!p.drift) o.steer = Math.sign(c.kh); }
+  }
+  return o;
 }

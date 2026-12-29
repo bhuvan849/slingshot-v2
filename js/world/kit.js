@@ -149,11 +149,11 @@ const SURF = {
 };
 export function body(w, b) {
   const dir = new V(...b.dir).normalize(), sun = w.skyU.uSun.value, L = sun.clone().multiplyScalar(0.9).addScaledVector(dir, -0.75).normalize();
-  const kind = b.k === 'ringed' ? 'gas' : b.k, uni = { uC: { value: C(b.c || '#b98a5a') }, uC2: { value: C(b.c2 || b.c || '#f0d8b0') }, uL: { value: L }, uHz: { value: b.haze ?? 0 }, uHor: w.skyU.uHor };
+  const kind = b.k === 'ringed' ? 'gas' : b.k, uni = { uC: { value: C(b.c || '#b98a5a') }, uC2: { value: C(b.c2 || b.c || '#f0d8b0') }, uL: { value: L }, uHz: { value: b.haze ?? 0 }, uHor: w.skyU.uHor, uMid: w.skyU.uMid };
   const g = new THREE.Group(); g.position.copy(dir).multiplyScalar(5200); g.rotation.set(0.25, 0, b.tilt ?? 0.16); w.far.add(g);
   const m = add(g, new THREE.SphereGeometry(b.r, 64, 40), glowMat(w, `vec3 n=normalize(vO);${SURF[kind]}vec3 wn=normalize(vN),v=normalize(cameraPosition-vW);
-    float day=${kind === 'star' ? '1.' : 'smoothstep(-.12,.5,dot(wn,uL))'};c*=.04+day;c+=rim*pow(clamp(1.-dot(wn,v),0.,1.),3.)*.6*day;
-    gl_FragColor=vec4(mix(c,uHor,${kind === 'star' ? '0.' : 'smoothstep(.25,-.05,normalize(vW-cameraPosition).y)*uHz'}),1.);`, uni, { pre: 'uniform vec3 uC,uC2,uL,uHor;uniform float uHz;', p: { depthWrite: false, fog: false } }));
+    float day=${kind === 'star' ? '1.' : 'smoothstep(-.12,.5,dot(wn,uL))'};c*=.04+day;c+=rim*pow(clamp(1.-dot(wn,v),0.,1.),3.)*.6*day;${b.pale ? 'c=mix(uMid*1.12,c*.5+uMid*.62,day*.85);' : ''} // (a moon by day: its dark side is the blue of the sky)
+    gl_FragColor=vec4(mix(c,uHor,${kind === 'star' ? '0.' : 'smoothstep(.25,-.05,normalize(vW-cameraPosition).y)*uHz'}),1.);`, uni, { pre: 'uniform vec3 uC,uC2,uL,uHor,uMid;uniform float uHz;', p: { depthWrite: false, fog: false } }));
   m.renderOrder = -8;
   if (kind === 'star') { // corona
     const q = add(g, new THREE.PlaneGeometry(b.r * 7, b.r * 7), glowMat(w, `float r=length(vUv-.5)*2.;float a=atan(vUv.y-.5,vUv.x-.5);float ray=.75+.25*ns(vec3(a*6.,uT*.1,1.));gl_FragColor=vec4(uC*pow(max(1.-r,0.),2.4)*1.6*ray,1.);`, uni, { pre: 'uniform vec3 uC;', p: { blending: ADD, depthWrite: false, transparent: true, fog: false } }));
@@ -312,6 +312,13 @@ function mergeVertices(g) {
   const p = g.attributes.position, map = new Map(), pos = [], idx = [];
   for (let i = 0; i < p.count; i++) { const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`; let j = map.get(k); if (j === undefined) { j = pos.length / 3; map.set(k, j); pos.push(p.getX(i), p.getY(i), p.getZ(i)); } idx.push(j); }
   const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setIndex(idx); return o;
+}
+// A cloud: a ball swollen into billows on two scales, rounded crowns with tight creases between them.
+const n3 = (x, y, z) => (noise2(x + z * 1.7 + 11, y - z * 0.9 + 7) + noise2(y + x * 0.6 + 31, z - x * 0.8 + 3)) / 2, crown = (x, y, z) => 1 - Math.abs(2 * n3(x, y, z) - 1) ** 0.75, swell = (v, sd) => 0.72 + 0.34 * crown(v.x * 2.1 + sd, v.y * 2.1, v.z * 2.1) + 0.06 * crown(v.x * 5.3 + sd, v.y * 5.3, v.z * 5.3 + 4);
+export function billow(r, det, sd = 0) {
+  const q = new THREE.IcosahedronGeometry(1, det), p0 = q.attributes.position, nm = q.attributes.normal, v = new V(), a = new V(), b = new V(), t1 = new V(), t2 = new V(), at = (d, o) => o.copy(d).normalize().multiplyScalar(r * swell(o, sd)), c = new V(), e = 0.05;
+  for (let i = 0; i < p0.count; i++) { v.fromBufferAttribute(p0, i).normalize(); t1.set(-v.z, 0.01, v.x).normalize(); t2.crossVectors(v, t1); at(v, c); at(t1.clone().multiplyScalar(e).add(v), a).sub(c); at(t2.clone().multiplyScalar(e).add(v), b).sub(c); a.cross(b).normalize(); if (a.dot(v) < 0) a.negate(); a.lerp(v, 0.5).normalize(); p0.setXYZ(i, c.x, c.y, c.z); nm.setXYZ(i, a.x, a.y, a.z); } // light falls softly on cloud: no hard facets
+  return q;
 }
 // a faceted crystal standing on its base
 export function crystal(h = 1, r = 0.22, sides = 6) {

@@ -1,34 +1,39 @@
 // Slingshot: game state, entities, race flow, multiplayer and the frame loop. Everything visual lives in the
 // modules this file calls: world/ (places and the circuit), ships, fx, camera, post.
 import * as THREE from 'three';
-import { clamp, mod, rng, smooth } from './util.js';
+import { clamp, mod, rng, smooth, fmtTime } from './util.js';
 import { COURSES, LOCATIONS } from './courses.js';
 import { Track } from './track.js';
 import { SHIPS, WARP, HYPER, newShip, place, step, interact, attitude, rollItem } from './physics.js';
-import { drive } from './ai.js';
+import { drive, RIVALS } from './ai.js';
+import { CUPS, FINISH, MEDALS, medal, cupOpen, shipOpen, finishOpen, inThree, readCareer, course } from './career.js';
+import { Ghost } from './ghost.js';
 import { World, loadLocation } from './world/world.js';
-import { createShip, label, disposeOf, COLORS } from './ships.js';
+import { createShip, ghostHull, label, disposeOf, COLORS } from './ships.js';
 import { FX, Trail, Wake } from './fx.js';
 import { CameraDirector, VIEWS } from './camera.js';
 import { Post } from './post.js';
 import { Cinema, INTRO, COUNT } from './cinema.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
-import { $, buildLobby, drawLobby, drawGfx, drawSound, drawHud, drawResults, count, theme, say, mapInit, mapDraw, POINTS } from './ui.js';
+import { $, buildLobby, drawLobby, drawGfx, drawSound, drawHud, drawResults, drawTable, count, theme, say, mapInit, mapDraw, POINTS } from './ui.js';
 
 const V = THREE.Vector3, now = () => performance.now();
 const touch = matchMedia('(pointer:coarse)').matches;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('slingshot2.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('slingshot2.' + k, JSON.stringify(v)); } catch { /* storage can be blocked */ } } };
 const pick = (a) => a[Math.floor(Math.random() * a.length)], num = (v, d = 0) => (Number.isFinite(v) ? v : d), r2 = (v) => Math.round(v * 100) / 100;
-const BOTS = ['Vesper', 'Okonkwo', 'Halley', 'Zubrin', 'Lacaille', 'Tycho', 'Perseid', 'Quill'];
 
 const G = {
   mode: 'lobby', race: null, spec: false, t: 0, go: 0, ents: new Map(), objs: [], evq: [], seq: 0, seen: new Map(), pts: 0, best: store.get('best', {}), jt: Date.now(), away: false,
-  me: { name: store.get('name', '') || `${pick(['Comet', 'Nova', 'Quasar', 'Orbit', 'Umbra', 'Zenith'])} ${pick(['Fox', 'Wren', 'Otter', 'Lynx', 'Heron', 'Moth'])}`, kind: store.get('kind', 0), color: store.get('color', Math.floor(Math.random() * 8)) },
+  me: { name: store.get('name', '') || `${pick(['Comet', 'Nova', 'Quasar', 'Orbit', 'Umbra', 'Zenith'])} ${pick(['Fox', 'Wren', 'Otter', 'Lynx', 'Heron', 'Moth'])}`, kind: store.get('kind', 0), color: store.get('color', Math.floor(Math.random() * 8)), skin: store.get('skin', 0) | 0 },
+  solo: '', ghost: null, laps: [], trial: store.get('trial', false) === true, // solo: '' an ordinary race, 'trial' alone against the clock, 'cup' a race of a cup. Neither of those is shared with the grid
   sel: { c: 0, b: 5, k: 1, l: COURSES[0].laps, t: 0, ...store.get('sel', {}) }, net: new Net(), sound: new Sound(),
   T: null, worlds: [], world: null, sec: 0, ts: 1, buildQ: [], hyFade: 0, errors: [],
 };
 { const s = store.get('snd', {}); G.sound.on = s.on !== false; for (const k in G.sound.vol) if (Number.isFinite(s[k])) G.sound.vol[k] = clamp(s[k], 0, 1); }
+G.career = readCareer(store.get('career', null), G.me.kind | 0); { const s = G.sel.id ? COURSES.findIndex((c) => c.id === G.sel.id) : -1; if (s >= 0) G.sel.c = s; else if (!store.get('career', null)) { G.sel.c = 0; } } // (tracks are remembered by name: their order changes when worlds are added)
+if (!shipOpen(G.career, G.me.kind)) G.me.kind = 0; if (!finishOpen(G.career, G.best, G.me.skin = clamp(G.me.skin, 0, FINISH.length - 1))) G.me.skin = 0;
+const saveCareer = () => store.set('career', G.career); saveCareer();
 G.calm = store.get('calm', matchMedia('(prefers-reduced-motion:reduce)').matches); G.sel.t = 0; G.sel.c = clamp(G.sel.c | 0, 0, COURSES.length - 1); window.slingshot = G; // slingshot.lab has hooks for testing
 addEventListener('error', (e) => G.errors.push(String(e.message)));
 
@@ -100,10 +105,18 @@ function showCourse(c, calm = false, told) {
     finish(w); show(); lobbyShips(); frameView(); if (!document.body.classList.contains('boot')) drawLobby(G);
   })().catch((e) => { console.warn('world: ' + e); if (mine === asked) show(); }).then(() => { if (mine === asked) { G.busy = false; document.body.classList.remove('busy'); } });
 }
+// Run `then` once the first world of a track can be shown without a stall; the button that asked says so meanwhile.
+function whenReady(c, b, then) {
+  const T = new Track(COURSES[c]), w = worldCache.get(keyOf(0, T)); if (w?.ready || w?.warmed) return then(); const t = b.textContent, m = G.mode; b.textContent = 'Loading the track'; b.disabled = true;
+  setTimeout(() => { const q = (G.next = prepare(0, T)), done = () => { b.textContent = t; b.disabled = false; if (G.mode === m) { try { finish(q); } catch (e) { console.warn('world: ' + e); } then(); } }; (q.warm || Promise.resolve()).then(done, done); }, 30);
+}
 // wait until the world now being made (if any) is up
 const settled = async () => { while (G.busy) await G.coming; };
 // While the results are on screen: get the next track's world ready, so that Next race starts at once.
-function getNext() { const T = new Track(COURSES[(G.race.c + 1) % COURSES.length]), k = keyOf(0, T); if (worldCache.get(k)) { G.next = worldCache.get(k); return; } setTimeout(() => { if (G.mode === 'race' && G.done) G.next = prepare(0, T); }, 1200); }
+// what comes after this race: the next track in the list, the next race of the cup, or the same track again
+const nextCourse = () => { if (G.solo === 'trial') return G.race.c; const r = G.career.run; if (G.solo === 'cup') return r ? course(CUPS.find((c) => c.id === r.cup).tracks[r.i]) : G.race.c; return (G.race.c + 1) % COURSES.length; };
+G.nextCourse = nextCourse;
+function getNext() { const T = new Track(COURSES[nextCourse()]), k = keyOf(0, T); if (worldCache.get(k)) { G.next = worldCache.get(k); return; } setTimeout(() => { if (G.mode === 'race' && G.done) G.next = prepare(0, T); }, 1200); }
 post.onTier = (q) => { for (const w of worldCache.values()) w.setQ(q); if (G.mode === 'lobby' && G.world) drawLobby(G); };
 // The Graphics preset (lobby and race menu). A world is built for a level of detail, so changing the level builds the worlds again:
 // the new one first, then the old ones are let go (ships are taken out of them first; they join the new scene on
@@ -126,10 +139,10 @@ G.setPic = (v) => {
 G.fps = 0;
 
 // ------------------------------------------------------------------ ships in the scene
-function ent(id, name, kind, color, bot) { return { id, name: String(name || 'Pilot').slice(0, 16), kind: clamp(kind | 0, 0, SHIPS.length - 1), color: clamp(color | 0, 0, 7), bot: !!bot, p: newShip(clamp(kind | 0, 0, SHIPS.length - 1)), fin: 0, lap: 0, lapT: 0, best: 0, tgt: null, gone: false, spinA: 0, use: 0, pos: null, wash: 0 }; }
+function ent(id, name, kind, color, bot, skin) { return { id, skin: clamp(skin | 0, 0, FINISH.length - 1), name: String(name || 'Pilot').slice(0, 16), kind: clamp(kind | 0, 0, SHIPS.length - 1), color: clamp(color | 0, 0, 7), bot: !!bot, p: newShip(clamp(kind | 0, 0, SHIPS.length - 1)), fin: 0, lap: 0, lapT: 0, best: 0, tgt: null, gone: false, spinA: 0, use: 0, pos: null, wash: 0 }; }
 function mesh(e) {
   if (e.ship) return;
-  e.ship = createShip(e.kind, COLORS[e.color]); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]);
+  e.ship = createShip(e.kind, COLORS[e.color], e.skin); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]);
   // A soft, deck-aligned contact shadow gives each hovercraft a clear sense of
   // height without adding another light or shadow-map draw.
   e.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
@@ -223,7 +236,7 @@ function warmExtras() {
   const keep = (G.warmKeep = new THREE.Group()), n = G.objs.length;
   for (const k of ['worm', 'hole', 'comet']) addObj({ k, d: 60, x: 0, len: 120, sec: G.sec });
   for (const o of G.objs.splice(n)) for (const m of [o.m, o.m2]) if (m) keep.add(m);
-  fx.ambientMats(); post.warmWith(keep, G.world.scene); post.warmWith(fx.o, G.world.scene);
+  keep.add(ghostHull(0)); fx.ambientMats(); post.warmWith(keep, G.world.scene); post.warmWith(fx.o, G.world.scene);
 }
 function updateObjs() {
   const T = G.T, dt = G.simDt || 0;
@@ -269,9 +282,10 @@ const isMine = (e) => e.id === G.net.id || (e.bot && G.auth === G.net.id);
 // ------------------------------------------------------------------ feedback for what the physics reports
 function cue(e, k, v) {
   const p = e.p, w = G.worlds[p.sec], here = p.sec === G.sec && e.pos, me = e === G.focus, look = G.world.look;
+  if (k === 'warpin' && e === G.my && G.objs.some((o) => o.k === 'worm' && o.sec === p.sec && Math.abs(o.d - p.d) < 6)) e.skip = true; // a lap shortened by a wormhole wins no medal (a rift is part of the track: that one is earned)
   // (rivals only get something out of half the crystals they hit)
   if (k === 'spin') hurt(e, 0.3); if (k === 'wall') hurt(e, 0.03 + Math.min(0.09, v * 0.004)); if (k === 'bump') hurt(e, Math.min(0.06, v * 0.004)); if (k === 'respawn') e.dmg = (e.dmg || 0) * 0.5;
-  if (k === 'crate') { if (w) w.taken[v] = G.t; if (!p.item && !G.noItems && (!e.bot || Math.random() < 0.5)) { const l = ranking(); p.item = rollItem(l.indexOf(e), l.length); e.use = G.t + 2.5 + Math.random() * 6; } if (here && me) fx.burst(e.pos, look.accent, 14, 14, 0.5, 0.4); }
+  if (k === 'crate') { if (w) w.taken[v] = G.t; if (!p.item && !G.noItems && G.solo !== 'trial' && (!e.bot || Math.random() < 0.5)) { const l = ranking(); p.item = rollItem(l.indexOf(e), l.length); e.use = G.t + 2.5 + Math.random() * 6; } if (here && me) fx.burst(e.pos, look.accent, 14, 14, 0.5, 0.4); }
   if (here) {
     const q = e.ship ? e.ship.o.quaternion : Q, T = G.T, flat = () => { T.pos(p.d, p.sec, p.x, 0.25, P1, fr); M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); return QF.setFromRotationMatrix(M4); };
     T.pos(p.d, p.sec, p.x, 0.25, P1, fr);
@@ -330,53 +344,71 @@ function readInput() {
 
 // ------------------------------------------------------------------ race flow
 const ranking = () => [...G.ents.values()].sort((a, b) => (a.fin && b.fin ? a.fin - b.fin : a.fin ? -1 : b.fin ? 1 : b.p.d - a.p.d));
-const humans = () => [...G.net.peers].filter(([, q]) => q.pr?.v === 3);
+const humans = () => [...G.net.peers].filter(([, q]) => q.pr?.v === 4);
 const flying = (pr) => !!pr.R && pr.s && !pr.fin && !pr.w; // mid-race, so leave them to it
 G.waiting = () => (G.race && G.my?.fin && G.t * 1000 - G.my.fin < 30000 ? humans().filter(([, { pr }]) => pr.R === G.race.i && flying(pr)).map(([, { pr }]) => String(pr.n || 'Pilot').slice(0, 16)) : []);
 G.pilots = () => humans().map(([, { pr }]) => ({ n: String(pr.n || 'Pilot').slice(0, 16), c: clamp(pr.c | 0, 0, 7), pts: num(pr.pts) | 0, busy: !!pr.R }));
 G.watchable = () => { if (G.mode !== 'lobby') return null; for (const [, { pr }] of humans()) if (pr.race && pr.R === pr.race.i && COURSES[pr.race.c] && Array.isArray(pr.race.g) && flying(pr) && num(pr.race.e) > 2500 && num(pr.race.e) < 900000) return pr.race; return null; };
-function newRace(c = G.sel.c) {
-  const id = Math.floor(Math.random() * 1e9) + 1, R = rng(id), ids = [G.net.id, ...humans().filter(([, q]) => !q.pr.w && !flying(q.pr)).map(([k]) => k)].slice(0, 10), nb = Math.min(G.sel.b, 12 - ids.length); for (let i = 0; i < nb; i++) ids.push('b' + i);
-  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } begin({ i: id, c, l: G.sel.l, k: G.sel.k, g: ids, o: G.net.id }, now() + (COUNT + (G.calm ? 0 : INTRO)) * 1000);
+function newRace(c = G.sel.c, solo = '') {
+  const id = Math.floor(Math.random() * 1e9) + 1, R = rng(id), cup = solo === 'cup' && CUPS.find((q) => q.id === G.career.run.cup), go = now() + (COUNT + (G.calm || (solo === 'trial' && G.solo === 'trial' && G.race?.c === c) ? 0 : INTRO)) * 1000;
+  if (cup || solo === 'trial') { const ids = cup ? [0, 1, 2, 3, 4].map((i) => 'b' + i) : []; ids.splice(cup ? Math.floor(R() * 4) + 2 : 0, 0, G.net.id); return begin({ i: id, c, l: cup ? (COURSES[c].kind === 'route' ? 1 : 2) : G.sel.l, k: cup ? cup.k : G.sel.k, g: ids, o: G.net.id }, go, false, solo); } // (in a cup you start somewhere in the pack)
+  const ids = [G.net.id, ...humans().filter(([, q]) => !q.pr.w && !flying(q.pr)).map(([k]) => k)].slice(0, 10), nb = Math.min(G.sel.b, 12 - ids.length); for (let i = 0; i < nb; i++) ids.push('b' + i);
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } begin({ i: id, c, l: G.sel.l, k: G.sel.k, g: ids, o: G.net.id }, go);
 }
-function begin(race, go, watch) {
-  cinema.end();  $('sheet').hidden = $('pause').hidden = $('help').hidden = $('set').hidden = $('gfx').hidden = $('snd').hidden = true; G.open('home'); clearEnts(); clearObjs();
+function begin(race, go, watch, solo = '') {
+  cinema.end(); G.ghost?.drop(); G.ghost = null; G.laps = []; G.news = []; G.solo = solo; G.view = 'race'; $('hud').dataset.solo = solo; G.medal0 = medal(COURSES[race.c].id, G.best[COURSES[race.c].id]);  $('sheet').hidden = $('pause').hidden = $('help').hidden = $('set').hidden = $('gfx').hidden = $('snd').hidden = true; G.open('home'); clearEnts(); clearObjs();
   G.T = new Track(COURSES[race.c]); G.worlds = []; setActive(0); G.buildQ = aheadOf(G.T); G.world.taken.fill(0);
-  cinema.podDone = false; Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, awarded: false, hyFade: 0, rear: false, calmTill: 12, auth: race.o });
+  G.openHad = opened(); cinema.podDone = false; Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, awarded: false, hyFade: 0, rear: false, calmTill: 12, auth: race.o });
   G.seen.clear(); for (const [k, q] of humans()) G.seen.set(k, Math.max(0, ...(q.pr.ev || []).filter(() => q.pr.R === race.i).map((e) => num(e[0]))));
   const used = new Set([G.me.color, ...race.g.map((id) => G.net.peers.get(id)?.pr.c)]), free = COLORS.map((_, i) => i).filter((i) => !used.has(i));
   race.g.forEach((id, n) => {
-    let e; if (id === G.net.id) { if (watch) return; e = G.my = ent(id, G.me.name, G.me.kind, G.me.color); }
-    else if (/^b\d$/.test(id)) { const i = +id[1]; e = ent(id, BOTS[i], (i * 3 + race.i) % SHIPS.length, free[(i + race.i) % free.length] ?? i, true); e.lane = ((i * 0.37 + 0.2) % 1) * 2 - 1; e.sk = [0.9, 0.955, 1.0][race.k] * (1 - i * 0.004); }
-    else { const q = G.net.peers.get(id)?.pr || {}; e = ent(id, q.n, q.k, q.c); }
-    place(e.p, G.T, -14 - n * 8, n % 2 ? 6.5 : -6.5); G.ents.set(id, e);
+    let e; if (id === G.net.id) { if (watch) return; e = G.my = ent(id, G.me.name, G.me.kind, G.me.color, false, G.me.skin); }
+    else if (/^b\d$/.test(id)) { const i = +id[1], turn = solo === 'cup' ? CUPS.findIndex((q) => q.id === G.career.run.cup) : race.i % 8, who = RIVALS[(i + turn) % 8]; e = ent(id, who.name, who.kind, free[(i + turn) % free.length] ?? i, true); e.who = who; e.lane = ((i * 0.37 + 0.2) % 1) * 2 - 1; e.sk = [0.9, 0.955, 1.0][race.k] * (1 - i * 0.004); }
+    else { const q = G.net.peers.get(id)?.pr || {}; e = ent(id, q.n, q.k, q.c, false, q.f); }
+    if (solo === 'trial') { place(e.p, G.T, -300, 0); e.lap = -1; } else place(e.p, G.T, -14 - n * 8, n % 2 ? 6.5 : -6.5); /* (alone against the clock you cross the line already at speed) */ G.ents.set(id, e);
   });
+  if (G.my && COURSES[race.c].kind === 'single') G.ghost = new Ghost(COURSES[race.c].id, solo === 'trial');
   G.spec = !G.my; G.focus = G.my || [...G.ents.values()][0]; $('lobby').hidden = true; $('hud').hidden = false; $('touch').hidden = G.spec; $('rear').hidden = true; frameView(); director.cue('cut'); G.sound.drive = 0; G.sound.boot(); document.activeElement?.blur(); send(true);
   cinema.start(); if (go - now() > (COUNT + 1) * 1000) { /* the fly-past has its own title */ } else if (G.spec) say(touch ? 'Watching the race' : 'Watching. Left or Right changes ship', 3000); else say(COURSES[race.c].name, Math.max(600, Math.min(1800, go - now() - 3100))); // gone before the countdown numbers appear
 }
-function toLobby() {
-  if (G.race && G.sel.c === G.race.c && G.done) setSel({ c: (G.sel.c + 1) % COURSES.length }); cinema.end(); clearObjs(); clearEnts(); Object.assign(G, { mode: 'lobby', race: null, my: null, focus: null, spec: false, rear: false });
-  $('sheet').hidden = $('pause').hidden = true; $('hud').hidden = true; $('lobby').hidden = false; $('dil').style.opacity = 0; $('rear').hidden = true; G.sound.rest(); showCourse(G.sel.c); frameView(); lobbyShips(); drawLobby(G); send(true);
+function toLobby(view) {
+  G.ghost?.drop(); G.ghost = null; const solo = G.solo; G.solo = ''; if (!solo && G.race && G.sel.c === G.race.c && G.done) setSel({ c: (G.sel.c + 1) % COURSES.length }); cinema.end(); clearObjs(); clearEnts(); Object.assign(G, { mode: 'lobby', race: null, my: null, focus: null, spec: false, rear: false });
+  $('sheet').hidden = $('pause').hidden = true; $('hud').hidden = true; $('lobby').hidden = false; $('dil').style.opacity = 0; $('rear').hidden = true; G.sound.rest(); showCourse(G.sel.c, solo === 'cup'); frameView(); lobbyShips(); drawLobby(G); send(true); if (view) G.open(view);
 }
 const alone = () => ![...G.ents.values()].some((e) => !e.bot && e !== G.my && !e.gone);
 function pause(on) { G.paused = on && alone(); $('pause').hidden = !on; $('pNote').textContent = on ? (G.paused ? 'The race is paused.' : 'Other pilots are still racing, so the clock keeps running.') : ''; }
+// The race is over for you: points, medals, and what they open.
+function award(l, me) {
+  const id = COURSES[G.race.c].id, got = medal(id, G.best[id]), had = G.openHad; G.view = 'race';
+  if (!G.solo) { if (l.length > 1) G.pts += POINTS[l.indexOf(me)] || 0; }
+  if (G.solo === 'cup') {
+    const r = G.career.run, cup = CUPS.find((c) => c.id === r.cup); G.order = l.map((e) => e.id); G.cup = { cup, i: r.i, pts: r.pts, done: r.i + 1 >= cup.tracks.length }; l.forEach((e, i) => { r.pts[e === me ? 'me' : e.id] += POINTS[i] || 0; }); r.i++;
+    if (G.cup.done) { const place = Object.entries(r.pts).filter(([k, v]) => k !== 'me' && v > r.pts.me).length + 1, was = G.career.cups[cup.id] || 9; G.cup.place = place; if (place < was && place <= 8) G.career.cups[cup.id] = place; G.career.run = null; }
+    saveCareer();
+  }
+  if (got > G.medal0) G.news.push(`${MEDALS[got]} medal`);
+  if (had) { for (let k = 0; k < SHIPS.length; k++) if (!had.ships[k] && shipOpen(G.career, k)) G.news.push(`New ship: ${SHIPS[k].name}`); for (let i = 0; i < FINISH.length; i++) if (!had.fins[i] && finishOpen(G.career, G.best, i)) G.news.push(`New paint: ${FINISH[i].name}`); }
+}
+const opened = () => ({ ships: SHIPS.map((_, k) => shipOpen(G.career, k)), fins: FINISH.map((_, i) => finishOpen(G.career, G.best, i)) });
+G.startCup = (id, fresh, b) => { const c = CUPS.find((q) => q.id === id); if (!c || !cupOpen(G.career, CUPS.indexOf(c))) return; const r = G.career.run; if (fresh || r?.cup !== id) { G.career.run = { cup: id, i: 0, pts: { me: 0, b0: 0, b1: 0, b2: 0, b3: 0, b4: 0 } }; saveCareer(); } const t = course(c.tracks[G.career.run.i]); if (full.want) full.enter(); G.sound.boot(); if (b) whenReady(t, b, () => { if (G.mode === 'lobby') newRace(t, 'cup'); }); else newRace(t, 'cup'); };
+G.setTrial = (on) => { G.trial = on; store.set('trial', on); drawLobby(G); G.sound.boot(); G.sound.play('click'); };
 function finishCheck() {
   const me = G.my, wait = G.T.multi ? HYPER * 1000 + 1100 : 1400; // on a route, come out of light speed first
-  if (me?.fin && !G.awarded && G.t * 1000 > me.fin + wait) { G.awarded = true; const l = ranking(); if (l.length > 1) G.pts += POINTS[l.indexOf(me)] || 0; G.done = true; getNext(); $('sheet').hidden = false; drawResults(G, l, me); frameView(); send(true); }
-  if (G.done && !cinema.kind && !cinema.pod && !cinema.podDone && !$('sheet').hidden) { const l = ranking().filter((e) => !e.gone); if (l.slice(0, 3).every((e) => e.fin) && l[0]?.fin && G.t * 1000 > (me?.fin || 0) + wait + 5000 && G.focus.p.hyp <= 0) { cinema.podDone = true; cinema.podium(l); frameView(); } }
+  if (me?.fin && !G.awarded && G.t * 1000 > me.fin + wait) { G.awarded = true; const l = ranking(); award(l, me); G.done = true; getNext(); $('sheet').hidden = false; drawResults(G, l, me); frameView(); send(true); }
+  if (G.done && G.solo !== 'trial' && G.view !== 'table' && !cinema.kind && !cinema.pod && !cinema.podDone && !$('sheet').hidden) { const l = ranking().filter((e) => !e.gone); if (l.slice(0, 3).every((e) => e.fin) && l[0]?.fin && G.t * 1000 > (me?.fin || 0) + wait + 5000 && G.focus.p.hyp <= 0) { cinema.podDone = true; cinema.podium(l); frameView(); } }
   if (G.spec && !G.done && ranking().every((e) => e.fin || e.gone)) { G.done = true; $('sheet').hidden = false; drawResults(G, ranking(), null); }
 }
 
 // ------------------------------------------------------------------ multiplayer state
 G.setMe = (o) => { Object.assign(G.me, o); for (const k in o) store.set(k, o[k]); lobbyShips(true); drawLobby(G); send(true); G.sound.play('click'); };
-function setSel(o) { if ('c' in o && !('l' in o)) o.l = COURSES[o.c].laps; Object.assign(G.sel, o); G.sel.t++; store.set('sel', G.sel); }
+function setSel(o) { if ('c' in o && !('l' in o)) o.l = COURSES[o.c].laps; Object.assign(G.sel, o); G.sel.t++; store.set('sel', { ...G.sel, id: COURSES[G.sel.c].id }); }
 G.setSel = (o) => { const c = G.sel.c; setSel(o); if (G.sel.c !== c && G.mode === 'lobby') showCourse(G.sel.c, true); drawLobby(G); frameView(); send(true); G.sound.boot(); G.sound.play('click'); };
 let lastSend = 0;
 const flags = (e) => { const p = e.p; return (p.boost > 0) | ((p.shield > 0) << 1) | ((p.spin > 0) << 2) | ((p.warp > 0) << 3) | ((p.drift > 0) << 4) | ((p.drift < 0) << 5) | ((p.fall > 0) << 6) | ((p.ground ? 1 : 0) << 7) | ((p.hyp > 0) << 8) | ((p.fly ? 1 : 0) << 9); };
 const pack = (e) => [r2(e.p.d), r2(e.p.x), r2(e.p.h), r2(e.p.psi), r2(e.p.vs), r2(e.p.vx), flags(e), Math.round(e.fin), e.p.sec];
 function send(force) {
   const n = now(); if (!force && n - lastSend < (G.mode === 'race' ? 50 : 900)) return; lastSend = n; const R = G.mode === 'race' ? G.race : null;
-  G.net.send({ v: 3, n: G.me.name, k: G.me.kind, c: G.me.color, jt: G.jt, w: G.away ? 1 : 0, pts: G.pts, sel: G.sel, R: R?.i || 0, race: R ? { ...R, e: Math.round(G.t * 1000) } : null, s: G.my ? pack(G.my) : null, fin: G.my?.fin ? 1 : 0, ev: R ? G.evq : null, b: R && G.auth === G.net.id ? [...G.ents.values()].filter((e) => e.bot).map((e) => [e.id, ...pack(e)]) : null });
+  G.net.send({ v: 4, n: G.me.name, k: G.me.kind, c: G.me.color, f: G.me.skin, jt: G.jt, w: G.away ? 1 : 0, pts: G.pts, sel: G.sel, R: R?.i || 0, race: R && !G.solo ? { ...R, e: Math.round(G.t * 1000) } : null, s: G.my ? pack(G.my) : null, fin: G.my?.fin ? 1 : 0, ev: R ? G.evq : null, b: R && G.auth === G.net.id ? [...G.ents.values()].filter((e) => e.bot).map((e) => [e.id, ...pack(e)]) : null });
 }
 // everything a peer publishes is untrusted: clamp it before it touches a ship
 function take(e, s, at) {
@@ -389,7 +421,7 @@ function pull() { // read what every peer last published
   const hs = humans(); let sel = null;
   for (const [id, q] of hs) {
     const pr = q.pr; if (pr.sel && num(pr.sel.t) > (sel || G.sel).t) sel = pr.sel;
-    const r = pr.race; if (r && !pr.w && pr.R === r.i && Array.isArray(r.g) && r.g.length <= 16 && num(r.e, 9e9) < 2500 && r.i !== G.race?.i && r.i !== G.skip && COURSES[r.c] && !(G.mode === 'race' && !G.done && !G.spec && (G.t >= 0 || G.race.i < r.i))) begin({ i: r.i | 0, c: r.c | 0, l: clamp(r.l | 0, 1, 9), k: clamp(r.k | 0, 0, 2), g: r.g.map((v) => String(v).slice(0, 64)), o: String(r.o) }, q.at - r.e);
+    const r = pr.race; if (r && !pr.w && pr.R === r.i && Array.isArray(r.g) && r.g.length <= 16 && num(r.e, 9e9) < 2500 && r.i !== G.race?.i && r.i !== G.skip && COURSES[r.c] && !(G.mode === 'race' && G.solo) && !(G.mode === 'race' && !G.done && !G.spec && (G.t >= 0 || G.race.i < r.i))) begin({ i: r.i | 0, c: r.c | 0, l: clamp(r.l | 0, 1, 9), k: clamp(r.k | 0, 0, 2), g: r.g.map((v) => String(v).slice(0, 64)), o: String(r.o) }, q.at - r.e);
     if (G.mode !== 'race' || pr.R !== G.race.i) continue; if (q.used === q.at) continue; q.used = q.at;
     if (G.t < -0.2 && r?.i === G.race.i && G.go - q.at + num(r.e, -9e9) < 1500) G.go = Math.min(G.go, q.at - num(r.e, -9e9)); // the least delayed message sets the clock
     const e = G.ents.get(id); if (e && !e.bot) take(e, pr.s, q.at); if (id === G.auth && Array.isArray(pr.b)) for (const b of pr.b) { const o = Array.isArray(b) && G.ents.get(b[0]); if (o?.bot) take(o, b.slice(1), q.at); }
@@ -404,12 +436,12 @@ function pull() { // read what every peer last published
   }
 }
 let lobbySig = ''; G.net.onpeers = () => { lobbySig = ''; };
-function lobbySync() { const g = JSON.stringify([G.net.state, !!G.watchable(), humans().map(([k, { pr }]) => [k, pr.n, pr.k, pr.c, pr.pts, pr.R, pr.w])]); if (g === lobbySig) return; lobbySig = g; lobbyShips(); drawLobby(G); }
+function lobbySync() { const g = JSON.stringify([G.net.state, !!G.watchable(), humans().map(([k, { pr }]) => [k, pr.n, pr.k, pr.c, pr.f, pr.pts, pr.R, pr.w])]); if (g === lobbySig) return; lobbySig = g; lobbyShips(); drawLobby(G); }
 G.net.onid = (old, id) => { if (G.ents.has(old)) { const e = G.ents.get(old); G.ents.delete(old); e.id = id; G.ents.set(id, e); } if (G.race) { G.race.g = G.race.g.map((v) => (v === old ? id : v)); if (G.race.o === old) G.race.o = id; } if (G.auth === old) G.auth = id; };
 function lobbyShips(re) { // everyone on the grid is parked on the start line
-  if (G.mode !== 'lobby') return; const want = [[G.net.id, G.me.name, G.me.kind, G.me.color], ...humans().map(([k, { pr }]) => [k, pr.n, pr.k, pr.c])].slice(0, 9), ids = new Set(want.map((w) => w[0]));
+  if (G.mode !== 'lobby') return; const want = [[G.net.id, G.me.name, G.me.kind, G.me.color, G.me.skin], ...humans().map(([k, { pr }]) => [k, pr.n, pr.k, pr.c, pr.f])].slice(0, 9), ids = new Set(want.map((w) => w[0]));
   for (const [k, e] of G.ents) if (!ids.has(k)) { dropMesh(e); G.ents.delete(k); }
-  want.forEach(([id, n, k, c], i) => { let e = G.ents.get(id); const q = ent(id, n, k, c); if (!e || e.name !== q.name || e.kind !== q.kind || e.color !== q.color || (re && !i)) { if (e) dropMesh(e); e = q; G.ents.set(id, e); } place(e.p, G.T, 40 + Math.ceil(i / 2) * 9, i ? (i % 2 ? 1 : -1) * 8 : 0); });
+  want.forEach(([id, n, k, c, f], i) => { let e = G.ents.get(id); const q = ent(id, n, k, c, false, f); if (!e || e.name !== q.name || e.skin !== q.skin || e.kind !== q.kind || e.color !== q.color || (re && !i)) { if (e) dropMesh(e); e = q; G.ents.set(id, e); } place(e.p, G.T, 40 + Math.ceil(i / 2) * 9, i ? (i % 2 ? 1 : -1) * 8 : 0); });
   G.focus = G.ents.get(G.net.id);
 }
 // This pilot has just become the one who flies the rivals: the pilot who was doing it left. Until now their ships
@@ -433,9 +465,9 @@ function simulate(dt) {
     G.acc -= DT; const t = G.t - G.acc;
     for (const e of all) {
       if (!isMine(e)) continue; const p = e.p, me = e === G.my, cb = (k, v) => cue(e, k, v), auto = !me || e.fin || G.auto; p.top = e.bot ? e.sk * (lead ? 1 + clamp((lead.p.d - p.d) / 1600, -0.07, 0.07) : 1) : 1;
-      const i = auto ? drive(p, T, t, me ? 0.2 : e.lane, me ? 1 : e.sk) : inp; if (e.fin) { p.top = 0.7; p.item = null; } step(p, i, DT, T, t, cb); if (!e.fin) interact(p, e.id, G.objs, all, DT, T, cb);
-      const lap = Math.floor(p.d / T.L); if (lap > e.lap) { const lt = t - e.lapT; if (e.lap >= 0 && t > 3) { e.best = Math.min(e.best || 9e9, lt * 1000); if (me && !G.auto) { const id = COURSES[G.race.c].id; if (lt * 1000 < (G.best[id] || 9e9)) { G.best[id] = Math.round(lt * 1000); store.set('best', G.best); } } if (me && lap < G.race.l) { G.sound.play(lap === G.race.l - 1 ? 'final' : 'lap'); G.sound.play('cheer', 1); say(lap === G.race.l - 1 ? 'Final lap' : `Lap ${lap + 1}`, 1300); } } e.lap = lap; e.lapT = t; }
-      if (!e.fin && p.d >= G.race.l * T.L) { e.fin = Math.round(t * 1000); if (me) { const r = 1 + all.filter((q) => q !== e && q.fin && q.fin < e.fin).length; say(r === 1 ? 'You win' : `Finished ${r}${[, 'st', 'nd', 'rd'][r] || 'th'}`, 2600); G.sound.play(r === 1 ? 'win' : 'done'); G.sound.play('cheer', 1); send(true); } }
+      const i = auto ? drive(p, T, t, me ? 0.2 : e.lane, me ? 1 : e.sk, e.fin ? null : e.who, G.race.k, all) : inp; if (e.fin) { p.top = 0.7; p.item = null; } step(p, i, DT, T, t, cb); if (!e.fin) interact(p, e.id, G.objs, all, DT, T, cb);
+      const lap = Math.floor(p.d / T.L); if (lap > e.lap) { const lt = t - e.lapT; let note = ''; if (e.lap >= 0 && t > 3) { e.best = Math.min(e.best || 9e9, lt * 1000); if (me) { const id = COURSES[G.race.c].id, ms = Math.round(lt * 1000), m = e.skip ? 0 : medal(id, ms), old = G.ghost?.g?.ms; G.laps.push(ms); note = G.solo === 'trial' ? fmtTime(ms) + (old ? `, ${ms < old ? '-' : '+'}${(Math.abs(ms - old) / 1000).toFixed(2)}` : '') : ''; if ((!G.auto || G.labKeep) && !e.skip) { if (m > medal(id, G.best[id])) note = `${MEDALS[m]} lap` + (note ? `, ${fmtTime(ms)}` : ''); if (ms < (G.best[id] || 9e9)) { G.best[id] = ms; store.set('best', G.best); } G.ghost?.lap(ms, p.kind, T.L); } } if (me && lap < G.race.l) { G.sound.play(lap === G.race.l - 1 ? 'final' : 'lap'); G.sound.play('cheer', 1); say(note || (lap === G.race.l - 1 ? 'Final lap' : `Lap ${lap + 1}`), note ? 2000 : 1300); } } e.lap = lap; e.lapT = t; if (me) { e.skip = false; if (G.ghost) G.ghost.tape = []; } }
+      if (!e.fin && p.d >= G.race.l * T.L) { e.fin = Math.round(t * 1000); if (me) { const r = 1 + all.filter((q) => q !== e && q.fin && q.fin < e.fin).length; say(G.solo === 'trial' ? 'Time' : r === 1 ? 'You win' : `Finished ${r}${[, 'st', 'nd', 'rd'][r] || 'th'}`, 2600); G.sound.play(r === 1 ? 'win' : 'done'); G.sound.play('cheer', 1); send(true); } }
     }
   }
   for (const e of all) { if (e.bot && isMine(e) && e.p.item && G.t > e.use && !e.fin) useItem(e, list); if (G.auto && e === G.my && e.p.item && G.t > e.use) useItem(e, list); if (!isMine(e)) glide(e, dt); }
@@ -452,7 +484,7 @@ function frame() {
     G.t = (n - G.go) / 1000; cinema.play(dt); t = cinema.clock ?? Math.max(0.001, G.t); readInput(); const p = G.focus.p;
     const c = Math.ceil(-G.t); if (c !== G.cd && c <= 3 && G.cd > 0) { G.cd = c; if (c > 0) { count(c); G.sound.play('beep'); } else { count('Go'); G.sound.play('go'); setTimeout(() => count(''), 700); if (G.my && G.rocket > 0) { G.my.p.boost = 1.1; G.my.p.vs = 40; say('Rocket start', 1100); G.sound.play('pad'); director.cue('rocket'); } } } if (c > 3 && $('count').textContent) count('');
     if (G.t < 0 && !touch) { if (inp.gas) { if (!G.held) G.rocket = G.t > -1 ? 1 : 0; G.held = true; } else { G.held = false; G.rocket = 0; } }
-    if (G.t >= 0 && !G.paused && !cinema.frozen) { G.simDt = dt * G.ts; simulate(G.simDt); updateObjs(); if (!G.done) cinema.record(G.t, ranking()); finishCheck(); }
+    if (G.t >= 0 && !G.paused && !cinema.frozen) { G.simDt = dt * G.ts; simulate(G.simDt); if (G.ghost && G.my && !G.my.fin && G.my.lap >= 0) G.ghost.note(G.t - G.my.lapT, G.my.p.d - G.my.lap * G.T.L, G.my.p); updateObjs(); if (!G.done) cinema.record(G.t, ranking()); finishCheck(); }
     if (G.focus.p.sec !== G.sec) { setActive(G.focus.p.sec); if (G.T.multi) { const nx = (G.sec + 1) % G.T.n; if (!G.worlds[nx] && !G.buildQ.includes(nx)) G.buildQ.push(nx); trimWorlds(); } }
     if (p.sling > 0.1 && !G.paused) { // sparks streaming toward the gravity well you are skimming
       G.sl += dt; const lp = G.T.loops[p.sec], s = G.T.local(p.d, p.sec), q = lp.wells.reduce((a, b) => (Math.abs(mod(s - b.s + lp.L / 2, lp.L) - lp.L / 2) < Math.abs(mod(s - a.s + lp.L / 2, lp.L) - lp.L / 2) ? b : a));
@@ -479,6 +511,7 @@ function frame() {
   // a step left over, then put back: without that the road jerks along by up to a metre from one frame to the next.
   const over = G.mode === 'race' && G.t > 0 && cinema.clock === null ? Math.min(G.acc, DT) : 0; for (const e of G.ents.values()) { const p = e.p; e.held = 0; if (over && isMine(e) && p.warp <= 0 && p.hyp <= 0 && p.fall <= 0) { e.held = 1; e.d0 = p.d; e.x0 = p.x; e.h0 = p.h; p.d = Math.min(p.d + p.vs * over, p.gate); p.x += p.vx * over; p.h += p.vh * over; } }
   for (const e of G.ents.values()) if (!e.gone) poseShip(e, dt, n / 1000);
+  if (G.ghost?.show && G.mode === 'race' && G.my) G.ghost.pose(G.world.scene, G.T.loops[0], G.t - G.my.lapT, fr, M4, G.my.lap >= 0 && !G.my.fin && !cinema.kind);
   // camera
   const f = G.focus, fp = f?.p; Object.assign(ctx, { mode: G.mode, T: G.T, e: f, t: G.t, now: n / 1000, calm: G.calm, finished: G.mode === 'race' && !!G.done && !!f?.fin && fp.hyp <= 0, lookBack: G.mode === 'race' && inp.look && !G.spec && fp.hyp <= 0, aspect: innerWidth / innerHeight, lobbyR: G.lobbyR || 14 });
   { const hold = G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt; if (!cinema.camera(hold, n / 1000)) director.update(hold, ctx); else { const L = director.lens; L.flash = Math.max(0, L.flash - dt * 2.4); L.bloom *= 0.95; L.tint = 0; } }
@@ -497,7 +530,7 @@ function frame() {
   fx.update(G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt, cam, { speed: G.mode === 'race' && fp ? fp.vs + (fp.boost > 0 ? 25 : 0) : 0, warp: warpA, hyper: hv, hyperK: hk, dir: f?.fwd, color: G.world.look.streak || '#dfeaff', q: post.q, px: post.gl.domElement.height / 720, mobile: innerWidth < 600 });
   // heads-up display
   if (G.mode === 'race') {
-    hudT += dt; if (hudT > 0.06) { hudT = 0; const l = ranking(); if (!l.includes(G.focus)) G.focus = l[0]; drawHud(G, l, G.focus); mapDraw(G.T, l.filter((e) => !e.gone && e.p.sec === G.sec), G.focus); $('dil').style.opacity = fp.dil > 0 ? 1 : 0; if (!$('sheet').hidden) drawResults(G, l, G.my); }
+    hudT += dt; if (hudT > 0.06) { hudT = 0; const l = ranking(); if (!l.includes(G.focus)) G.focus = l[0]; drawHud(G, l, G.focus); mapDraw(G.T, l.filter((e) => !e.gone && e.p.sec === G.sec), G.focus); $('dil').style.opacity = fp.dil > 0 ? 1 : 0; if (!$('sheet').hidden && G.view !== 'table') drawResults(G, l, G.my); }
     const threat = !!G.my && !G.my.fin && G.objs.some((o) => o.k === 'comet' && o.target === G.net.id && !o.dead); if ($('rear').hidden === threat) $('rear').hidden = !threat; G.rear = threat;
   }
   { // the lens: rain where it rains, a splash from a spout, grit from a dust devil. It clears in a few seconds
@@ -529,8 +562,8 @@ const full = { can: !!(document.documentElement.requestFullscreen || document.do
   draw() { $('full').hidden = full.app || !(full.can || full.phone); $('vFull').textContent = full.can ? (full.want ? 'On' : 'Off') : 'How to'; } };
 $('full').onclick = () => { if (!full.can) { $('fullNote').hidden = !$('fullNote').hidden; $('fullNote').scrollIntoView({ block: 'center' }); return; } full.want = !full.want; store.set('full', full.want); if (full.want) full.enter(); else full.leave(); full.draw(); }; full.draw();
 drawSound(G); const ready = async (b, then) => { const t = b.textContent, m = G.mode; if (G.busy) { b.textContent = 'Loading the track'; b.disabled = true; await settled(); b.textContent = t; b.disabled = false; if (G.mode !== m) return; } then(); };
-$('go').onclick = () => { if (full.want) full.enter(); G.sound.boot(); ready($('go'), launch); }; const launch = () => { const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
-$('camBtn').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('again').onclick = () => { if (full.want) full.enter(); const c = (G.race.c + 1) % COURSES.length, w = worldCache.get(keyOf(0, new Track(COURSES[c]))), b = $('again'), t = b.textContent, go = () => { b.textContent = t; b.disabled = false; if (G.mode === 'race' && G.done) { setSel({ c }); newRace(c); } }; if (w?.warm && !w.warmed) { b.textContent = 'Loading the track'; b.disabled = true; w.warm.then(go); } else go(); };
+$('go').onclick = () => { if (full.want) full.enter(); G.sound.boot(); ready($('go'), launch); }; const launch = () => { if (G.trial) return newRace(G.sel.c, 'trial'); const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
+$('camBtn').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(G.solo === 'cup' ? 'career' : ''); }; $('again').onclick = () => { if (full.want) full.enter(); if (G.solo === 'cup' && G.view === 'race') { G.view = 'table'; if (cinema.kind === 'podium') { cinema.end(); cinema.podDone = true; } drawTable(G); frameView(); G.sound.play(G.cup.done && inThree(G.cup.place) ? 'win' : 'click'); return; } if (G.solo === 'cup' && G.cup.done) { toLobby('career'); return; } const solo = G.solo, c = nextCourse(), go = () => { if (G.mode === 'race' && G.done) { if (solo) newRace(c, solo); else { setSel({ c }); newRace(c); } } }; whenReady(c, $('again'), go); };
 $('replay').onclick = () => { cinema.replay(); frameView(); }; $('filmX').onclick = () => { if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); frameView(); }; $('photo').onclick = $('photo2').onclick = $('filmPhoto').onclick = () => cinema.photo(true); $('card').onclick = () => skipIntro();
 for (const id of ['setBtn', 'set2']) $(id).onclick = () => { $('set').hidden = false; drawLobby(G); drawSound(G); $('setX').focus({ preventScroll: true }); }; $('setX').onclick = () => { $('set').hidden = true; $('fullNote').hidden = true; };
 for (const id of ['gfxBtn']) $(id).onclick = () => { $('gfx').hidden = false; drawGfx(G); $('gfxX').focus({ preventScroll: true }); }; $('gfxX').onclick = () => { $('gfx').hidden = true; };
@@ -547,8 +580,9 @@ cinema = new Cinema(G, director, fx, post, { alone, frameView, pause });
 
 // ------------------------------------------------------------------ lab hooks: start races, move ships, free the camera (used by tools/ and tests)
 G.lab = {
-  start({ course = 0, laps, bots = 5, skill = 1, auto = true, skip = true } = {}) { const c = typeof course === 'string' ? Math.max(0, COURSES.findIndex((q) => q.id === course)) : course; if (G.mode === 'race') toLobby(); setSel({ c, b: bots, k: skill, l: laps ?? COURSES[c].laps }); G.auto = auto; newRace(c); if (skip) G.go = now() - 50; return G.lab.state(); },
+  start({ course = 0, laps, bots = 5, skill = 1, auto = true, skip = true, solo = '' } = {}) { const c = typeof course === 'string' ? Math.max(0, COURSES.findIndex((q) => q.id === course)) : course; if (G.mode === 'race') toLobby(); setSel({ c, b: bots, k: skill, l: laps ?? COURSES[c].laps }); G.auto = auto; newRace(c, solo); if (skip) G.go = now() - 50; return G.lab.state(); },
   goto(to, x = 0) { const T = G.T, e = G.my || G.focus, sec = typeof to === 'object' ? (to.sector ?? e.p.sec) : e.p.sec, u = typeof to === 'object' ? to.u : to, lapBase = Math.floor(Math.max(0, e.p.d) / T.L) * T.L; place(e.p, T, lapBase + T.S[sec] + u * T.loops[sec].L, x, sec); e.p.vs = 100; e.lap = Math.floor(e.p.d / T.L); director.cue('cut'); return G.lab.state(); },
+  cup(id, fresh = true) { if (G.mode === 'race') toLobby(); G.auto = true; G.startCup(id, fresh); G.go = now() - 50; }, unlock(on) { for (const c of CUPS) { if (on) G.career.cups[c.id] = 1; else delete G.career.cups[c.id]; } saveCareer(); drawLobby(G); },
   pack(gap = 10) { const e = G.my || G.focus; let i = 0; for (const q of G.ents.values()) if (q !== e && isMine(q)) { i++; place(q.p, G.T, e.p.d + (i % 2 ? 1 : -1) * gap * Math.ceil(i / 2), ((i % 3) - 1) * 7, e.p.sec); q.p.vs = e.p.vs; q.lap = e.lap; } },
   give(item) { (G.my || G.focus).p.item = item; }, use() { fireMine(); }, auto(on) { G.auto = !!on; },
   items(on) { G.noItems = !on; if (!on) for (const e of G.ents.values()) e.p.item = null; }, // off: nobody picks anything up (clean screenshots)

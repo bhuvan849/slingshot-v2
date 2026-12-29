@@ -5,6 +5,8 @@ import { COLORS, silhouette } from './ships.js';
 import { VIEWS } from './camera.js';
 import { lookOf } from './world/world.js';
 import { fmtTime } from './util.js';
+import { CUPS, FINISH, LEVEL, MEDALS, MEDAL_C, medal, target, countMedals, cupOpen, inThree, shipOpen, shipHow, finishOpen, finishHow, placeName, worldOf, table } from './career.js';
+import { RIVALS } from './ai.js';
 
 export const $ = (id) => document.getElementById(id);
 const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const a in p) a in e ? (e[a] = p[a]) : e.setAttribute(a, p[a]); e.append(...k); return e; };
@@ -18,6 +20,12 @@ export const ICON = {
 };
 // a small picture of each world, drawn in a 44 x 44 box
 const DISC = {
+  sun: '<circle cx="22" cy="22" r="20" fill="#ff8a1e"/><path d="M3 18c6-5 9 2 15-1s8-6 13-3 7 1 11 0a20 20 0 0 0-39 4z" fill="#ffc53a"/><path d="M5 31c7-3 10 3 17 0s10 1 16 0a20 20 0 0 1-33 0z" fill="#d9480f"/><path d="M29 9c1-6 9-5 8 2" fill="none" stroke="#ffe08a" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="17" cy="25" rx="4" ry="2.4" fill="#7a1f06"/>',
+  venus: '<circle cx="22" cy="22" r="20" fill="#e8b458"/><path d="M3 15c10-3 15 4 25 1s9-3 13-2a20 20 0 0 0-38 1z" fill="#fbdf9c"/><path d="M2 25c9 4 15-3 24 0s11 2 16 0l-2 7c-8 3-14-3-21-1s-11 1-15-1z" fill="#b9762c"/><path d="M12 39l5-7 4 4 5-8 7 9a20 20 0 0 1-21 2z" fill="#6d3d1a"/>',
+  earth: '<circle cx="22" cy="22" r="20" fill="#1f6fd0"/><path d="M8 9c6-5 11-3 13 0s-3 4-2 7-4 3-3 7-6 2-8-2-5-6 0-12z" fill="#3fa24a"/><path d="M27 21c5-3 11-1 13 1a20 20 0 0 1-9 17c-3-3-2-6-4-9s-3-7 0-9z" fill="#3fa24a"/><path d="M25 8c5-2 8 1 12 1M5 28c4-2 8 1 12-1M20 36c4-1 6 1 9 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>',
+  jupiter: '<circle cx="22" cy="22" r="20" fill="#e6b888"/><path d="M4 13h36l2 5H2z" fill="#b8683e"/><path d="M2 24h40l-1 4H3z" fill="#c98455"/><path d="M6 34h32l-4 4H10z" fill="#a65a36"/><ellipse cx="28" cy="27" rx="7.5" ry="4.6" fill="#d8401e" stroke="#ffe6c8" stroke-width="1.6"/>',
+  uranus: '<circle cx="22" cy="22" r="14" fill="#9fe8e2"/><path d="M14 11a14 14 0 0 0 0 22c5-7 5-15 0-22z" fill="#e6fffb"/><ellipse cx="22" cy="22" rx="4.6" ry="21" fill="none" stroke="#ff8ad2" stroke-width="2.4" transform="rotate(8 22 22)"/><path d="M22 8a14 14 0 0 1 0 28z" fill="#6fcfcb"/>',
+  pluto: '<circle cx="22" cy="22" r="20" fill="#b98a6c"/><path d="M4 14a20 20 0 0 1 36 0c-8 3-12-2-19 0s-11 2-17 0z" fill="#7a3f2c"/><path d="M22 39C13 32 11 27 13 22s8-4 9 0c1-4 8-5 9.500 0S31 32 22 39z" fill="#f6e8dc"/>',
   moon: '<circle cx="22" cy="22" r="20" fill="#d9d2c4"/><path d="M31 5a20 20 0 1 1-26 27A22 22 0 0 0 31 5z" fill="#a39b8e" opacity=".55"/><circle cx="16" cy="15" r="4.5" fill="#aaa294"/><circle cx="28" cy="25" r="6" fill="#aaa294"/><circle cx="14" cy="29" r="2.6" fill="#aaa294"/>',
   mars: '<circle cx="22" cy="22" r="20" fill="#d9663a"/><path d="M3 17c8 3 14-2 21 1s12 1 17-1v7c-9 5-15-1-22 1s-11 1-17-1z" fill="#a83e23"/><path d="M14 4c5 2 11 2 16 0a20 20 0 0 0-16 0z" fill="#fbe9d8"/>',
   europa: '<circle cx="22" cy="22" r="20" fill="#d6f2ef"/><g fill="none" stroke="#b4552f" stroke-width="1.8"><path d="M4 14c12 2 22 12 36 12M10 6c4 14 8 22 22 34M2 27c14-4 24-14 36-17"/></g>',
@@ -33,6 +41,8 @@ const DISC = {
   pulsar: '<circle cx="22" cy="22" r="20" fill="#140a2c"/><path d="M2 6l19 14 2 3zM42 38L23 24l-2-3z" fill="#c8a6ff"/><circle cx="22" cy="22" r="5" fill="#fff"/><g fill="none" stroke="#ff5fd2" stroke-width="1.6"><ellipse cx="22" cy="22" rx="8" ry="15" transform="rotate(35 22 22)"/><ellipse cx="22" cy="22" rx="15" ry="8" transform="rotate(35 22 22)"/></g>',
   nebula: '<circle cx="22" cy="22" r="20" fill="#10262b"/><path d="M9 38c1-12 2-22 6-28 2 6 1 14 4 19 2-7 3-13 7-17 1 8 0 16 3 22 2-4 4-6 6-7a20 20 0 0 1-26 11z" fill="#e0a24a"/><circle cx="31" cy="12" r="2" fill="#bfe9ff"/><circle cx="12" cy="10" r="1.3" fill="#fff"/>',
 };
+const medalSvg = (m) => `<svg class="medal" viewBox="0 0 20 24" role="img" aria-label="${MEDALS[m]} medal"><path d="M5 0h4l2 8H7zM11 0h4l-3 8H9z" fill="${m === 3 ? '#e2543a' : m === 2 ? '#4f86d8' : '#5f9a58'}"/><circle cx="10" cy="15.500" r="8" fill="${MEDAL_C[m]}"/><circle cx="10" cy="15.500" r="5" fill="none" stroke="#0004" stroke-width="1.6"/></svg>`;
+const cupSvg = (p, size = 40) => `<svg class="cup" viewBox="0 0 40 40" width="${size}" height="${size}" aria-hidden="true">${p < 0 ? '<path d="M12 18v-5a8 8 0 0 1 16 0v5" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M8 17h24v17H8z" fill="currentColor"/>' : `<path d="M10 5h20v9a10 10 0 0 1-20 0z" fill="${p >= 1 && p <= 3 ? MEDAL_C[4 - p] : 'none'}" stroke="${p >= 1 && p <= 3 ? MEDAL_C[4 - p] : 'currentColor'}" stroke-width="2.4" stroke-linejoin="round"/><path d="M10 8H4c0 7 3 9 7 10M30 8h6c0 7-3 9-7 10M20 24v6M12 35h16M15 31h10" fill="none" stroke="${p >= 1 && p <= 3 ? MEDAL_C[4 - p] : 'currentColor'}" stroke-width="2.6" stroke-linecap="round"/>`}</svg>`;
 // Each world as a small travel poster: its own sky, its globe, and the road running off to the horizon in its lights.
 let pid = 0;
 function poster(id, w = 104, at = 0) {
@@ -51,25 +61,38 @@ export function theme(l) { const s = document.documentElement.style; s.setProper
 const places = (c) => c.sectors.map((id) => LOCATIONS[id].place.replace(/^(The|A) /, (m) => m.toLowerCase())).join(', ').replace(/^./, (m) => m.toUpperCase());
 
 export function buildLobby(G) {
-  $('ships').append(...SHIPS.map((q, i) => { const b = el('button', { type: 'button', title: q.name, onclick: () => G.setMe({ kind: i }) }, el('i')); b.setAttribute('aria-label', q.name); b.style.setProperty('--sil', `url(${silhouette(i)})`); return b; }));
+  $('ships').append(...SHIPS.map((q, i) => { const b = el('button', { type: 'button', title: q.name, onclick: () => { if (shipOpen(G.career, i)) { G.peek = -1; G.setMe({ kind: i }); } else { G.peek = i; G.sound.boot(); G.sound.play('click'); drawLobby(G); } } }, el('i')); b.setAttribute('aria-label', q.name); b.style.setProperty('--sil', `url(${silhouette(i)})`); return b; }));
   $('colors').append(...COLORS.map((c, i) => { const b = el('button', { type: 'button', onclick: () => G.setMe({ color: i }) }); b.style.background = c; b.setAttribute('aria-label', 'Colour ' + (i + 1)); return b; }));
+  $('skins').append(...FINISH.map((f, i) => { const b = el('button', { type: 'button', textContent: f.name, onclick: () => { G.sound.boot(); if (finishOpen(G.career, G.best, i)) { $('skinNote').textContent = ''; G.setMe({ skin: i }); } else { $('skinNote').textContent = finishHow(i, G.best); G.sound.play('click'); } } }); b.dataset.f = i; return b; }));
+  $('kindSeg').append(...[[0, 'Race'], [1, 'Time trial']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setTrial(!!v) }); b.dataset.v = v; return b; }));
+  $('cups').append(...CUPS.map((c, i) => { const b = el('button', { type: 'button', onclick: () => { G.cupSel = i; G.sound.boot(); G.sound.play('click'); drawCareer(G); } }, el('span'), el('b', { textContent: c.name }), el('small')); return b; }));
+  $('cupGo').onclick = () => { const c = CUPS[G.cupSel]; G.startCup(c.id, false, $('cupGo')); }; $('cupNew').onclick = () => { const c = CUPS[G.cupSel]; G.startCup(c.id, true, $('cupNew')); };
   const seg = (id, key, opts) => $(id).append(...opts.map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setSel({ [key]: v }) }); b.dataset.v = v; return b; }));
   $('pic').append(...GFX.map(([v, t, d]) => { const b = el('button', { type: 'button', onclick: () => G.setPic(v) }, el('b', { textContent: t }), el('span', { textContent: d })); b.dataset.v = v; return b; })); // this player's own setting: not shared with the grid
   $('cams').append(...VIEWS.map((q, i) => { const b = el('button', { type: 'button', textContent: q.name, onclick: () => G.setView(i) }); b.dataset.v = i; return b; }));
   $('motion').append(...[[0, 'Full'], [1, 'Reduced']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setCalm(!!v) }); b.dataset.v = v; return b; }));
   // the menu shows one thing at a time: the ship on its track, or one panel of choices beside it
-  const NAMES = { track: 'Track', ship: 'Ship', race: 'Rules', grid: 'Friends' }, lobby = $('lobby'); let from = null;
-  G.open = (v) => { const home = !NAMES[v]; lobby.dataset.view = home ? 'home' : v; $('panel').hidden = home; for (const id of ['ctitle', 'picks', 'go']) $(id).inert = !home; for (const k in NAMES) $('pane-' + k).hidden = k !== v; if (!home) { from = document.activeElement; $('pTitle').textContent = NAMES[v]; $('pDone').focus({ preventScroll: true }); if (v === 'track') centre(G, true); } else { from?.focus?.({ preventScroll: true }); from = null; } G.reframe?.(); };
+  const NAMES = { career: 'Career', track: 'Track', ship: 'Ship', race: 'Rules', grid: 'Friends' }, lobby = $('lobby'); let from = null;
+  G.open = (v) => { const home = !NAMES[v]; lobby.dataset.view = home ? 'home' : v; $('panel').hidden = home; for (const id of ['ctitle', 'picks', 'go']) $(id).inert = !home; for (const k in NAMES) $('pane-' + k).hidden = k !== v; if (!home) { from = document.activeElement; $('pTitle').textContent = NAMES[v]; $('pDone').focus({ preventScroll: true }); if (v === 'track') centre(G, true); if (v === 'career') { const r = G.career.run ? CUPS.findIndex((c) => c.id === G.career.run.cup) : CUPS.findIndex((c) => !inThree(G.career.cups[c.id])); G.cupSel = Math.max(0, r); drawCareer(G); } } else { from?.focus?.({ preventScroll: true }); from = null; } G.reframe?.(); };
   for (const b of lobby.querySelectorAll('[data-open]')) b.onclick = () => G.open(lobby.dataset.view === b.dataset.open ? 'home' : b.dataset.open); $('pDone').onclick = () => G.open('home');
   for (const id of ['routes', 'worlds']) $(id).addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $(id).scrollWidth > $(id).clientWidth) { $(id).scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   seg('bots', 'b', [[0, 'None'], [3, '3'], [5, '5'], [7, '7']]); seg('skill', 'k', [[0, 'Cadet'], [1, 'Pilot'], [2, 'Ace']]); seg('laps', 'l', [[1, '1'], [2, '2'], [3, '3'], [5, '5']]);
   COURSES.forEach((c, i) => {
     const route = c.kind === 'route';
     const b = el('button', { type: 'button', className: route ? 'card wide' : 'card', onclick: () => G.setSel({ c: i }) }); b.dataset.c = i; b.innerHTML = route ? chain(c.sectors) : poster(c.sectors[0], 104, i);
-    b.append(el('span', {}, c.name, ...(route ? [el('small', { textContent: `${c.sectors.length} worlds` })] : []))); $(route ? 'routes' : 'worlds').append(b);
+    b.append(el('span', {}, c.name, ...(route ? [el('small', { textContent: `${c.sectors.length} worlds` })] : [])), el('em')); $(route ? 'routes' : 'worlds').append(b);
   });
   $('itemList').append(...Object.entries(ITEMS).map(([k, v]) => { const li = el('li'); li.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${ICON[k]}</svg>`; li.append(el('div', {}, el('b', { textContent: v.name }), v.hint)); return li; }));
 }
+// The career panel: six cups, and what the one you picked holds
+function drawCareer(G) {
+  const s = G.career, n = countMedals(G.best); $('mCount').innerHTML = `${medalSvg(3)}<span></span>`; $('mCount').lastChild.textContent = `${n} of ${COURSES.length} medals`;
+  [...$('cups').children].forEach((b, i) => { const c = CUPS[i], p = s.cups[c.id] || 0, open = cupOpen(s, i); b.setAttribute('aria-pressed', i === G.cupSel); b.classList.toggle('shut', !open); b.firstChild.innerHTML = cupSvg(open ? p : -1, 34); b.lastChild.textContent = !open ? 'Locked' : s.run?.cup === c.id ? `Race ${s.run.i + 1} of ${c.tracks.length} next` : p ? `Best: ${ORD[p]}` : `${c.tracks.length} races, ${LEVEL[c.k]}`; });
+  const i = G.cupSel, c = CUPS[i], open = cupOpen(s, i), on = s.run?.cup === c.id; $('cupTracks').replaceChildren(...c.tracks.map((t, k) => { const q = COURSES.find((x) => x.id === t), li = el('li', { className: on && k < s.run.i ? 'done' : on && k === s.run.i ? 'next' : '' }); li.innerHTML = `<svg viewBox="0 0 44 44" aria-hidden="true">${DISC[q.sectors[q.sectors.length > 1 ? 1 : 0]] || ''}</svg>`; li.append(el('div', {}, el('b', { textContent: q.name }), el('span', { textContent: worldOf(t) }))); return li; }));
+  $('cupNote').textContent = !open ? `Finish the ${CUPS[i - 1].name} in the top three to open this cup.` : c.ship >= 0 ? (shipOpen(s, c.ship) ? `You have its prize, the ${SHIPS[c.ship].name}.` : `Finish in the top three to win the ${SHIPS[c.ship].name}.`) : s.cups[c.id] === 1 ? 'You have its prize, gold paint.' : 'Win it for gold paint.';
+  $('cupGo').hidden = !open; $('cupGo').textContent = on && s.run.i ? `Continue: ${placeName(c.tracks[s.run.i])}` : 'Start cup'; $('cupNew').hidden = !(open && on && s.run.i > 0);
+}
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
 const press = (id, on) => [...$(id).children].forEach((b, i) => b.setAttribute('aria-pressed', on(b, i)));
 const GFX = [['auto', 'Auto', 'Picks what suits your device and adjusts to keep the race smooth'], [0, 'Low', 'Smoothest. For older phones and saving battery'], [1, 'Medium', 'Reflections, shadows and glow. For most phones'], [2, 'High', 'All the scenery, sun shafts, finest reflections. For most laptops'], [3, 'Ultra', 'High, at the full sharpness of your screen. Needs a strong graphics card']];
 export function drawGfx(G) { // the Graphics sheet: the preset in use, and what it is giving you right now
@@ -81,22 +104,25 @@ let shown = -1;
 // bring the chosen track's poster into view
 function centre(G, now) { const b = document.querySelector(`[data-c="${G.sel.c}"]`), l = b?.parentElement; if (l) l.scrollTo({ left: b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2, behavior: now ? 'auto' : 'smooth' }); }
 export function drawLobby(G) {
-  const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], s = SHIPS[G.me.kind], route = c.kind === 'route'; $('fresh').hidden = !G.fresh;
+  const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], route = c.kind === 'route'; $('fresh').hidden = !G.fresh;
   press('ships', (b, i) => i === G.me.kind); $('ships').style.setProperty('--paint', COLORS[G.me.color] === '#f4efe4' ? '#7d8390' : COLORS[G.me.color]); press('cams', (b) => +b.dataset.v === G.dev.director.view); press('motion', (b) => !!+b.dataset.v === G.calm); press('colors', (b, i) => i === G.me.color); press('bots', (b) => +b.dataset.v === G.sel.b); press('skill', (b) => +b.dataset.v === G.sel.k); press('laps', (b) => +b.dataset.v === G.sel.l);
   for (const b of $('pane-track').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === G.sel.c);
   $('vGfx').textContent = GFX.find((g) => g[0] === G.pic)?.[1] || 'Auto'; $('helpBtn').hidden = Object.keys(G.best).length > 0; // (once you have flown a lap it is found under Settings)
   if (shown !== G.sel.c) { shown = G.sel.c; centre(G, !G.shownOnce || G.calm); G.shownOnce = true; }
-  const bars = [['Top speed', (s.top - 110) / 16], ['Launch', (s.acc - 36) / 30], ['Handling', (s.turn - 1.4) / 0.9], ['Boost', (s.boost - 0.6) / 0.75], ['Weight', (s.mass - 0.5) / 1.2]]; $('shipName').textContent = s.name; $('shipNote').textContent = s.note;
+  const peek = G.peek >= 0 && !shipOpen(G.career, G.peek) ? G.peek : -1; [...$('ships').children].forEach((b, i) => { b.classList.toggle('shut', !shipOpen(G.career, i)); b.classList.toggle('peek', i === peek); b.setAttribute('aria-label', SHIPS[i].name + (shipOpen(G.career, i) ? '' : ', locked')); });
+  press('skins', (b, i) => i === G.me.skin); [...$('skins').children].forEach((b, i) => b.classList.toggle('shut', !finishOpen(G.career, G.best, i))); press('kindSeg', (b, i) => !!i === G.trial); for (const b of $('pane-race').querySelectorAll('.vs')) b.hidden = G.trial; $('trialNote').hidden = !G.trial;
+  for (const b of $('pane-track').querySelectorAll('.card')) { const c = COURSES[+b.dataset.c], m = medal(c.id, G.best[c.id]), e = b.lastChild; if (e.dataset.m !== String(m)) { e.dataset.m = m; e.innerHTML = m ? medalSvg(m) : ''; } }
+  const s = SHIPS[peek >= 0 ? peek : G.me.kind], bars = [['Top speed', (s.top - 110) / 16], ['Launch', (s.acc - 36) / 30], ['Handling', (s.turn - 1.4) / 0.9], ['Boost', (s.boost - 0.6) / 0.75], ['Weight', (s.mass - 0.5) / 1.2]]; $('shipName').textContent = s.name; $('shipNote').textContent = peek >= 0 ? shipHow(peek) : s.note;
   $('stats').replaceChildren(...bars.flatMap(([n, v]) => { const f = el('b'); f.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; return [el('span', { textContent: n }), el('i', {}, f)]; }));
   $('cName').textContent = c.name; $('cPlace').textContent = route ? c.blurb : loc.place; const best = G.best[c.id];
-  $('cBest').textContent = best ? 'Best lap ' + fmtTime(best) : ''; $('tInfo').replaceChildren(el('b', { textContent: c.name }), ' ' + (route ? places(c) : loc.twist));
-  $('vTrack').textContent = 'Change'; $('vShip').textContent = s.name; $('vRace').textContent = `${G.sel.l} lap${G.sel.l > 1 ? 's' : ''}, ${G.sel.b || 'no'} rivals`;
+  const got = medal(c.id, best), up = Math.min(3, got + 1); $('cBest').innerHTML = got ? medalSvg(got) : ''; $('cBest').append((best ? 'Best lap ' + fmtTime(best) + '. ' : '') + (got < 3 ? `${MEDALS[up]} lap ${fmtTime(target(c.id, up))}` : '')); $('tInfo').replaceChildren(el('b', { textContent: c.name }), ' ' + (route ? places(c) : loc.twist));
+  $('vTrack').textContent = 'Change'; $('vShip').textContent = SHIPS[G.me.kind].name; $('vRace').textContent = G.trial ? 'Time trial' : `${G.sel.l} lap${G.sel.l > 1 ? 's' : ''}, ${G.sel.b || 'no'} rivals`; { const r = G.career.run, q = r ? CUPS.find((k) => k.id === r.cup) : CUPS.find((k) => !inThree(G.career.cups[k.id])); $('vCareer').textContent = q ? q.name : 'All cups won'; }
   const live = G.net.state === 'live', ps = [{ n: G.me.name, c: G.me.color, pts: G.pts, me: 1 }, ...G.pilots()];
   $('gridName').textContent = G.net.grid === 'open' ? 'Open grid' : 'Private grid ' + G.net.grid; $('priv').textContent = G.net.grid === 'open' ? 'Make a private grid' : 'Back to the open grid';
   $('net').textContent = (!live ? 'Not connected to other pilots. You can still race the rivals.' : ps.length === 1 ? 'Connected. Anyone who opens this page joins you here.' : `${ps.length} pilots here. Anyone can pick the course and start.`) + (live && G.net.kind === 'p2p' ? ' Pilots here are linked browser to browser, so they can see each other\'s network address.' : '');
   $('pilots').replaceChildren(...ps.map((p) => { const i = el('i'); i.style.background = COLORS[p.c]; return el('li', {}, i, el('span', { textContent: p.n + (p.me ? ' (you)' : p.busy ? ' (racing)' : '') }), el('b', { textContent: p.pts + ' pts' })); }));
   $('nPilots').textContent = ps.length > 1 ? ps.length : '';
-  const w = G.watchable(); $('go').textContent = w ? 'Watch the race' : ps.length > 1 ? `Start race for ${ps.length}` : 'Start race';
+  const w = G.watchable(); $('go').textContent = G.trial ? 'Start time trial' : w ? 'Watch the race' : ps.length > 1 ? `Start race for ${ps.length}` : 'Start race';
 }
 // The heads-up display. Text and nodes are touched only when what they show has changed.
 // the lap count always stands in the same place; a one-lap route names the world it is in there instead
@@ -110,7 +136,8 @@ export function drawHud(G, list, me) {
   const E = hudEls(), n = list.length, r = Math.max(0, list.indexOf(me)) + 1, T = G.T, p = me.p; put(E.rank, r); put(E.of, '/' + n);
   if (rankWas && rankWas !== r && G.t > 1) { E.rank.className = ''; void E.rank.offsetWidth; E.rank.className = r < rankWas ? 'up' : 'down'; } rankWas = r;
   const lap = Math.min(G.race.l, Math.max(1, Math.floor(p.d / T.L) + 1)), lapText = me.fin ? 'Finished' : lap === G.race.l && G.race.l > 1 ? 'Final lap' : `Lap ${lap} of ${G.race.l}`;
-  put(E.lap, T.multi && G.race.l === 1 && !me.fin ? nameOf(T.loops[p.sec].id) : lapText); put($('clock'), fmtTime(me.fin || Math.max(1, G.t * 1000)));
+  put(E.lap, T.multi && G.race.l === 1 && !me.fin ? nameOf(T.loops[p.sec].id) : lapText); const solo = G.solo === 'trial'; put($('clock'), fmtTime(solo ? (me.fin ? G.laps[G.laps.length - 1] : me.lap < 0 ? 1 : Math.max(1, (G.t - me.lapT) * 1000)) : me.fin || Math.max(1, G.t * 1000)));
+  if (solo) { const id = COURSES[G.race.c].id, g = me.fin || me.lap < 0 ? null : G.ghost?.gap(G.t - me.lapT, p.d - me.lap * T.L), a = Math.abs(g ?? 0), m = Math.min(3, medal(id, G.best[id]) + 1); put($('splitB'), g === null || g === undefined || a > 60 ? '' : (g < 0 ? '-' : '+') + a.toFixed(2)); $('split').classList.toggle('late', g > 0); put($('splitT'), `${MEDALS[m]} ${fmtTime(target(id, m))}`); }
   const L = T.loops[p.sec].L; E.prog.style.transform = `scaleX(${me.fin ? 1 : p.d < 0 ? 0 : (T.local(p.d, p.sec) / L).toFixed(3)})`;
   const key = T.multi ? `${G.race.i}|${p.sec}|${lap}|${me.fin ? 1 : 0}` : ''; if (key !== routeKey) { routeKey = key; $('route').replaceChildren(...(T.multi ? T.loops.map((_, k) => el('i', { className: k === p.sec ? 'on' : k < p.sec ? 'done' : '' })) : [])); }
   put(E.kmh, p.hyp > 0 ? '299792' : Math.round(p.vs * 10)); put(E.unit, p.hyp > 0 ? 'km/s' : 'km/h'); const st = p.boost > 0 ? 'boost' : ''; if ($('speed').dataset.state !== st) $('speed').dataset.state = st;
@@ -136,8 +163,22 @@ export function mapInit(lp) {
 }
 export function mapDraw(T, list, me) { const x = $('map').getContext('2d'), lp = base.lp; x.clearRect(0, 0, 320, 320); x.drawImage(base, 0, 0); for (const e of [...list.filter((q) => q !== me).reverse(), me]) { if (T.loops[e.p.sec] !== lp) continue; const [a, b] = base.f(lp.P[lp.idx(T.local(e.p.d, e.p.sec))]); x.beginPath(); x.arc(a, b, e === me ? 14 : 10, 0, 7); x.fillStyle = COLORS[e.color]; x.fill(); x.lineWidth = e === me ? 5 : 3; x.strokeStyle = e === me ? '#fff' : '#111'; x.stroke(); } }
 export const POINTS = [15, 12, 10, 8, 6, 5, 4, 3, 2, 1];
+const row = (n, color, name, a, b, mine) => { const q = el('i'); if (color) q.style.background = color; return el('li', { className: mine ? 'me' : '' }, el('b', { textContent: n }), q, el('em', { textContent: name }), el('span', { textContent: a }), el('span', { textContent: b })); };
+const news = (G) => { $('rNews').replaceChildren(...(G.news || []).map((t) => el('li', { textContent: t }))); $('rNews').hidden = !G.news?.length; };
 export function drawResults(G, list, me) {
-  const lead = list[0]?.fin, c = COURSES[G.race.c]; $('rSub').textContent = `${c.name}, ${G.race.l} ${G.race.l === 1 ? 'lap' : 'laps'}` + (me?.best ? `. Your best lap ${fmtTime(me.best)}` : '');
-  $('results').replaceChildren(...list.map((e, i) => { const q = el('i'); q.style.background = COLORS[e.color]; return el('li', { className: e === me ? 'me' : '' }, el('b', { textContent: i + 1 }), q, el('em', { textContent: e.name }), el('span', { textContent: e.fin ? (i ? '+' + ((e.fin - lead) / 1000).toFixed(2) + ' s' : fmtTime(e.fin)) : e.gone ? 'Out' : 'Racing' }), el('span', { textContent: e.gone && !e.fin ? '' : `${POINTS[i] || 0} pts` })); }));
-  $('replay').hidden = !G.dev.cinema.canReplay(); const w = G.waiting(); $('again').disabled = w.length > 0; $('again').textContent = w.length ? 'Waiting for ' + (w.length > 1 ? w.length + ' pilots' : w[0]) : 'Fly ' + COURSES[(G.race.c + 1) % COURSES.length].name;
+  const c = COURSES[G.race.c], b = $('again'); if (G.solo === 'cup' && G.cup?.done) $('rNews').hidden = true; else news(G); $('replay').hidden = !G.dev.cinema.canReplay(); $('back').textContent = G.solo === 'cup' ? 'Leave the cup' : 'Main menu';
+  if (G.solo === 'trial') {
+    const best = Math.min(...G.laps), id = c.id; $('rTitle').textContent = c.name; $('rSub').textContent = `Gold ${fmtTime(target(id, 3))}, silver ${fmtTime(target(id, 2))}, bronze ${fmtTime(target(id, 1))}. Your best ${fmtTime(G.best[id])}`;
+    $('results').replaceChildren(...G.laps.map((ms, i) => { const m = medal(id, ms), li = row(i + 1, '', m ? `${MEDALS[m]} lap` : 'Lap', fmtTime(ms), ms === best ? 'Fastest' : '', ms === best); if (m) { const q = document.createElement('i'); q.className = 'mm'; q.innerHTML = medalSvg(m); li.children[1].replaceWith(q); } return li; })); if (!b.disabled) b.textContent = 'Fly again'; return;
+  }
+  const cup = G.solo === 'cup' && G.cup; if (cup) list = G.order.map((id) => G.ents.get(id)).filter(Boolean); const lead = list[0]?.fin;
+  $('rTitle').textContent = cup ? `${cup.cup.name}, race ${cup.i + 1} of ${cup.cup.tracks.length}` : 'Results'; $('rSub').textContent = `${c.name}, ${G.race.l} ${G.race.l === 1 ? 'lap' : 'laps'}` + (me?.best ? `. Your best lap ${fmtTime(me.best)}` : '');
+  $('results').replaceChildren(...list.map((e, i) => row(i + 1, COLORS[e.color], e.name, e.fin && lead ? (i ? '+' + (Math.max(0, e.fin - lead) / 1000).toFixed(2) + ' s' : fmtTime(e.fin)) : e.gone ? 'Out' : 'Racing', e.gone && !e.fin ? '' : `${POINTS[i] || 0} pts`, e === me)));
+  const w = G.waiting(); if (cup) { if (!b.disabled) b.textContent = 'Cup standings'; return; } b.disabled = w.length > 0; b.textContent = w.length ? 'Waiting for ' + (w.length > 1 ? w.length + ' pilots' : w[0]) : 'Fly ' + COURSES[(G.race.c + 1) % COURSES.length].name;
+}
+// the cup so far, and at its end the trophy
+export function drawTable(G) {
+  const { cup, i, pts, done, place } = G.cup, color = (id) => COLORS[(id === 'me' ? G.my : G.ents.get(id))?.color ?? 0], T = table(pts); news(G);
+  $('rTitle').textContent = done ? (inThree(place) ? ['', `You win the ${cup.name}`, `Second in the ${cup.name}`, `Third in the ${cup.name}`][place] : `${cup.name}: ${ORD[place]}`) : `${cup.name}, after ${i + 1} of ${cup.tracks.length}`; $('rSub').innerHTML = done && inThree(place) ? cupSvg(place, 92) : ''; if (!(done && inThree(place))) $('rSub').textContent = done ? 'The first three win a trophy. Try again any time.' : '';
+  $('results').replaceChildren(...T.map(([id, v], k) => row(k + 1, color(id), id === 'me' ? G.me.name : RIVALS[(+id[1] + CUPS.indexOf(cup)) % 8].name, '', `${v} pts`, id === 'me'))); $('replay').hidden = true; $('again').disabled = false; $('again').textContent = done ? 'Back to the cups' : `Next: ${placeName(cup.tracks[i + 1])}`; $('back').textContent = done ? 'Main menu' : 'Leave the cup';
 }

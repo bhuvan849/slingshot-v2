@@ -1,4 +1,4 @@
-// Gameplay data only: the fourteen locations (each with one closed circuit) and the courses that string them together.
+// Gameplay data only: the twenty locations (each with one closed circuit) and the courses that string them together.
 // Colours and scenery live with the rendering code in world/loc/<id>.js.
 //
 // A circuit is a closed line of control points [x, y, z, halfWidth?] in metres (y is up), driven from the first
@@ -231,17 +231,110 @@ export const LOCATIONS = {
       zones: [{ a: 0.94, b: 1, tag: 'station' }, { a: 0, b: 0.07, tag: 'station' }, { a: 0.07, b: 0.94, tag: 'shards' }],
     },
   },
+  sun: {
+    id: 'sun', name: 'Corona Run', place: 'The Sun', gravity: 'Deck gravity', air: 'Solar wind', twist: 'Skim the fire, fly under a burning arch, dodge the flares', space: true,
+    phys: { G: 15, mag: 24, air: 0.3, grip: 1.03, top: 1.07 }, music: 4,
+    circuit: {
+      width: 18.5,
+      points: [[0, 10, 330], [0, 10, -240], [80, 18, -540], [320, 60, -760], [640, 120, -780], [880, 130, -560], [860, 70, -280], [680, 10, -80], [700, -20, 200], [930, -10, 410], [980, 50, 700], [740, 110, 900], [420, 100, 900], [170, 40, 780], [20, 12, 600]],
+      jumps: [{ u: 0.34, gap: 130, air: 2 }],
+      flights: [{ u: 0.53, len: 620, rings: [-8, 9, -6] }], pipes: [{ a: 0.18, b: 0.29, arc: 0.95 }], rolls: [{ a: 0.8, b: 0.88, turns: 1 }],
+      wells: [{ u: 0.42, len: 240, str: 38 }, { u: 0.71, len: 250, str: 38 }],
+      pads: [[0.035, 0], [0.23, 6], [0.325, 0], [0.5, -6], [0.78, 0], [0.94, 0]], items: [0.05, 0.31, 0.48, 0.77],
+      rifts: [{ u: 0.44, x: 12.5, jump: 380 }], arches: [0.12, 0.3, 0.49, 0.75, 0.92],
+      hazards: [{ t: 'jet', u: 0.13, x: -6, r: 4, per: 2.8, duty: 0.45 }, { t: 'jet', u: 0.145, x: 6, r: 4, per: 2.8, duty: 0.45, ph: 1.4 }, { t: 'bomb', u: 0.465, x: 0, r: 6, per: 4, duty: 0.3 }, { t: 'asteroid', u: 0.585, x: 7, amp: 9, w: 0.32, r: 5 }, { t: 'wind', u: 0.9, len: 320, str: 24 }],
+      zones: [{ a: 0.93, b: 1, tag: 'station' }, { a: 0, b: 0.08, tag: 'station' }, { a: 0.08, b: 0.5, tag: 'fire' }, { a: 0.5, b: 0.69, tag: 'arch' }, { a: 0.69, b: 0.93, tag: 'fire' }],
+    },
+  },
+  venus: {
+    id: 'venus', name: 'Maxwell Pass', place: 'Venus', gravity: '0.9 g', air: 'Crushing and thick', twist: 'A mountain pass under metal frost, a lava canal, acid gusts', space: false,
+    phys: { G: 18, mag: 18, air: 1, grip: 1.08, top: 0.99 }, music: 1,
+    circuit: {
+      width: 17.5,
+      points: [[0, 30, 260], [0, 30, -230], [-60, 44, -500], [-260, 84, -720], [-540, 128, -740], [-740, 134, -540], [-700, 106, -270], [-520, 78, -80], [-560, 58, 160], [-800, 40, 280], [-960, 30, 500], [-860, 22, 760], [-580, 20, 860], [-320, 20, 760], [-130, 24, 800], [-10, 28, 590]],
+      jumps: [{ u: 0.5, gap: 105, air: 1.8 }],
+      flights: [], pipes: [{ a: 0.62, b: 0.79, arc: 1 }], rolls: [{ a: 0.11, b: 0.19, turns: 1 }],
+      wells: [{ u: 0.33, len: 240, str: 38 }],
+      pads: [[0.03, 0], [0.24, -6], [0.48, 0], [0.7, 6], [0.93, 0]], items: [0.05, 0.27, 0.56, 0.83],
+      rifts: [{ u: 0.4, x: -12, jump: 380 }], arches: [0.1, 0.29, 0.47, 0.6, 0.82],
+      hazards: [{ t: 'wind', u: 0.21, len: 320, str: 24 }, { t: 'rock', u: 0.43, x: 5, r: 3.6 }, { t: 'geyser', u: 0.585, x: -5, r: 4.4, per: 3.2, duty: 0.45 }, { t: 'bomb', u: 0.855, x: 0, r: 6, per: 4.2, duty: 0.3 }, { t: 'rock', u: 0.9, x: -6, r: 3.4 }],
+      zones: [{ a: 0.94, b: 1, tag: 'base' }, { a: 0, b: 0.09, tag: 'base' }, { a: 0.09, b: 0.45, tag: 'pass' }, { a: 0.45, b: 0.6, tag: 'tessera' }, { a: 0.6, b: 0.8, tag: 'canal' }, { a: 0.8, b: 0.94, tag: 'domes' }],
+    },
+  },
+  earth: {
+    id: 'earth', name: 'Home Stretch', place: 'Earth', gravity: '1 g', air: 'Fresh', twist: 'Alpine meadows, a loop, a leap over the lake, the dam as a half-pipe', space: false,
+    phys: { G: 18, mag: 16, air: 0.7, grip: 1.05, top: 1 }, music: 2,
+    circuit: {
+      width: 18,
+      points: [[0, 26, 330], [0, 26, -60], { loop: 60, at: [0, 26, -220], dir: [0, -1], shift: 44 }, [70, 28, -470], [230, 44, -720], [500, 78, -840], [790, 104, -720], [900, 96, -450], [780, 70, -200], [800, 48, 60], [1000, 36, 260], [1080, 30, 530], [900, 26, 780], [600, 26, 860], [320, 26, 760], [140, 28, 830], [20, 26, 620]],
+      jumps: [{ u: 0.785, gap: 120, air: 2 }],
+      flights: [], pipes: [{ a: 0.42, b: 0.55, arc: 0.95 }], rolls: [],
+      wells: [{ u: 0.33, len: 240, str: 38 }, { u: 0.67, len: 250, str: 38 }],
+      pads: [[0.03, 0], [0.2, 0], [0.38, -6], [0.6, 6], [0.77, 0], [0.94, 0]], items: [0.05, 0.24, 0.58, 0.75],
+      rifts: [{ u: 0.56, x: 12, jump: 380 }], arches: [0.21, 0.4, 0.57, 0.74, 0.93],
+      hazards: [{ t: 'rock', u: 0.27, x: -5, r: 3.4 }, { t: 'devil', u: 0.36, x: 0, amp: 10, w: 0.8, r: 4.2 }, { t: 'wind', u: 0.6, len: 300, str: 20 }, { t: 'spout', u: 0.73, x: 0, amp: 10, w: 0.8, r: 4.4 }, { t: 'rock', u: 0.9, x: 6, r: 3.4 }],
+      zones: [{ a: 0.94, b: 1, tag: 'village' }, { a: 0, b: 0.07, tag: 'village' }, { a: 0.07, b: 0.2, tag: 'meadow' }, { a: 0.2, b: 0.4, tag: 'forest' }, { a: 0.4, b: 0.57, tag: 'dam' }, { a: 0.57, b: 0.72, tag: 'meadow' }, { a: 0.72, b: 0.87, tag: 'lake' }, { a: 0.87, b: 0.94, tag: 'meadow' }],
+    },
+  },
+  jupiter: {
+    id: 'jupiter', name: 'Eye of the Storm', place: 'Jupiter', gravity: 'Deck gravity', air: 'Hurricane', twist: 'Round and down into the Great Red Spot, then out across its eye', space: true,
+    phys: { G: 16, mag: 24, air: 0.9, grip: 1.03, top: 1.05 }, music: 6,
+    circuit: {
+      width: 18.5,
+      points: [polar(0, 960, 90), polar(-24, 1010, 96), polar(-50, 940, 80), polar(-78, 760, 34), polar(-108, 640, -30), polar(-138, 660, -80), polar(-166, 840, -70), polar(-190, 980, -10), polar(-214, 900, 60), polar(-240, 680, 80), polar(-268, 640, 60), polar(-296, 820, 50), polar(-328, 960, 74)],
+      jumps: [{ u: 0.62, gap: 125, air: 2 }],
+      flights: [{ u: 0.36, len: 600, rings: [8, -9, 7] }], pipes: [{ a: 0.18, b: 0.31, arc: 1 }], rolls: [{ a: 0.71, b: 0.8, turns: -1 }],
+      wells: [{ u: 0.13, len: 250, str: 38 }, { u: 0.86, len: 250, str: 38 }],
+      pads: [[0.03, 0], [0.16, -6], [0.25, 0], [0.34, 0], [0.6, 0], [0.92, 0]], items: [0.05, 0.33, 0.58, 0.83],
+      rifts: [{ u: 0.52, x: 12.5, jump: 380 }], arches: [0.08, 0.32, 0.57, 0.69, 0.9],
+      hazards: [{ t: 'rock', u: 0.105, x: 0, amp: 12, w: 0.8, r: 3.8 }, { t: 'asteroid', u: 0.42, x: -6, amp: 9, w: 0.32, r: 5 }, { t: 'wind', u: 0.54, len: 300, str: 26 }, { t: 'devil', u: 0.67, x: 0, amp: 11, w: 0.9, r: 4.6 }, { t: 'devil', u: 0.88, x: 0, amp: 11, w: 0.8, ph: 2, r: 4.6 }],
+      zones: [{ a: 0.94, b: 1, tag: 'station' }, { a: 0, b: 0.07, tag: 'station' }, { a: 0.07, b: 0.35, tag: 'wall' }, { a: 0.35, b: 0.5, tag: 'eye' }, { a: 0.5, b: 0.94, tag: 'wall' }],
+    },
+  },
+  uranus: {
+    id: 'uranus', name: 'Sideways', place: 'Uranus', gravity: 'Deck gravity', air: 'Cold haze', twist: 'The planet that lies on its side: three corkscrews and a flight through its standing rings', space: true,
+    phys: { G: 12, mag: 24, air: 0.4, grip: 1.01, top: 1.05 }, music: 5,
+    circuit: {
+      width: 18,
+      points: [[0, 20, 320], [0, 20, -250], [-90, 34, -540], [-330, 80, -740], [-640, 110, -720], [-840, 80, -500], [-800, 20, -220], [-640, -20, 0], [-720, -34, 260], [-950, -10, 430], [-1000, 40, 700], [-790, 84, 900], [-480, 76, 930], [-210, 40, 810], [-30, 22, 600]],
+      jumps: [],
+      flights: [{ u: 0.38, len: 640, rings: [-9, 8, -7] }], pipes: [], rolls: [{ a: 0.05, b: 0.13, turns: 1 }, { a: 0.23, b: 0.31, turns: -1 }, { a: 0.76, b: 0.88, turns: 2 }],
+      wells: [{ u: 0.18, len: 230, str: 36 }, { u: 0.66, len: 250, str: 36 }],
+      pads: [[0.03, 0], [0.15, 6], [0.35, 0], [0.56, -6], [0.74, 0], [0.93, 0]], items: [0.04, 0.34, 0.55, 0.73],
+      rifts: [{ u: 0.58, x: -12, jump: 400 }], arches: [0.14, 0.33, 0.54, 0.73, 0.91],
+      hazards: [{ t: 'asteroid', u: 0.43, x: 6, amp: 9, w: 0.3, r: 5 }, { t: 'asteroid', u: 0.47, x: -7, amp: 9, w: 0.34, ph: 2, r: 5 }, { t: 'rock', u: 0.6, x: 0, amp: 12, w: 0.8, r: 3.8 }, { t: 'ice', u: 0.7, len: 100, x: 0, hw: 10 }],
+      zones: [{ a: 0.94, b: 1, tag: 'station' }, { a: 0, b: 0.05, tag: 'station' }, { a: 0.05, b: 0.37, tag: 'spires' }, { a: 0.37, b: 0.52, tag: 'rings' }, { a: 0.52, b: 0.94, tag: 'spires' }],
+    },
+  },
+  pluto: {
+    id: 'pluto', name: 'Last Light', place: 'Pluto', gravity: '0.06 g', air: 'A trace of blue haze', twist: 'The heart of ice: the longest jumps anywhere, ice geysers, sheet ice', space: false,
+    phys: { G: 6, mag: 17, air: 0.05, grip: 0.9, top: 1.03 }, music: 3,
+    circuit: {
+      width: 18.5,
+      points: [[0, 26, 340], [0, 26, -260], [70, 30, -560], [300, 48, -770], [610, 70, -760], [820, 74, -540], [800, 56, -260], [640, 34, -40], [690, 24, 240], [920, 22, 430], [990, 30, 710], [790, 46, 920], [470, 48, 960], [190, 34, 860], [20, 28, 650]],
+      jumps: [{ u: 0.075, gap: 200, air: 3.8 }, { u: 0.515, gap: 180, air: 3.5 }],
+      flights: [], pipes: [{ a: 0.72, b: 0.84, arc: 0.95 }], rolls: [],
+      wells: [{ u: 0.3, len: 260, str: 34 }, { u: 0.64, len: 250, str: 34 }],
+      pads: [[0.03, 0], [0.2, 6], [0.42, 0], [0.5, 0], [0.78, -6], [0.95, 0]], items: [0.045, 0.24, 0.46, 0.7],
+      rifts: [{ u: 0.38, x: 12.5, jump: 400 }], arches: [0.17, 0.35, 0.49, 0.7, 0.88],
+      hazards: [{ t: 'ice', u: 0.21, len: 110, x: 0, hw: 10 }, { t: 'geyser', u: 0.26, x: -5, r: 4.4, per: 3.2, duty: 0.45 }, { t: 'rock', u: 0.44, x: 6, r: 3.6 }, { t: 'geyser', u: 0.6, x: 5, r: 4.4, per: 3, duty: 0.45, ph: 1 }, { t: 'ice', u: 0.865, len: 110, x: 2, hw: 10 }],
+      zones: [{ a: 0.94, b: 1, tag: 'station' }, { a: 0, b: 0.06, tag: 'station' }, { a: 0.06, b: 0.4, tag: 'heart' }, { a: 0.4, b: 0.58, tag: 'bergs' }, { a: 0.58, b: 0.7, tag: 'heart' }, { a: 0.7, b: 0.94, tag: 'highland' }],
+    },
+  },
 };
 
 const single = (id, laps = 3) => ({ id, name: LOCATIONS[id].name, kind: 'single', sectors: [id], laps, blurb: LOCATIONS[id].place });
 export const COURSES = [
   { id: 'inner', name: 'Inner Run', kind: 'route', sectors: ['moon', 'belt', 'mars'], laps: 1, blurb: 'The Moon to Mars, through the asteroid belt' },
+  { id: 'home', name: 'Sun, Earth, Moon', kind: 'route', sectors: ['sun', 'earth', 'moon'], laps: 1, blurb: 'From the fire of the Sun, home, and on to the Moon' },
+  { id: 'planets', name: 'Nine Planets', kind: 'route', sectors: ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'rings', 'uranus', 'neptune', 'pluto'], laps: 1, blurb: 'Every planet in order, Mercury to Pluto' },
+  { id: 'giants', name: 'The Four Giants', kind: 'route', sectors: ['jupiter', 'rings', 'uranus', 'neptune'], laps: 1, blurb: 'Storm, rings, a world on its side, and diamond rain' },
   { id: 'ice', name: 'Ice and Rings', kind: 'route', sectors: ['europa', 'rings'], laps: 2, blurb: "Europa's ice to the rings of Saturn" },
   { id: 'garden', name: 'Garden Worlds', kind: 'route', sectors: ['trappist', 'hycean'], laps: 2, blurb: 'A twilight jungle and a warm ocean' },
   { id: 'deep', name: 'Forge to Void', kind: 'route', sectors: ['janssen', 'nebula', 'horizon'], laps: 1, blurb: 'A lava world, a nebula, a black hole' },
   { id: 'neon', name: 'Neon and Diamonds', kind: 'route', sectors: ['titan', 'neptune'], laps: 2, blurb: "Titan's night city to the clouds of Neptune" },
   { id: 'light', name: 'Speed of Light', kind: 'route', sectors: ['mercury', 'pulsar'], laps: 2, blurb: 'From the nearest star to a dead one, on the two fastest decks' },
-  { id: 'tour', name: 'Grand Tour', kind: 'route', sectors: ['mercury', 'moon', 'mars', 'belt', 'europa', 'rings', 'titan', 'neptune', 'trappist', 'hycean', 'janssen', 'nebula', 'pulsar', 'horizon'], laps: 1, blurb: 'All fourteen worlds in one race' },
-  ...['titan', 'mercury', 'neptune', 'pulsar', 'moon', 'mars', 'europa', 'rings', 'janssen', 'horizon', 'trappist', 'hycean', 'belt', 'nebula'].map((id) => single(id)),
+  { id: 'tour', name: 'Grand Tour', kind: 'route', sectors: ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'belt', 'jupiter', 'europa', 'rings', 'titan', 'uranus', 'neptune', 'pluto', 'trappist', 'hycean', 'janssen', 'nebula', 'pulsar', 'horizon'], laps: 1, blurb: 'All twenty worlds in one race' },
+  ...['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'belt', 'jupiter', 'europa', 'rings', 'titan', 'uranus', 'neptune', 'pluto', 'trappist', 'hycean', 'janssen', 'nebula', 'pulsar', 'horizon'].map((id) => single(id)),
 ];
 export const courseIndex = (id) => Math.max(0, COURSES.findIndex((c) => c.id === id));

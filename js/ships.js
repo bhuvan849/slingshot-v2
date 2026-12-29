@@ -172,9 +172,11 @@ function paintMat(color, u) {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp, vSn;attribute vec4 aH;uniform float uBrake;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position; vSn = normal; if (aH.z > .5) { float c = cos(uBrake), s = sin(uBrake); vec2 q = position.yz - aH.xy; transformed.yz = aH.xy + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vSp, vSn;uniform mat3 uInv;uniform float uRun;uniform vec3 uRail,uTrim;uniform sampler2D uDec;uniform vec3 uDecAt;uniform float uBack,uDmg;float pjn, pwear, pburn;
+varying vec3 vSp, vSn;uniform mat3 uInv;uniform float uRun;uniform vec3 uRail,uTrim;uniform sampler2D uDec;uniform vec3 uDecAt;uniform float uBack,uDmg,uFin;float pjn, pwear, pburn;
 ${NOISE}${PROBE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        // the finish (career.js): 1 matt, 2 chrome, 3 aurora (its colour turns with the angle you see it from), 4 gold
+        if (uFin > 3.5) diffuseColor.rgb = mix(vec3(1., .6, .13), diffuseColor.rgb, .06); else if (uFin > 2.5) { float ang = dot(normalize(vNormal), normalize(vViewPosition)); diffuseColor.rgb = mix(diffuseColor.rgb, .5 + .5 * cos(6.283 * (vec3(0., .33, .67) + ang * 1.1 + vSp.z * .09)), .8); } else if (uFin > 1.5) diffuseColor.rgb = mix(vec3(.93), diffuseColor.rgb, .42); else if (uFin > .5) diffuseColor.rgb *= .8;
         { vec3 bare = diffuseColor.rgb; float fz = fwidth(vSp.z) + .002, fx = fwidth(vSp.x) + .002, ax = abs(vSp.x);
           float st = smoothstep(.15 + fx, .15 - fx, ax) * step(-3., vSp.z) + smoothstep(.1 + fz, .1 - fz, abs(vSp.z - ax * .55 - .15)) * step(.7, ax);
           diffuseColor.rgb = mix(diffuseColor.rgb, uTrim, clamp(st, 0., 1.) * .92);
@@ -196,7 +198,9 @@ ${NOISE}${PROBE}`)
           pjn = clamp(jn, 0., 1.); diffuseColor.rgb *= 1. - .5 * pjn * near;
           float lip = smoothstep(.02 + fz, .008, abs(abs(fract(vSp.z * .8 + .13) - .5) - .462)); diffuseColor.rgb += (.05 + diffuseColor.rgb * .35) * lip * near * step(0., fract(vSp.z * .8 + .13) - .5); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + .28 * (ns(vSp * 3.) - .4) + pwear * .25 + pburn * .5, .12, .95);`)
+        roughnessFactor = clamp(roughnessFactor + .28 * (ns(vSp * 3.) - .4) + pwear * .25 + pburn * .5, .12, .95); roughnessFactor = uFin > 1.5 ? roughnessFactor * .42 : uFin > .5 ? .74 : roughnessFactor;`)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = uFin > 1.5 ? .96 : uFin > .5 ? .12 : metalnessFactor;')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (uFin > .5 && uFin < 1.5) material.clearcoat = .05;')
       .replace('#include <opaque_fragment>', `
         { vec3 vd = normalize(vViewPosition), rl = uInv * inverseTransformDirection(reflect(-vd, normalize(normal)), viewMatrix); float F = .16 + .84 * pow(1. - clamp(dot(vd, normalize(normal)), 0., 1.), 3.);
           float sx = max(abs(rl.x), .04), side = exp(-pow((rl.y / sx - .1) / .055, 2.)) * smoothstep(.2, .6, abs(rl.x)) * 2.2 + smoothstep(.12, 0., abs(rl.y)) * abs(rl.x) * .25;
@@ -204,7 +208,7 @@ ${NOISE}${PROBE}`)
           outgoingLight += uRail * (side * F * .9 + smoothstep(0., -.7, rl.y) * .05) + mix(uRail, vec3(1.), .6) * bar * (F * .9 + .12); outgoingLight += (diffuseColor.rgb * .75 + F * .1) * shipLight(normalize(vSn), vSp); }
         #include <opaque_fragment>`);
   };
-  m.userData.turn = 0; m.customProgramCacheKey = () => 'shipPaint3'; return m;
+  m.userData.turn = 0; m.customProgramCacheKey = () => 'shipPaint4'; return m;
 }
 // the number and lettering, as a stencil: the paint shader lays it on in the trim colour
 function decal(text) {
@@ -228,9 +232,9 @@ const shineMat = (u) => new THREE.ShaderMaterial({ uniforms: u, side: THREE.Doub
   fragmentShader: `uniform vec3 uC,uGlow,uTail,uPad;uniform float uP,uSpin;varying vec2 vUv;varying float vM;void main(){vec3 c;if(vM<.5)c=uGlow;else if(vM<1.5)c=uTail;else if(vM<2.5)c=uPad;else if(vM<3.5)c=vec3(3.);else{vec2 q=vUv*2.-1.;float r=length(q),a=atan(q.y,q.x);float bl=.5+.5*sin(a*11.+uSpin+r*2.6),st=.5+.5*sin(a*5.-uSpin*.6);float hub=smoothstep(.24,.2,r),rim=smoothstep(.86,.96,r);
     vec3 fire=mix(vec3(1.),uC,smoothstep(.0,.9,r))*(.7+uP*1.5);c=fire*mix(.22,1.,smoothstep(.25,.75,bl))*(.75+.25*st);c=mix(c,vec3(.05)+uC*.12*uP,hub);c+=uC*rim*(.6+uP);}gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
 
-export function createShip(kind, color) {
+export function createShip(kind, color, finish = 0) {
   const H = hull(kind), o = new THREE.Group(), body = new THREE.Group(); o.add(body);
-  const livery = new THREE.Color(color), lum = livery.r * 0.3 + livery.g * 0.6 + livery.b * 0.1, pu = { uInv: { value: new THREE.Matrix3() }, uRun: { value: 0 }, uRail: { value: new THREE.Color('#8fd8ff') }, uTrim: { value: new THREE.Color(lum > 0.5 ? '#15181f' : '#f2f4f6') }, uDec: { value: decal(String((parseInt(color.slice(1), 16) * 7 + kind * 31) % 90 + 10)) }, uDecAt: { value: new THREE.Vector3(...(H.decal || [1.85, 1.35, 1.5])) }, uBack: { value: H.engines[0][2] }, uBrake: { value: 0 }, uDmg: { value: 0 } };
+  const livery = new THREE.Color(color), lum = livery.r * 0.3 + livery.g * 0.6 + livery.b * 0.1, pu = { uFin: { value: finish }, uInv: { value: new THREE.Matrix3() }, uRun: { value: 0 }, uRail: { value: new THREE.Color('#8fd8ff') }, uTrim: { value: new THREE.Color(lum > 0.5 ? '#15181f' : '#f2f4f6') }, uDec: { value: decal(String((parseInt(color.slice(1), 16) * 7 + kind * 31) % 90 + 10)) }, uDecAt: { value: new THREE.Vector3(...(H.decal || [1.85, 1.35, 1.5])) }, uBack: { value: H.engines[0][2] }, uBrake: { value: 0 }, uDmg: { value: 0 } };
   const lp = { uPL: { value: new THREE.Color(0) }, uPR: { value: new THREE.Color(0) }, uPT: { value: new THREE.Color(0) }, uPB: { value: new THREE.Color(0) }, uPN: { value: new THREE.Color(0) }, uPZ: { value: 99 } }; Object.assign(pu, lp);
   const paint = paintMat(color, pu);
   const glass = new THREE.MeshPhysicalMaterial({ color: '#070c16', metalness: 0.3, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2 });
@@ -278,6 +282,13 @@ export function createShip(kind, color) {
   };
 }
 
+// your own best lap, flown again: the bare hull as a film of light, one draw
+export function ghostHull(kind) {
+  const m = new THREE.Mesh(hull(kind).paintAll, new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 } }, transparent: true, depthWrite: false,
+    vertexShader: 'varying vec3 vN,vE,vO;varying float vF;void main(){vO=position;vec4 q=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vE=normalize(-q.xyz);vF=smoothstep(11.,24.,-q.z);gl_Position=projectionMatrix*q;}', // (it fades out as you fly into it)
+    fragmentShader: 'uniform float uT;varying vec3 vN,vE,vO;varying float vF;void main(){if(vF<.01)discard;float f=pow(1.-abs(dot(normalize(vN),normalize(vE))),1.6),s=.75+.25*sin(vO.z*9.-uT*14.);gl_FragColor=vec4(mix(vec3(.05,.42,.72),vec3(.75,1.5,1.9),f)*s,(.3+.65*f)*vF);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
+  m.userData.keep = true; m.frustumCulled = false; m.renderOrder = 5; return m;
+}
 // a hull seen from above as a white shape, for the ship buttons
 export function silhouette(kind) {
   const H = hull(kind), c = document.createElement('canvas'); c.width = 92; c.height = 104; const x = c.getContext('2d'), k = 12.4, P = (a, i) => [46 + a[i] * k, 54 + a[i + 2] * k]; x.fillStyle = x.strokeStyle = '#fff'; x.lineWidth = 0.6;
