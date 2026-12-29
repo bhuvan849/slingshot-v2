@@ -43,7 +43,7 @@ export class World {
     this.scene.traverse((o) => { o.userData.loc = 1; }); // what the location put there, as opposed to the circuit's own parts (for tools/audit.mjs)
     const taken = occupancy(this); buildTrack(this, { ...opt, arch: loc.arch });
     if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
-    if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= [];
+    if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= []; this.backdrop();
   }
   // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
   place(o, s, x, h) { const fr = this.fr; this.loop.pos(s, x, h, o.position, fr); this.m4.makeBasis(fr.R, fr.U, fr.T.clone().negate()); o.quaternion.setFromRotationMatrix(this.m4); return o; }
@@ -64,6 +64,13 @@ export class World {
     kit.add(g, new THREE.TorusGeometry(r + 0.3, 0.35, 6, 40), new THREE.MeshBasicMaterial({ color: kit.hdr(tint, exit ? 3 : 2.4) }));
     if (exit) { const halo = kit.add(g, new THREE.TorusGeometry(r + 1.05, 0.12, 5, 48), new THREE.MeshBasicMaterial({ color: kit.hdr('#b8f2ff', 1.8), transparent: true, opacity: 0.72 })); halo.rotation.z = Math.PI / 12; }
     return g;
+  }
+  // The sky is the dearest thing there is per pixel and most of it ends up behind something. So the sky and the far
+  // bodies are drawn after everything solid, in their own order, pushed to the very back of the depth range: only
+  // the spots where nothing stands in front are worked out. (See-through things come later still, as always.)
+  backdrop() {
+    const back = (gl) => gl.getContext().depthRange(1, 1), front = (gl) => gl.getContext().depthRange(0, 1);
+    this.far.traverse((o) => { const m = o.material; if (!m || Array.isArray(m) || m.transparent || m.depthWrite) return; o.renderOrder += 1000; m.depthTest = true; o.onBeforeRender = back; o.onAfterRender = front; });
   }
   // The sky and far bodies as an environment map, so every glossy surface reflects this place.
   bake(gl) {

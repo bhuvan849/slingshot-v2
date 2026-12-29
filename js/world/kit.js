@@ -57,7 +57,7 @@ export function surface(w, mat, o = {}) {
         #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', FOG);
   };
-  const tier = w.q; mat.userData.batch = true; // (the tier is in the key: some snippets are written differently for each one)
+  const tier = w.q; mat.userData.turn = o.turn ?? (/^deck/.test(o.key) ? 1 : /^under/.test(o.key) ? 7 : /^(terrain|mars-terrace)/.test(o.key) ? 8 : /^water/.test(o.key) ? 9 : 4); mat.userData.batch = true; // (the tier is in the key: some snippets are written differently for each one)
   mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier;
   return mat;
 }

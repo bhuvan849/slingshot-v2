@@ -11,12 +11,15 @@ const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,
 const mat = (uniforms, fragmentShader, p = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...p });
 const buffer = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
 // the most pixels each tier may draw, in millions: a big or very dense screen is drawn a little under its own resolution
-const BUDGET = [0.75, 1.25, 2.6], SAMPLES = [0, 2, 4], LEVELS = [4, 5, 6];
+const BUDGET = [0.75, 1.25, 2.6], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
 
 export class Post {
   constructor(canvas, cam, touch) {
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
     gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 0.85; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
+    // Solid things nearest first, by kind: ships, the road, structures, then the land under it all, then water. What is
+    // hidden is then thrown away before its light is worked out. Within a kind, by material, to save switching.
+    const turn = (m) => m.userData.turn ?? 4; gl.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || turn(a.material) - turn(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
     gl.debug.checkShaderErrors = /^(localhost|127\.|\[::1)/.test(location.hostname); // reading every shader's log back holds up the start of a race, so only do it while developing
     this.cam = cam; this.touch = touch; this.q = touch ? 1 : 2; this.auto = true; this.lowered = false; this.k = 1; this.quad = new FullScreenQuad(); this.sun = new THREE.Vector3(); this.reset(); this.onTier = () => {};
     this.texel = new THREE.Vector2();
@@ -97,14 +100,15 @@ export class Post {
   }
   build() {
     this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.aoA?.dispose(); this.aoC?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: SAMPLES[this.q], stencilBuffer: false }); if (this.q > 1) { this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = buffer({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = buffer(); } else this.aoA = this.aoC = null;
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: this.q > 1 }); // (only High looks at the depth afterwards)
+    if (this.q > 1) { this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = buffer({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = buffer(); } else this.aoA = this.aoC = null;
     this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 1 ? buffer() : null;
     this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 1 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
   }
   size() {
     const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
     this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.w = a; this.h = b;
-    this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
+    if (this.q < 2) { a >>= 1; b >>= 1; } this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
   setScene(scene) { this.scene = scene; }
@@ -191,7 +195,7 @@ export class Post {
     if (!this.auto || document.hidden || raw > 0.2 || this.capped) return; if (this.wait > 0) { this.wait -= raw; return; }
     this.sum += raw; if (++this.n < 40) return; const ms = (this.sum / this.n) * 1000; this.sum = this.n = 0;
     if (ms < 19) { this.slow1 = 0; this.tries = 0; this.last = 0; if (ms < 17.4 && this.k < 1 && ++this.good > 14 && !this.upOnce) { this.upOnce = true; this.good = 0; this.k = Math.min(1, this.k + 0.14); this.size(); this.wait = 0.4; } return; }
-    this.good = 0; if (++this.slow1 < 2) return; this.slow1 = 0;
+    this.good = 0; if (++this.slow1 < (ms > 24 ? 1 : 2)) return; this.slow1 = 0;
     if (Math.abs(ms - 33.4) < 1.2 && this.last && Math.abs(ms - this.last) < 1.2 && ++this.tries >= 2) { this.capped = true; this.k = 1; this.size(); return; }
     this.last = ms; this.wait = 0.5;
     if (this.k > 0.72) { this.k = Math.max(0.7, this.k * Math.max(0.78, Math.sqrt(16 / ms))); this.size(); } else if (this.q > 0) { this.lowered = true; this.k = 0.86; this.setTier(this.q - 1); } else if (this.k > 0.56) { this.k = 0.55; this.size(); }

@@ -14,7 +14,12 @@ export class Pieces extends THREE.BatchedMesh {
   constructor(pieces, mat, tol = 0.003) {
     let nv = 0, ni = 0; for (const p of pieces) for (const g of p.geos) { nv += g.attributes.position.count; ni += g.index.count; }
     super(Math.max(1, pieces.length), nv, ni, mat); this.tol = tol; this.sortObjects = false; this.frustumCulled = false; this.eye = new V(); this.list = [];
-    for (const p of pieces) { const ids = p.geos.map((g) => this.addGeometry(g)); if (!this.list.length) this.addInstance(ids[0]); const g = p.geos[0]; if (!g.boundingSphere) g.computeBoundingSphere(); this.list.push({ c: g.boundingSphere.center.clone(), r: g.boundingSphere.radius + (p.err[p.err.length - 1] || 0), ids, err: p.err }); for (const q of p.geos) q.dispose(); }
+    // Kept level by level, and within a level so that neighbours lie next to each other: pieces side by side that are
+    // drawn equally finely are then one unbroken stretch and go out as one draw (see below).
+    if (pieces.length > 24) { const at = pieces.map((p) => { const g = p.geos[0]; if (!g.boundingSphere) g.computeBoundingSphere(); return g.boundingSphere.center; }), x0 = Math.min(...at.map((c) => c.x)), z0 = Math.min(...at.map((c) => c.z)), k = 1023 / Math.max(1, Math.max(...at.map((c) => c.x)) - x0, Math.max(...at.map((c) => c.z)) - z0);
+      const spread = (v) => { let r = 0; for (let i = 0; i < 10; i++) r += ((v >> i) & 1) * 4 ** i; return r; }, key = new Map(pieces.map((p, i) => [p, spread(((at[i].x - x0) * k) | 0) + 2 * spread(((at[i].z - z0) * k) | 0)])); pieces = [...pieces].sort((a, c) => key.get(a) - key.get(c)); }
+    const idOf = new Map(), deep = Math.max(0, ...pieces.map((p) => p.geos.length)); for (let l = 0; l < deep; l++) for (const p of pieces) if (p.geos[l]) idOf.set(p.geos[l], this.addGeometry(p.geos[l]));
+    for (const p of pieces) { const ids = p.geos.map((g) => idOf.get(g)); if (!this.list.length) this.addInstance(ids[0]); const g = p.geos[0]; if (!g.boundingSphere) g.computeBoundingSphere(); this.list.push({ c: g.boundingSphere.center.clone(), r: g.boundingSphere.radius + (p.err[p.err.length - 1] || 0), ids, err: p.err }); for (const q of p.geos) q.dispose(); }
     this._indirectTexture.needsUpdate = true;
   }
   onBeforeRender(gl, scene, camera, geometry, material, group, shadow) {
@@ -23,7 +28,7 @@ export class Pieces extends THREE.BatchedMesh {
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld)); const tol = this.tol * (mirror || shadow ? 3 : 1); let n = 0;
     for (const p of this.list) {
       _s.center.copy(p.c); _s.radius = p.r; if (!_f.intersectsSphere(_s)) continue; const d = Math.max(0, _e.distanceTo(p.c) - p.r); let k = p.ids.length - 1; while (k > 0 && p.err[k] > tol * d) k--;
-      const g = info[p.ids[k]]; if (!g.count) continue; st[n] = g.start * per; ct[n++] = g.count;
+      const g = info[p.ids[k]]; if (!g.count) continue; if (n && st[n - 1] + ct[n - 1] * per === g.start * per) ct[n - 1] += g.count; else { st[n] = g.start * per; ct[n++] = g.count; }
     }
     this._multiDrawCount = n; // (every piece uses matrix 0, which is what the index texture holds)
   }
