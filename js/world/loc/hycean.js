@@ -273,7 +273,7 @@ export function build(w, kit) {
 
   // ---- what the water needs to know about the bottom: its depth and how much coral grows there, as a texture
   // laid over the terrain's own grid (so the shoreline it draws is the shoreline of the mesh)
-  const N = seg + 1, hp = w.land.geometry.attributes.position, data = new Uint16Array(N * N * 2), half = THREE.DataUtils.toHalfFloat, reef = lp.zones.find((q) => q.tag === 'reef') || { a: 0.47, b: 0.58 };
+  const N = seg + 1, hp = w.landGrid.attributes.position, data = new Uint16Array(N * N * 2), half = THREE.DataUtils.toHalfFloat, reef = lp.zones.find((q) => q.tag === 'reef') || { a: 0.47, b: 0.58 };
   for (let i = 0; i < N * N; i++) {
     const x = hp.getX(i), z = hp.getZ(i), h = hp.getY(i) - SEA, u = f.u(x, z), ring = Math.abs(Math.hypot(x - bowl.x, z - bowl.z) - bowl.r);
     const grows = smooth(-0.3, -1.2, h) * smooth(-11, -6, h) * (1 - (1 - smooth(170, 340, Math.hypot(x - sand.x, z - sand.z))) * 0.9); // on the shelf, not in the surf, not on the sandbanks

@@ -43,7 +43,7 @@ function poster(id, w = 104, at = 0) {
     <path d="M0 ${hz}h${w}v50H0z" fill="url(#${g}b)"/><path d="M${w * 0.56} ${hz}L${w * 0.02} 142H${w}L${w * 0.6} ${hz}z" fill="${l.track}"/><path d="M${w * 0.56} ${hz}L${w * 0.02} 142M${w * 0.6} ${hz}L${w} 142" stroke="${l.glow}" stroke-width="1.6" fill="none"/></svg>`;
 }
 function chain(ids, w = 150) { // a route: its worlds strung along one line of light
-  const l = lookOf(ids[0]) || {}, m = lookOf(ids[ids.length - 1]) || {}, g = 'pg' + pid++, n = Math.min(ids.length, 6), pt = (i) => { const u = n > 1 ? i / (n - 1) : 0; return [22 + u * (w - 46), 76 - 44 * u + 13 * Math.sin(u * 5.5 + n), (n > 3 ? 12 : 17) - 3 * u]; };
+  const l = lookOf(ids[0]) || {}, m = lookOf(ids[ids.length - 1]) || {}, g = 'pg' + pid++, n = Math.min(ids.length, 6), pt = (i) => { const u = n > 1 ? i / (n - 1) : 0; return [22 + u * (w - 46), 66 - 28 * u + 9 * Math.sin(u * 5.5 + n), (n > 3 ? 12 : 17) - 3 * u]; };
   const P = ids.slice(0, n).map((_, i) => pt(i)), line = P.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join('');
   return `<svg viewBox="0 0 ${w} 142" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${l.ui}"/><stop offset="1" stop-color="${m.ui}"/></linearGradient></defs><rect width="${w}" height="142" fill="url(#${g})"/><path d="M0 ${P[0][1] + 16}L${line.slice(1)}L${w} ${P[n - 1][1] - 12}" fill="none" stroke="${m.accent}" stroke-width="2.4" stroke-linejoin="round"/>${ids.slice(0, n).map((id, i) => `<g transform="translate(${P[i][0] - P[i][2]} ${P[i][1] - P[i][2]}) scale(${P[i][2] / 22})">${DISC[id] || ''}</g>`).join('')}</svg>`;
 }
@@ -57,14 +57,16 @@ export function buildLobby(G) {
   $('pic').append(...GFX.map(([v, t, d]) => { const b = el('button', { type: 'button', onclick: () => G.setPic(v) }, el('b', { textContent: t }), el('span', { textContent: d })); b.dataset.v = v; return b; })); // this player's own setting: not shared with the grid
   $('cams').append(...VIEWS.map((q, i) => { const b = el('button', { type: 'button', textContent: q.name, onclick: () => G.setView(i) }); b.dataset.v = i; return b; }));
   $('motion').append(...[[0, 'Full'], [1, 'Reduced']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setCalm(!!v) }); b.dataset.v = v; return b; }));
-  const tabs = [...$('tabs').children], show = (t) => { for (const q of tabs) { const on = q === t; q.setAttribute('aria-selected', on); q.tabIndex = on ? 0 : -1; $(q.getAttribute('aria-controls')).hidden = !on; } };
-  tabs.forEach((t, i) => { t.onclick = () => show(t); t.onkeydown = (e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; show(n); n.focus(); } }; }); show(tabs[0]);
-  $('picker').onwheel = (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) $('picker').scrollLeft += e.deltaY; };
+  // the menu shows one thing at a time: the ship on its track, or one panel of choices beside it
+  const NAMES = { track: 'Track', ship: 'Ship', race: 'Rules', grid: 'Friends' }, lobby = $('lobby'); let from = null;
+  G.open = (v) => { const home = !NAMES[v]; lobby.dataset.view = home ? 'home' : v; $('panel').hidden = home; for (const id of ['ctitle', 'picks', 'go']) $(id).inert = !home; for (const k in NAMES) $('pane-' + k).hidden = k !== v; if (!home) { from = document.activeElement; $('pTitle').textContent = NAMES[v]; $('pDone').focus({ preventScroll: true }); if (v === 'track') centre(G, true); } else { from?.focus?.({ preventScroll: true }); from = null; } G.reframe?.(); };
+  for (const b of lobby.querySelectorAll('[data-open]')) b.onclick = () => G.open(lobby.dataset.view === b.dataset.open ? 'home' : b.dataset.open); $('pDone').onclick = () => G.open('home');
+  for (const id of ['routes', 'worlds']) $(id).addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $(id).scrollWidth > $(id).clientWidth) { $(id).scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   seg('bots', 'b', [[0, 'None'], [3, '3'], [5, '5'], [7, '7']]); seg('skill', 'k', [[0, 'Cadet'], [1, 'Pilot'], [2, 'Ace']]); seg('laps', 'l', [[1, '1'], [2, '2'], [3, '3'], [5, '5']]);
-  let was = ''; COURSES.forEach((c, i) => {
-    if (was && was !== c.kind) $('picker').append(el('div', { className: 'gap' })); was = c.kind; const route = c.kind === 'route';
+  COURSES.forEach((c, i) => {
+    const route = c.kind === 'route';
     const b = el('button', { type: 'button', className: route ? 'card wide' : 'card', onclick: () => G.setSel({ c: i }) }); b.dataset.c = i; b.innerHTML = route ? chain(c.sectors) : poster(c.sectors[0], 104, i);
-    b.append(el('span', {}, c.name, ...(route ? [el('small', { textContent: `${c.sectors.length} worlds` })] : []))); $('picker').append(b);
+    b.append(el('span', {}, c.name, ...(route ? [el('small', { textContent: `${c.sectors.length} worlds` })] : []))); $(route ? 'routes' : 'worlds').append(b);
   });
   $('itemList').append(...Object.entries(ITEMS).map(([k, v]) => { const li = el('li'); li.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${ICON[k]}</svg>`; li.append(el('div', {}, el('b', { textContent: v.name }), v.hint)); return li; }));
 }
@@ -74,25 +76,26 @@ export function drawGfx(G) { // the Graphics sheet: the preset in use, and what 
   const p = G.dev.post, name = ['Low', 'Medium', 'High'][p.q]; for (const b of $('pic').children) b.setAttribute('aria-pressed', b.dataset.v === String(G.pic));
   $('picNote').textContent = `Now drawing ${p.w} × ${p.h} at ${Math.round(G.fps)} frames a second.` + (G.pic !== 'auto' ? '' : p.lowered ? ` Auto went down to ${name} because frames were slow.` : ` Auto is using ${name}.`);
 }
-export function drawSound(G) { const s = G.sound; $('sndOn').setAttribute('aria-pressed', s.on); $('sndOff').setAttribute('aria-pressed', !s.on); for (const id of ['mute', 'mute2']) $(id).textContent = s.on ? 'Sound' : 'Sound off'; for (const k in s.vol) { const v = Math.round(s.vol[k] * 100), i = $('v_' + k); if (+i.value !== v) i.value = v; i.nextElementSibling.textContent = v; } }
+export function drawSound(G) { const s = G.sound; $('sndOn').setAttribute('aria-pressed', s.on); $('sndOff').setAttribute('aria-pressed', !s.on); $('vSnd').textContent = s.on ? 'On' : 'Off'; for (const k in s.vol) { const v = Math.round(s.vol[k] * 100), i = $('v_' + k); if (+i.value !== v) i.value = v; i.nextElementSibling.textContent = v; } }
 let shown = -1;
+// bring the chosen track's poster into view
+function centre(G, now) { const b = document.querySelector(`[data-c="${G.sel.c}"]`), l = b?.parentElement; if (l) l.scrollTo({ left: b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2, behavior: now ? 'auto' : 'smooth' }); }
 export function drawLobby(G) {
-  const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], s = SHIPS[G.me.kind], route = c.kind === 'route';
+  const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], s = SHIPS[G.me.kind], route = c.kind === 'route'; $('fresh').hidden = !G.fresh;
   press('ships', (b, i) => i === G.me.kind); $('ships').style.setProperty('--paint', COLORS[G.me.color] === '#f4efe4' ? '#7d8390' : COLORS[G.me.color]); press('cams', (b) => +b.dataset.v === G.dev.director.view); press('motion', (b) => !!+b.dataset.v === G.calm); press('colors', (b, i) => i === G.me.color); press('bots', (b) => +b.dataset.v === G.sel.b); press('skill', (b) => +b.dataset.v === G.sel.k); press('laps', (b) => +b.dataset.v === G.sel.l);
-  for (const b of $('picker').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === G.sel.c);
-  $('gfxBtn').textContent = 'Graphics';
-  if (shown !== G.sel.c) { shown = G.sel.c; const b = document.querySelector(`[data-c="${shown}"]`), l = $('picker'); if (b) l.scrollTo({ left: b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2, behavior: G.shownOnce && !G.calm ? 'smooth' : 'auto' }); G.shownOnce = true; }
+  for (const b of $('pane-track').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === G.sel.c);
+  $('vGfx').textContent = GFX.find((g) => g[0] === G.pic)?.[1] || 'Auto'; $('helpBtn').hidden = Object.keys(G.best).length > 0; // (once you have flown a lap it is found under Settings)
+  if (shown !== G.sel.c) { shown = G.sel.c; centre(G, !G.shownOnce || G.calm); G.shownOnce = true; }
   const bars = [['Top speed', (s.top - 110) / 16], ['Launch', (s.acc - 36) / 30], ['Handling', (s.turn - 1.4) / 0.9], ['Boost', (s.boost - 0.6) / 0.75], ['Weight', (s.mass - 0.5) / 1.2]]; $('shipName').textContent = s.name; $('shipNote').textContent = s.note;
   $('stats').replaceChildren(...bars.flatMap(([n, v]) => { const f = el('b'); f.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; return [el('span', { textContent: n }), el('i', {}, f)]; }));
   $('cName').textContent = c.name; $('cPlace').textContent = route ? c.blurb : loc.place; const best = G.best[c.id];
-  const facts = route ? [['Worlds', places(c)], ['How', 'Finish a circuit, fly into its gate, and light speed takes you to the next'], ['Your best lap', best ? fmtTime(best) : 'Not flown yet']]
-    : [['Gravity', loc.gravity], ['Air', loc.air], ['Watch for', loc.twist], ['Your best lap', best ? fmtTime(best) : 'Not flown yet']];
-  $('facts').replaceChildren(...facts.flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
+  $('cBest').textContent = best ? 'Best lap ' + fmtTime(best) : ''; $('tInfo').replaceChildren(el('b', { textContent: c.name }), ' ' + (route ? places(c) : loc.twist));
+  $('vTrack').textContent = 'Change'; $('vShip').textContent = s.name; $('vRace').textContent = `${G.sel.l} lap${G.sel.l > 1 ? 's' : ''}, ${G.sel.b || 'no'} rivals`;
   const live = G.net.state === 'live', ps = [{ n: G.me.name, c: G.me.color, pts: G.pts, me: 1 }, ...G.pilots()];
   $('gridName').textContent = G.net.grid === 'open' ? 'Open grid' : 'Private grid ' + G.net.grid; $('priv').textContent = G.net.grid === 'open' ? 'Make a private grid' : 'Back to the open grid';
   $('net').textContent = (!live ? 'Not connected to other pilots. You can still race the rivals.' : ps.length === 1 ? 'Connected. Anyone who opens this page joins you here.' : `${ps.length} pilots here. Anyone can pick the course and start.`) + (live && G.net.kind === 'p2p' ? ' Pilots here are linked browser to browser, so they can see each other\'s network address.' : '');
   $('pilots').replaceChildren(...ps.map((p) => { const i = el('i'); i.style.background = COLORS[p.c]; return el('li', {}, i, el('span', { textContent: p.n + (p.me ? ' (you)' : p.busy ? ' (racing)' : '') }), el('b', { textContent: p.pts + ' pts' })); }));
-  $('nPilots').textContent = ps.length;
+  $('nPilots').textContent = ps.length > 1 ? ps.length : '';
   const w = G.watchable(); $('go').textContent = w ? 'Watch the race' : ps.length > 1 ? `Start race for ${ps.length}` : 'Start race';
 }
 // The heads-up display. Text and nodes are touched only when what they show has changed.

@@ -12,14 +12,18 @@ stretches of free flight, and power-ups.
 - Controls: arrow keys or WASD, Shift to drift, Space to use an item, V to change the camera, C to look back,
   drag on the picture to look around.
   "How to fly" in the game has the rest. On a phone, use the on-screen controls.
-- Graphics (top of the lobby, and in the race menu) has five presets: Auto, Low, Medium, High and Ultra. Auto keeps the
-  frame rate up by itself; the others stay as you set them. You can switch in the middle of a race.
-- The Race tab in the lobby has the Camera view and Motion (Reduced turns off shake, blur and most of the lens movement).
+- The menu shows your ship, the track and Start. Track, Ship and Rules each open a panel of their own; Friends is at
+  the top. Everything else is in Settings, which is also in the race menu: graphics, sound, camera view and Motion
+  (Reduced turns off shake, blur and most of the lens movement).
+- Graphics has five presets: Auto, Low, Medium, High and Ultra. Auto tests the device once, picks a level to suit and
+  keeps the frame rate up from there; the others stay as you set them. You can switch in the middle of a race.
+- After the first visit the game opens without a connection, and phones and computers can install it like an app.
+  Pushing changes needs nothing extra: players get the new version on their next visit, or the one after.
 
 - Each race opens with a fly-past of the course (press Space or tap to skip it when you race alone). After the finish
   you can watch a replay of the best moments, and photo mode, in the race menu or a replay, saves a picture.
 - Every sound and all fourteen tunes are original: the game's own code makes them when it starts, so there are no
-  recordings or samples from anywhere else. Sound (top of the lobby, and in the race menu) has separate volumes for
+  recordings or samples from anywhere else. Sound (in Settings) has separate volumes for
   music, effects and engines; M turns it all on or off.
 
 Built with [three.js](https://threejs.org) and [Trystero](https://github.com/dmotz/trystero), both MIT licensed.

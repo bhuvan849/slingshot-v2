@@ -142,6 +142,13 @@ function hull(kind) { if (!geoCache[kind]) { const h = HULLS[kind](); { const [b
     // Everything of one kind is one mesh: a grid of a dozen ships is drawn up to three times a frame, and draw calls are what a phone runs out of first.
     h.pad = join(h.pads.map(([x, y, z]) => padGeo.clone().rotateZ(kind === 3 && x ? Math.sign(x) * 0.9 : 0).translate(x, y - 0.02, z)));
     h.disc = join(h.engines.map(([x, y, z, r]) => new THREE.CircleGeometry(r * 0.92, 18).translate(x, y, z - 0.04)));
+    { // three meshes make a whole ship: the painted hull (with its air brakes), the hardware (dark parts, chrome, nozzle petals, flaps) and everything that shines
+      const mark = (g, name, n, f) => { const c = g.attributes.position.count, a = new Float32Array(c * n); for (let i = 0; i < c; i++) a.set(f, i * n); g.setAttribute(name, new THREE.BufferAttribute(a, n)); return g; }, flatG = (g) => (g.index ? g.toNonIndexed() : g);
+      const br = h.brakes.map(([x, y, z]) => mark(flatG(new THREE.BoxGeometry(0.7, 0.05, 0.9).translate(x, y, z + 0.45)), 'aH', 4, [y, z, 1, 0])); h.paintAll = mergeGeometries([mark(h.paint.clone(), 'aH', 4, [0, 0, 0, 0]), ...br]);
+      const hw = (g, kind, p) => mark(mark(g, 'aM', 1, [kind]), 'aP', 4, p || [0, 0, 0, 1]), fl = h.flaps.map(([x, y, z, wd]) => hw(flatG(new THREE.BoxGeometry(wd, 0.07, 0.55).translate(x, y, z + 0.27)), 3, [Math.sign(x) || 0, y, z, 1])); const pt = h.petal.clone(); mark(pt, 'aM', 1, [2]);
+      h.hard = mergeGeometries([hw(h.dark.clone(), 0), hw(h.chrome.clone(), 1), pt, ...fl]);
+      h.nav0 = [-1, 1].map((sd) => new THREE.SphereGeometry(0.07, 8, 6).translate(sd * h.nav[0], h.nav[1], h.nav[2]).toNonIndexed());
+      h.shine = mergeGeometries([mark(h.glow.clone(), 'aM', 1, [0]), mark(h.tail.clone(), 'aM', 1, [1]), mark(h.pad.clone(), 'aM', 1, [2]), ...h.nav0.map((g) => mark(g, 'aM', 1, [3])), mark(h.disc.clone(), 'aM', 1, [4])]); }
     h.navG = join([-1, 1].map((sd) => new THREE.SphereGeometry(0.07, 8, 6).translate(sd * h.nav[0], h.nav[1], h.nav[2])));
     { const parts = []; for (const [x, y, z, r] of h.engines) for (const [k, ln] of [[1.12, 1.15], [0.78, 0.8], [0.42, 0.5]]) { const f = flameGeo.clone().toNonIndexed(), n = f.attributes.position.count, a = new Float32Array(n * 4); for (let i = 0; i < n; i++) a.set([x, y, z, (r / 0.4) * ln], i * 4); f.scale(r * k, r * k, 1); f.computeVertexNormals(); { const K = new Float32Array(n).fill(k); f.setAttribute('aK', new THREE.BufferAttribute(K, 1)); } { const p = f.attributes.position, nn = f.attributes.normal; for (let i = 0; i < n; i++) { const l = Math.hypot(p.getX(i), p.getY(i)) || 1; nn.setXYZ(i, p.getX(i) / l, p.getY(i) / l, 0); } } f.setAttribute('aF', new THREE.BufferAttribute(a, 4)); parts.push(f); } h.flame = mergeGeometries(parts); h.flame.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 4), 12); }
      geoCache[kind] = h; } return geoCache[kind]; }
@@ -150,6 +157,12 @@ const flameGeo = new THREE.ConeGeometry(1, 1, 18, 7, true).rotateX(PI / 2).trans
 const shieldGeo = new THREE.SphereGeometry(4.6, 36, 24);
 const padGeo = new THREE.CircleGeometry(0.42, 16).rotateX(PI / 2);
 
+// The light a ship picks up as it passes things: the rail on each side, a frame or arch overhead (a bar of light that
+// runs from nose to tail), its own engines on its tail, and the engines of the ship in front. Worked out from where
+// those things are (main.js), in the ship's own axes, so it costs a few multiplications instead of real lamps.
+const PROBE = `uniform vec3 uPL,uPR,uPT,uPB,uPN;uniform float uPZ;
+vec3 shipLight(vec3 n,vec3 p){float t=(p.z-uPZ)/2.1;return uPL*pow(max(.25-n.x*.75,0.),1.5)*(.6+.4*smoothstep(1.,-3.,p.x))+uPR*pow(max(.25+n.x*.75,0.),1.5)*(.6+.4*smoothstep(-1.,3.,p.x))+uPT*(.12+max(n.y,0.))*exp(-t*t)+uPB*smoothstep(.4,3.4,p.z)*(.35+.65*max(n.z,0.)+.25*abs(n.x))+uPN*smoothstep(.5,-3.5,p.z)*(.3+.7*max(-n.z,0.));}
+`;
 // The paint. On top of the usual clearcoat it adds, from the reflected view ray in the ship's own axes: the lit rail on
 // each side (a thin bright line along the flank), the frames and lamps overhead (bars that sweep from nose to tail at
 // the ship's real speed) and the glow of the deck below. Also the livery stripe and panel joints.
@@ -157,10 +170,10 @@ function paintMat(color, u) {
   const m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.42, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.6 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp, vSn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position; vSn = normal;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp, vSn;attribute vec4 aH;uniform float uBrake;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position; vSn = normal; if (aH.z > .5) { float c = cos(uBrake), s = sin(uBrake); vec2 q = position.yz - aH.xy; transformed.yz = aH.xy + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vSp, vSn;uniform mat3 uInv;uniform float uRun;uniform vec3 uRail,uTrim;uniform sampler2D uDec;uniform vec3 uDecAt;uniform float uBack;float pjn, pwear;
-${NOISE}`)
+varying vec3 vSp, vSn;uniform mat3 uInv;uniform float uRun;uniform vec3 uRail,uTrim;uniform sampler2D uDec;uniform vec3 uDecAt;uniform float uBack,uDmg;float pjn, pwear, pburn;
+${NOISE}${PROBE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 bare = diffuseColor.rgb; float fz = fwidth(vSp.z) + .002, fx = fwidth(vSp.x) + .002, ax = abs(vSp.x);
           float st = smoothstep(.15 + fx, .15 - fx, ax) * step(-3., vSp.z) + smoothstep(.1 + fz, .1 - fz, abs(vSp.z - ax * .55 - .15)) * step(.7, ax);
@@ -177,49 +190,51 @@ ${NOISE}`)
           float bend = length(fwidth(vSn)) / max(length(fwidth(vSp)), 1e-4), grit = ns(vSp * 9.) * .6 + ns(vSp * 31.) * .4; pwear = smoothstep(2.2, 5., bend * (.35 + grit)) * near;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .51, .53), pwear * .7);
           float soot = smoothstep(uBack - 1.7, uBack + .1, vSp.z + (ns(vec3(vSp.x * 9., vSp.y * 9., vSp.z * 1.2)) - .5) * .9); diffuseColor.rgb *= 1. - .62 * soot;
+          // damage: scorched patches and long scrapes down to bare metal, more of them with every knock
+          pburn = 0.; if (uDmg > .01) { float dn = ns(vSp * 1.15 + 3.) * .65 + ns(vSp * 4.7) * .35, sc = ns(vec3(vSp.xy * 11., vSp.z * .8)) * smoothstep(.35, .7, ns(vSp * .9 + 9.)); pburn = smoothstep(1. - uDmg * .62, 1.08 - uDmg * .55, dn + .12); float cut = smoothstep(.86 - uDmg * .42, .9 - uDmg * .4, sc);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .43, .45), cut * .85); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.018, .016, .017), pburn * .9); pwear = max(pwear, cut * .8); }
           pjn = clamp(jn, 0., 1.); diffuseColor.rgb *= 1. - .5 * pjn * near;
           float lip = smoothstep(.02 + fz, .008, abs(abs(fract(vSp.z * .8 + .13) - .5) - .462)); diffuseColor.rgb += (.05 + diffuseColor.rgb * .35) * lip * near * step(0., fract(vSp.z * .8 + .13) - .5); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + .28 * (ns(vSp * 3.) - .4) + pwear * .25, .12, .9);`)
+        roughnessFactor = clamp(roughnessFactor + .28 * (ns(vSp * 3.) - .4) + pwear * .25 + pburn * .5, .12, .95);`)
       .replace('#include <opaque_fragment>', `
         { vec3 vd = normalize(vViewPosition), rl = uInv * inverseTransformDirection(reflect(-vd, normalize(normal)), viewMatrix); float F = .16 + .84 * pow(1. - clamp(dot(vd, normalize(normal)), 0., 1.), 3.);
           float sx = max(abs(rl.x), .04), side = exp(-pow((rl.y / sx - .1) / .055, 2.)) * smoothstep(.2, .6, abs(rl.x)) * 2.2 + smoothstep(.12, 0., abs(rl.y)) * abs(rl.x) * .25;
           float up = max(rl.y, .02), z = rl.z / up * 11. + uRun, bar = pow(.5 + .5 * cos(z * .2992), 26.) * smoothstep(.12, .5, rl.y) * smoothstep(1.7, .7, abs(rl.x) / up);
-          outgoingLight += uRail * (side * F * .9 + smoothstep(0., -.7, rl.y) * .05) + mix(uRail, vec3(1.), .6) * bar * (F * .9 + .12); }
+          outgoingLight += uRail * (side * F * .9 + smoothstep(0., -.7, rl.y) * .05) + mix(uRail, vec3(1.), .6) * bar * (F * .9 + .12); outgoingLight += (diffuseColor.rgb * .75 + F * .1) * shipLight(normalize(vSn), vSp); }
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'shipPaint2'; return m;
+  m.customProgramCacheKey = () => 'shipPaint3'; return m;
 }
 // the number and lettering, as a stencil: the paint shader lays it on in the trim colour
 function decal(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'italic 800 104px "Barlow Condensed", "Arial Narrow", sans-serif'; x.fillText(text, 128, 58);
   x.font = '700 17px "Barlow Semi Condensed", "Arial Narrow", sans-serif'; x.fillText('SLINGSHOT  RACING', 128, 117); x.fillRect(6, 12, 30, 7); x.fillRect(220, 12, 30, 7); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t;
 }
-// the petals: heat-stained metal that opens with thrust and glows on the inside
-const petalMat = (u) => { const m = new THREE.MeshStandardMaterial({ color: '#8d8f97', metalness: 0.95, roughness: 0.32, side: THREE.DoubleSide }); m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, u);
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aP;uniform float uOpen;varying float vU;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvU = clamp((position.z - aP.z) / (aP.w * .95), 0., 1.); transformed.xy += aP.xy * (uOpen * .5 - .16) * vU * aP.w;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uC;uniform float uP;varying float vU;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(1.), mix(vec3(.95, .6, .3), vec3(.4, .5, 1.), smoothstep(.45, .95, vU)), smoothstep(.1, .6, vU));').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uC * uP * smoothstep(0., 1., vU) * (gl_FrontFacing ? .1 : .7);'); }; m.customProgramCacheKey = () => 'shipPetal'; return m; };
-// the engine mouth: a bladed disc turning in front of the fire
-const turbineMat = (u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform vec3 uC;uniform float uP,uSpin;varying vec2 vUv;void main(){vec2 q=vUv*2.-1.;float r=length(q),a=atan(q.y,q.x);float bl=.5+.5*sin(a*11.+uSpin+r*2.6),st=.5+.5*sin(a*5.-uSpin*.6);float hub=smoothstep(.24,.2,r),rim=smoothstep(.86,.96,r);
-    vec3 fire=mix(vec3(1.),uC,smoothstep(.0,.9,r))*(.7+uP*1.5);vec3 c=fire*mix(.22,1.,smoothstep(.25,.75,bl))*(.75+.25*st);c=mix(c,vec3(.05)+uC*.12*uP,hub);c+=uC*rim*(.6+uP);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
+// the hardware: dark machinery, chrome, the nozzle petals (heat-stained metal that opens with thrust and glows on the
+// inside) and the flaps, told apart by aM
+const hardMat = (u) => { const m = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 1, roughness: 1, envMapIntensity: 1.25, side: THREE.DoubleSide }); m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, u);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aP;attribute float aM;uniform float uOpen,uFlap;varying float vU,vM;varying vec3 vSp,vSn;').replace('#include <begin_vertex>', `#include <begin_vertex>
+    vSp = position; vSn = normal; vM = aM; vU = 0.; if (aM > 1.5 && aM < 2.5) { vU = clamp((position.z - aP.z) / (aP.w * .95), 0., 1.); transformed.xy += aP.xy * (uOpen * .5 - .16) * vU * aP.w; }
+    else if (aM > 2.5) { float a = aP.x == 0. ? -abs(uFlap) * .25 : -uFlap * .5 * aP.x, c = cos(a), s = sin(a); vec2 q = position.yz - aP.yz; transformed.yz = aP.yz + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uC;uniform float uP;varying float vU,vM;varying vec3 vSp,vSn;' + PROBE)
+    .replace('#include <color_fragment>', `#include <color_fragment>\nfloat isC = step(.5, vM) * step(vM, 1.5), isP = step(1.5, vM) * step(vM, 2.5); diffuseColor.rgb = mix(mix(vec3(.0080, .0091, .0123), vec3(.79, .84, .89), isC), vec3(.267, .275, .309) * mix(vec3(1.), mix(vec3(.95, .6, .3), vec3(.4, .5, 1.), smoothstep(.45, .95, vU)), smoothstep(.1, .6, vU)), isP);`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = isC > .5 ? .1 : isP > .5 ? .32 : .42;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = isC > .5 ? 1. : isP > .5 ? .95 : .75;')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += isP * uC * uP * smoothstep(0., 1., vU) * (gl_FrontFacing ? .1 : .7);')
+    .replace('#include <opaque_fragment>', 'outgoingLight += (diffuseColor.rgb * .6 + .05 + .1 * isC) * shipLight(normalize(vSn), vSp);\n#include <opaque_fragment>'); }; m.customProgramCacheKey = () => 'shipHard'; return m; };
+// everything that shines: running lights, tail lights, hover pads, the wing-tip strobe and the engine mouths (a bladed
+// disc turning in front of the fire)
+const shineMat = (u) => new THREE.ShaderMaterial({ uniforms: u, side: THREE.DoubleSide, vertexShader: 'attribute float aM;uniform float uNav;varying vec2 vUv;varying float vM;void main(){vUv=uv;vM=aM;vec3 p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);if(aM>2.5&&aM<3.5&&uNav<.5)gl_Position=vec4(0.,0.,-9.,1.);}',
+  fragmentShader: `uniform vec3 uC,uGlow,uTail,uPad;uniform float uP,uSpin;varying vec2 vUv;varying float vM;void main(){vec3 c;if(vM<.5)c=uGlow;else if(vM<1.5)c=uTail;else if(vM<2.5)c=uPad;else if(vM<3.5)c=vec3(3.);else{vec2 q=vUv*2.-1.;float r=length(q),a=atan(q.y,q.x);float bl=.5+.5*sin(a*11.+uSpin+r*2.6),st=.5+.5*sin(a*5.-uSpin*.6);float hub=smoothstep(.24,.2,r),rim=smoothstep(.86,.96,r);
+    vec3 fire=mix(vec3(1.),uC,smoothstep(.0,.9,r))*(.7+uP*1.5);c=fire*mix(.22,1.,smoothstep(.25,.75,bl))*(.75+.25*st);c=mix(c,vec3(.05)+uC*.12*uP,hub);c+=uC*rim*(.6+uP);}gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
 
 export function createShip(kind, color) {
   const H = hull(kind), o = new THREE.Group(), body = new THREE.Group(); o.add(body);
-  const livery = new THREE.Color(color), lum = livery.r * 0.3 + livery.g * 0.6 + livery.b * 0.1, pu = { uInv: { value: new THREE.Matrix3() }, uRun: { value: 0 }, uRail: { value: new THREE.Color('#8fd8ff') }, uTrim: { value: new THREE.Color(lum > 0.5 ? '#15181f' : '#f2f4f6') }, uDec: { value: decal(String((parseInt(color.slice(1), 16) * 7 + kind * 31) % 90 + 10)) }, uDecAt: { value: new THREE.Vector3(...(H.decal || [1.85, 1.35, 1.5])) }, uBack: { value: H.engines[0][2] } };
+  const livery = new THREE.Color(color), lum = livery.r * 0.3 + livery.g * 0.6 + livery.b * 0.1, pu = { uInv: { value: new THREE.Matrix3() }, uRun: { value: 0 }, uRail: { value: new THREE.Color('#8fd8ff') }, uTrim: { value: new THREE.Color(lum > 0.5 ? '#15181f' : '#f2f4f6') }, uDec: { value: decal(String((parseInt(color.slice(1), 16) * 7 + kind * 31) % 90 + 10)) }, uDecAt: { value: new THREE.Vector3(...(H.decal || [1.85, 1.35, 1.5])) }, uBack: { value: H.engines[0][2] }, uBrake: { value: 0 }, uDmg: { value: 0 } };
+  const lp = { uPL: { value: new THREE.Color(0) }, uPR: { value: new THREE.Color(0) }, uPT: { value: new THREE.Color(0) }, uPB: { value: new THREE.Color(0) }, uPN: { value: new THREE.Color(0) }, uPZ: { value: 99 } }; Object.assign(pu, lp);
   const paint = paintMat(color, pu);
-  const dark = new THREE.MeshStandardMaterial({ color: '#16181d', metalness: 0.75, roughness: 0.42 });
-  const chrome = new THREE.MeshStandardMaterial({ color: '#e6ecf2', metalness: 1, roughness: 0.1, envMapIntensity: 1.6 });
   const glass = new THREE.MeshPhysicalMaterial({ color: '#070c16', metalness: 0.3, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2 });
-  glass.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n{ float w = fwidth(vSp.y) + .004, fr = smoothstep(.03 + w, .015, abs(fract(vSp.z * 1.15 + .2) - .5)) * smoothstep(.02, .0, fwidth(vSp.z) - .01); // the canopy's frame, and the instruments' light under it\n totalEmissiveRadiance += vec3(.25, .85, 1.) * smoothstep(.3, .0, abs(vSp.x)) * exp(-pow((vSp.z + 1.35) * 4., 2.)) * .55 + vec3(1., .55, .2) * exp(-pow((vSp.z + .55) * 7., 2.)) * step(.5, fract(vSp.x * 14.)) * .35; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12), fr); }`); }; glass.customProgramCacheKey = () => 'shipGlass';
-  const glowM = new THREE.MeshBasicMaterial({ color: hdr(color, 2.2) }), tailM = new THREE.MeshBasicMaterial({ color: hdr('#ff2b3c', 3) });
-  for (const [g, m] of [[H.paint, paint], [H.dark, dark], [H.chrome, chrome], [H.glass, glass], [H.glow, glowM], [H.tail, tailM]]) { const q = new THREE.Mesh(g, m); q.castShadow = m === paint || m === dark; body.add(q); }
-  // flaps follow the steering; air brakes lift when braking
-  const flaps = H.flaps.map(([x, y, z, wd]) => { const f = new THREE.Mesh(new THREE.BoxGeometry(wd, 0.07, 0.55).translate(0, 0, 0.27), dark); f.position.set(x, y, z); f.sd = Math.sign(x) || 0; body.add(f); return f; });
-  const brakes = H.brakes.map(([x, y, z]) => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.9).translate(0, 0, 0.45), paint); b.position.set(x, y, z); body.add(b); return b; });
-  // hover pads glow on the belly
-  const padM = new THREE.MeshBasicMaterial({ color: hdr('#7fe9ff', 0.45), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.FrontSide });
-  body.add(new THREE.Mesh(H.pad, padM));
+  glass.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp,vSn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position; vSn = normal;'); Object.assign(sh.uniforms, lp); sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += .16 * shipLight(normalize(vSn), vSp);\n#include <opaque_fragment>').replace('#include <common>', '#include <common>\nvarying vec3 vSp,vSn;' + PROBE).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n{ float w = fwidth(vSp.y) + .004, fr = smoothstep(.03 + w, .015, abs(fract(vSp.z * 1.15 + .2) - .5)) * smoothstep(.02, .0, fwidth(vSp.z) - .01); // the canopy's frame, and the instruments' light under it\n totalEmissiveRadiance += vec3(.25, .85, 1.) * smoothstep(.3, .0, abs(vSp.x)) * exp(-pow((vSp.z + 1.35) * 4., 2.)) * .55 + vec3(1., .55, .2) * exp(-pow((vSp.z + .55) * 7., 2.)) * step(.5, fract(vSp.x * 14.)) * .35; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12), fr); }`); }; glass.customProgramCacheKey = () => 'shipGlass';
   // engine flames: an outer plume and a hot core, with shock diamonds
   const fu = { uT: { value: 0 }, uP: { value: 0.5 }, uLen: { value: 1 }, uB: { value: 0 }, uOpen: { value: 0 }, uSpin: { value: 0 }, uC: { value: new THREE.Color('#58c8ff') } };
   // Three shells of gas inside one another. Each fades where you look along its skin, so the plume has no outline; the
@@ -231,17 +246,18 @@ export function createShip(kind, color) {
       void main(){float v=clamp(vV,0.,1.),core=smoothstep(.8,.42,vK);float soft=pow(abs(dot(normalize(vN),normalize(vE))),1.15);float n=fbm(vec3(vP.xy*5.,v*4.-uT*13.));
         float dia=mix(1.,.55+.75*pow(.5+.5*cos(v*(30.-uB*8.)-1.2),3.),core*smoothstep(0.,.12,v));float a=pow(1.-v,mix(1.35,2.,core))*soft*mix(.35+1.1*n,1.1,core)*dia;
         vec3 tail=mix(vec3(.28,.16,1.),vec3(1.,.2,.07),uB);vec3 c=mix(uC,tail,smoothstep(.15,.85,v));c=mix(c,vec3(1.,.98,.95),core*pow(1.-v,2.5));gl_FragColor=vec4(c*a*(.5+uP*.7)*mix(1.,1.8,core),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`.replace('void main()', 'float fbm(vec3 p){return ns(p)*.6+ns(p*2.3+4.)*.4;}\n      void main()') });
-  const discM = turbineMat(fu), petalM = petalMat(fu), navM = new THREE.MeshBasicMaterial({ color: hdr('#ffffff', 3) }), nav = new THREE.Mesh(H.navG, navM);
-  body.add(new THREE.Mesh(H.flame, flameM), new THREE.Mesh(H.disc, discM), new THREE.Mesh(H.petal, petalM), nav);
+  const cG = hdr(color, 2.2), cT = hdr('#ff2b3c', 3); Object.assign(fu, { uFlap: { value: 0 }, uGlow: { value: cG }, uTail: { value: cT }, uPad: { value: hdr('#7fe9ff', 0.6) }, uNav: { value: 0 } });
+  const hardM = hardMat({ ...fu, ...lp }), shineM = shineMat(fu), parts = [[H.paintAll, paint], [H.hard, hardM], [H.shine, shineM], [H.glass, glass], [H.flame, flameM]].map(([g, m]) => { const q = new THREE.Mesh(g, m); body.add(q); return q; }), glassO = parts[3];
+  glassO.layers.set(1); // layer 1: seen in the picture, left out of the reflections
   // shield bubble
   const su = { uT: { value: 0 }, uO: { value: 0 } };
   const shield = new THREE.Mesh(shieldGeo, new THREE.ShaderMaterial({ uniforms: su, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: 'varying vec3 vN,vV,vO;void main(){vO=position;vec4 p=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-p.xyz);gl_Position=projectionMatrix*p;}',
     fragmentShader: `uniform float uT,uO;varying vec3 vN,vV,vO;${NOISE}void main(){float f=pow(clamp(1.-abs(dot(normalize(vN),normalize(vV))),0.,1.),2.2);vec3 q=vO*.9;float hex=smoothstep(.42,.5,abs(fract(q.x+q.y*.5)-.5))+smoothstep(.42,.5,abs(fract(q.y*1.1+q.z)-.5));float w=.5+.5*sin(vO.y*2.5-uT*5.);vec3 c=vec3(.25,.85,1.)*(f*2.2+hex*.22*(.4+.6*w))+vec3(1.)*pow(f,4.);gl_FragColor=vec4(c*uO,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
   shield.visible = false; shield.renderOrder = 7; o.add(shield);
-  const E = new THREE.Euler(); let brake = 0, flap = 0, heat = 0, t0 = Math.random() * 10;
+  const E = new THREE.Euler(); let brake = 0, flap = 0, heat = 0, t0 = Math.random() * 10; const own = new THREE.Color();
   return {
-    o, kind,
+    o, kind, light: lp, cast(v) { parts[0].castShadow = parts[1].castShadow = v; }, set damage(v) { pu.uDmg.value = v; }, set detail(v) { glassO.visible = v; },
     // s: { yaw, pitch, roll, steer, thrust 0..2, boost, brake, shield 0..1, stretch 0..1, visible }
     update(dt, s) {
       t0 += dt; o.visible = s.visible !== false; if (!o.visible) return;
@@ -250,22 +266,22 @@ export function createShip(kind, color) {
       const st = 1 + (s.stretch || 0) * 7; body.scale.set(1 - (s.stretch || 0) * 0.35, 1 - (s.stretch || 0) * 0.35, st); // stretched thin at light speed
       const thrust = s.thrust || 0, boost = s.boost ? 1 : 0; o.updateMatrixWorld(); pu.uInv.value.setFromMatrix4(o.matrixWorld).transpose(); pu.uRun.value = (s.run || 0) % 2100; if (s.rail) pu.uRail.value.set(s.rail);
       fu.uT.value = t0; fu.uP.value = thrust + boost * 0.55; heat += (boost - heat) * Math.min(1, dt * 9); fu.uB.value = heat; fu.uOpen.value += (Math.min(1, thrust * 0.55 + boost * 0.5) - fu.uOpen.value) * Math.min(1, dt * 7); fu.uSpin.value = (fu.uSpin.value + dt * (6 + thrust * 24)) % 62.8318; fu.uC.value.copy(COOL).lerp(BOOST, heat);
-      tailM.color.setRGB(1, 0.05, 0.08).multiplyScalar(s.brake ? 6 : 2.2 + boost * 1.6); if (boost) tailM.color.lerp(BOOST, 0.6).multiplyScalar(1.6);
-      glowM.color.copy(boost ? BOOST : livery).multiplyScalar(2.2 + thrust * 0.18 + boost * 0.55 + 0.04 * Math.sin(t0 * 4));
+      cT.setRGB(1, 0.05, 0.08).multiplyScalar(s.brake ? 6 : 2.2 + boost * 1.6); if (boost) cT.lerp(BOOST, 0.6).multiplyScalar(1.6);
+      cG.copy(boost ? BOOST : livery).multiplyScalar(2.2 + thrust * 0.18 + boost * 0.55 + 0.04 * Math.sin(t0 * 4));
       fu.uLen.value = (0.5 + thrust * 2.5 + boost * 1.6) * (0.96 + 0.04 * Math.sin(t0 * (8 + thrust * 3)));
-      flap += ((s.steer || 0) - flap) * Math.min(1, dt * 10); for (const f of flaps) f.rotation.x = -flap * 0.5 * (f.sd || 1) * (f.sd ? 1 : 0) - (f.sd ? 0 : Math.abs(flap) * 0.25);
-      brake += ((s.brake ? 1 : 0) - brake) * Math.min(1, dt * 9); for (const b of brakes) b.rotation.x = -brake * 0.95;
-      nav.visible = t0 % 1.4 < 0.12;
+      flap += ((s.steer || 0) - flap) * Math.min(1, dt * 10); fu.uFlap.value = flap;
+      brake += ((s.brake ? 1 : 0) - brake) * Math.min(1, dt * 9); pu.uBrake.value = -brake * 0.95;
+      fu.uNav.value = t0 % 1.4 < 0.12 ? 1 : 0; lp.uPB.value.copy(own.copy(fu.uC.value).lerp(BOOST, heat * 0.5)).multiplyScalar(0.12 + thrust * 0.16 + heat * 1.1);
       shield.visible = (s.shield || 0) > 0.01; if (shield.visible) { su.uT.value = t0; su.uO.value = s.shield; }
     },
-    dispose() { pu.uDec.value.dispose(); for (const m of [paint, dark, chrome, glass, glowM, tailM, padM, flameM, discM, petalM, navM, shield.material]) m.dispose(); for (const f of flaps) f.geometry.dispose(); for (const b of brakes) b.geometry.dispose(); o.removeFromParent(); },
+    dispose() { pu.uDec.value.dispose(); for (const m of [paint, hardM, glass, shineM, flameM, shield.material]) m.dispose(); o.removeFromParent(); },
   };
 }
 
 // a hull seen from above as a white shape, for the ship buttons
 export function silhouette(kind) {
   const H = hull(kind), c = document.createElement('canvas'); c.width = 92; c.height = 104; const x = c.getContext('2d'), k = 12.4, P = (a, i) => [46 + a[i] * k, 54 + a[i + 2] * k]; x.fillStyle = x.strokeStyle = '#fff'; x.lineWidth = 0.6;
-  for (const n of ['paint', 'dark']) { const a = H[n].attributes.position.array; x.beginPath(); for (let i = 0; i < a.length; i += 9) { x.moveTo(...P(a, i)); x.lineTo(...P(a, i + 3)); x.lineTo(...P(a, i + 6)); x.closePath(); } x.fill(); x.stroke(); }
+  for (const n of ['paint', 'dark']) { const a = H[n].attributes.position.array; for (let i = 0; i < a.length; i += 9) { x.beginPath(); x.moveTo(...P(a, i)); x.lineTo(...P(a, i + 3)); x.lineTo(...P(a, i + 6)); x.closePath(); x.fill(); x.stroke(); } } // one triangle at a time: in one path, those facing up and down cancel out
   return c.toDataURL();
 }
 // a name floating over a rival ship

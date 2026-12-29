@@ -24,10 +24,10 @@ export const VIEWS = [
 
 export class CameraDirector {
   constructor(cam) {
-    this.cam = cam; this.rear = new THREE.PerspectiveCamera(62, 3, 0.5, 16000); this.view = 0;
+    this.cam = cam; this.rear = new THREE.PerspectiveCamera(62, 3, 0.5, 16000); this.rear.layers.enable(1); this.view = 0;
     this.s = { x: 0, xv: 0, psi: 0, h: 1.1, up: new V(0, 1, 0), q: new THREE.Quaternion(), fov: 60, air: 0, drift: 0, fly: 0, steer: 0, back: 10, vs: 0, roll: 0, bend: 0, vk: VIEWS[0], vb: 9.4, vu: 2.9, va: 2.7, vf: 62 };
     this.snap = true; this.kick = 0; this.trauma = 0; this.dip = 0; this.burn = 0; this.whip = 0; this.orbit = 0; this.orbitDir = 1; this.reveal = 0; this.hitT = 0; this.orb = 0.6; this.lobbyA = 0; this.punch = 0; this.shove = 0;
-    this.lens = { blur: 0, ca: 0.1, vig: 0.26, sat: 1, flash: 0, tint: 0, bloom: 0, fx: 0.5, fy: 0.5 };
+    this.lens = { blur: 0, ca: 0.1, vig: 0.26, sat: 1, flash: 0, tint: 0, bloom: 0, fx: 0.5, fy: 0.5, wet: 0, wetC: new THREE.Vector4(0, 0, 0, 0) };
     this.pan = { a: 0, v: 0, air: 1 }; // the swing round the ship, radians: + looks across its nose to the right
     this.gaze = { y: 0, p: 0, on: false, idle: 9 }; // free look: the pilot turning the camera by hand (main.js feeds it)
     this.free = null; // lab: { d, x, h, look: { d, x, h }, fov }

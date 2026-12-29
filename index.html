@@ -3,57 +3,81 @@
 <head>
 <meta charset="utf-8">
 <title>Slingshot space racer</title>
-<meta name="claude:search" content="Slingshot is a multiplayer 3D racing game in the browser. Pilots pick one of eight ships and race anti-gravity circuits across fourteen worlds: the Moon, Mars, Mercury, Titan, Europa, Saturn's rings, Neptune, a lava planet, a pulsar, a black hole, a jungle world, an ocean world, the asteroid belt and a nebula. Routes link several worlds with light-speed jumps, and some stretches are free flight through open space. Drift, ride half-pipes, skim gravity wells, and fire wormholes, comets and singularities. Looks like retro space travel posters. Similar to futuristic racers such as F-Zero and Wipeout, or a kart racer in space.">
+<meta name="claude:search" content="Slingshot is a multiplayer 3D racing game in the browser. Pilots pick one of eight ships and race anti-gravity circuits across fourteen worlds: the Moon, Mars, Mercury, Titan, Europa, Saturn's rings, Neptune, a lava planet, a pulsar, a black hole, a jungle world, an ocean world, the asteroid belt and a nebula. Routes link several worlds with light-speed jumps, and some stretches are free flight through open space. Drift, ride half-pipes, skim gravity wells, and use wormholes, comets and shields. Looks like retro space travel posters. Similar to futuristic racers such as F-Zero and Wipeout, or a kart racer in space.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0d1c">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Slingshot">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,600;1,800&family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Krona+One&display=swap">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,600;1,800&family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Krona+One&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/ai.js">
+<link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/bank.js">
+<link rel="modulepreload" href="js/camera.js">
+<link rel="modulepreload" href="js/cinema.js">
+<link rel="modulepreload" href="js/courses.js">
+<link rel="modulepreload" href="js/fx.js">
+<link rel="modulepreload" href="js/net.js">
+<link rel="modulepreload" href="js/physics.js">
+<link rel="modulepreload" href="js/post.js">
+<link rel="modulepreload" href="js/ships.js">
+<link rel="modulepreload" href="js/songs.js">
+<link rel="modulepreload" href="js/track.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/world/batch.js">
+<link rel="modulepreload" href="js/world/dressing.js">
+<link rel="modulepreload" href="js/world/events.js">
+<link rel="modulepreload" href="js/world/kit.js">
+<link rel="modulepreload" href="js/world/trackmesh.js">
+<link rel="modulepreload" href="js/world/world.js">
 </head>
 <body class="boot">
 <canvas id="view" aria-label="Race view"></canvas>
 
 <div id="boot"><h1>Slingshot</h1><p id="bootMsg">Loading the flight engine</p></div>
 
-<main id="lobby">
-  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="gfxBtn" class="ghost">Graphics</button><button id="mute" class="ghost">Sound</button></div></header>
-  <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><dl id="facts"></dl></section>
+<main id="lobby" data-view="home">
+  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="openGrid" class="ghost" data-open="grid">Friends <span id="nPilots"></span></button><button id="setBtn" class="ghost">Settings</button></div></header>
   <div id="stage" aria-hidden="true"></div>
-  <aside id="panel">
-    <div id="tabs" role="tablist" aria-label="Set up">
-      <button role="tab" id="tab-ship" aria-controls="pane-ship" aria-selected="true">Ship</button>
-      <button role="tab" id="tab-race" aria-controls="pane-race" aria-selected="false">Race</button>
-      <button role="tab" id="tab-grid" aria-controls="pane-grid" aria-selected="false">Pilots <span id="nPilots">1</span></button>
-    </div>
-    <div class="panes">
-      <section id="pane-ship" role="tabpanel" aria-labelledby="tab-ship">
-        <div id="shipHead"><b id="shipName"></b><span id="shipNote"></span></div>
-        <div id="ships" role="group" aria-label="Ship"></div>
-        <div id="stats"></div>
-        <div id="colors" role="group" aria-label="Ship colour"></div>
-      </section>
-      <section id="pane-race" role="tabpanel" aria-labelledby="tab-race" hidden>
-        <div class="opt"><h3>Rival ships</h3><div class="seg" id="bots"></div></div>
-        <div class="opt"><h3>Rival skill</h3><div class="seg" id="skill"></div></div>
-        <div class="opt"><h3>Laps</h3><div class="seg" id="laps"></div></div>
-        <div class="opt"><h3 id="camLabel">Camera</h3><div class="seg" id="cams" role="group" aria-labelledby="camLabel"></div></div>
-        <div class="opt"><h3 id="motLabel">Motion</h3><div class="seg" id="motion" role="group" aria-labelledby="motLabel"></div></div>
-      </section>
-      <section id="pane-grid" role="tabpanel" aria-labelledby="tab-grid" hidden>
-        <label for="pilot">Your pilot name</label>
-        <input id="pilot" maxlength="16" autocomplete="off" spellcheck="false">
-        <h3 id="gridName">Open grid</h3>
-        <p id="net">Flying solo</p>
-        <ul id="pilots"></ul>
-        <div class="row"><button id="priv" class="ghost">Make a private grid</button><button id="invite" class="ghost">Copy invite</button><claude-share></claude-share></div>
-        <form id="join" class="row"><input id="code" maxlength="20" placeholder="Grid code" aria-label="Grid code" autocomplete="off" spellcheck="false"><button class="ghost">Join</button></form>
-      </section>
-    </div>
-    <button id="go">Start race</button>
+  <button id="fresh" class="ghost" hidden>New version ready. Load it</button>
+  <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><p id="cBest"></p></section>
+  <nav id="picks" aria-label="Set up the race">
+    <button data-open="track"><b>Track</b><span id="vTrack"></span></button>
+    <button data-open="ship"><b>Ship</b><span id="vShip"></span></button>
+    <button data-open="race"><b>Rules</b><span id="vRace"></span></button>
+  </nav>
+  <button id="go">Start race</button>
+  <aside id="panel" aria-labelledby="pTitle" hidden>
+    <header><h2 id="pTitle"></h2><button id="pDone" class="big">Done</button></header>
+    <section id="pane-track" hidden><p id="tInfo"></p><h3 id="rtL">Routes</h3><div id="routes" class="rack" role="group" aria-labelledby="rtL"></div><h3 id="wdL">Single worlds</h3><div id="worlds" class="rack" role="group" aria-labelledby="wdL"></div></section>
+    <section id="pane-ship" hidden>
+      <div id="shipHead"><b id="shipName"></b><span id="shipNote"></span></div>
+      <div id="ships" role="group" aria-label="Ship"></div>
+      <div id="colors" role="group" aria-label="Ship colour"></div>
+      <div id="stats"></div>
+    </section>
+    <section id="pane-race" hidden>
+      <div class="opt"><h3>Laps</h3><div class="seg" id="laps"></div></div>
+      <div class="opt"><h3>Rival ships</h3><div class="seg" id="bots"></div></div>
+      <div class="opt"><h3>Rival skill</h3><div class="seg" id="skill"></div></div>
+    </section>
+    <section id="pane-grid" hidden>
+      <div><label for="pilot">Your pilot name</label><input id="pilot" maxlength="16" autocomplete="off" spellcheck="false"></div>
+      <div><h3 id="gridName">Open grid</h3><p id="net">Flying solo</p><ul id="pilots"></ul></div>
+      <div class="row"><button id="priv" class="ghost">Make a private grid</button><button id="invite" class="ghost">Copy invite</button><claude-share></claude-share></div>
+      <form id="join" class="row"><input id="code" maxlength="20" placeholder="Grid code" aria-label="Grid code" autocomplete="off" spellcheck="false"><button class="ghost">Join</button></form>
+    </section>
   </aside>
-  <section id="picker" aria-label="Where to race"></section>
 </main>
 
 <div id="hud" hidden>
@@ -79,8 +103,13 @@
 <button id="card"><span id="cardPlace"></span><b id="cardName"></b><span id="cardLaps"></span><small id="cardSkip">Tap or press Space to skip</small></button>
 <div id="filmBar"><b id="filmTag">Replay</b><label id="lensL">Lens <input id="lensR" type="range" min="14" max="90" value="44"></label><div class="seg" id="looks" role="group" aria-label="Look"></div><button id="snap" class="big">Save photo</button><button id="filmPhoto" class="ghost">Photo mode</button><button id="filmX" class="ghost">Close</button></div>
 
-<div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Back to grid</button></div></div></div>
-<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="cam2" class="ghost">Change camera</button><button id="gfx2" class="ghost">Graphics</button><button id="photo" class="ghost">Photo mode</button><button id="mute2" class="ghost">Sound</button><button id="leave" class="ghost">Leave race</button></div></div></div>
+<div id="sheet" class="over" hidden><div><h2>Results</h2><p id="rSub"></p><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Main menu</button></div></div></div>
+<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="set2" class="ghost">Settings</button><button id="photo" class="ghost">Photo mode</button><button id="leave" class="ghost">Leave race</button></div></div></div>
+<div id="set" class="over" hidden><div><h2>Settings</h2>
+  <div class="list"><button id="gfxBtn"><b>Graphics</b><span id="vGfx"></span></button><button id="mute"><b>Sound</b><span id="vSnd"></span></button><button id="help2"><b>How to fly</b><span>Controls and tips</span></button></div>
+  <div class="opt"><h3 id="camLabel">Camera</h3><div class="seg" id="cams" role="group" aria-labelledby="camLabel"></div></div>
+  <div class="opt"><h3 id="motLabel">Motion</h3><div class="seg" id="motion" role="group" aria-labelledby="motLabel"></div></div>
+  <div class="row"><button id="setX" class="big">Done</button></div></div></div>
 <div id="gfx" class="over" hidden><div><h2 id="gfxH">Graphics</h2><p id="picNote"></p><div id="pic" role="group" aria-labelledby="gfxH"></div><div class="row"><button id="gfxX" class="big">Done</button></div></div></div>
 <div id="snd" class="over" hidden><div><h2 id="sndH">Sound</h2>
   <div class="seg" role="group" aria-labelledby="sndH"><button id="sndOn" type="button">On</button><button id="sndOff" type="button">Off</button></div>

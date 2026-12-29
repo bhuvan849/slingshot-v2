@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth, noise2 } from '../util.js';
+import { cutGrid, lodOf } from './batch.js';
 
 export const V = THREE.Vector3;
 export const C = (h) => new THREE.Color(h);
@@ -38,7 +39,7 @@ export function surface(w, mat, o = {}) {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}\n${o.fpars || ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
@@ -56,7 +57,8 @@ export function surface(w, mat, o = {}) {
         #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', FOG);
   };
-  mat.customProgramCacheKey = () => o.key || (o.key = 'k' + Math.random().toString(36).slice(2));
+  const tier = w.q; mat.userData.batch = true; // (the tier is in the key: some snippets are written differently for each one)
+  mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier;
   return mat;
 }
 // Wind for plants: merge into a surface() option object. Bends each instance more the higher a vertex is above its
@@ -77,8 +79,12 @@ export const phys = (w, color, p = {}, o) => surface(w, new THREE.MeshPhysicalMa
 
 // Unlit shader material for skies, glows, holograms and other things that make their own light.
 const VERT = `varying vec3 vW,vN,vO;varying vec2 vUv;
+#include <batching_pars_vertex>
 void main(){vUv=uv;vO=position;vec4 p=vec4(position,1.);
-#ifdef USE_INSTANCING
+#ifdef USE_BATCHING
+#include <batching_vertex>
+p=batchingMatrix*p;vN=normalize(mat3(modelMatrix)*mat3(batchingMatrix)*normal);
+#elif defined(USE_INSTANCING)
 p=instanceMatrix*p;vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);
 #else
 vN=normalize(mat3(modelMatrix)*normal);
@@ -86,7 +92,7 @@ vN=normalize(mat3(modelMatrix)*normal);
 p=modelMatrix*p;vW=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`;
 export function glowMat(w, frag, uniforms = {}, o = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { ...w.u, ...uniforms },
+    userData: { batch: !o.vert }, uniforms: { ...w.u, ...uniforms },
     vertexShader: o.vert || VERT.replace('void main(){', (o.vpars || '') + 'void main(){' + (o.vmain || '')),
     fragmentShader: `uniform float uT;varying vec3 vW,vN,vO;varying vec2 vUv;${NOISE}${o.pre || ''}\nvoid main(){${frag}\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
     // Emissive world details stay vivid under ACES; bloom handles their halo separately.
@@ -191,7 +197,8 @@ export function terrain(w, o) {
   const size = o.size ?? 7000, seg = o.seg ?? [128, 200, 288][w.q], g = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i) + f.mid.x, z = p.getZ(i) + f.mid.z; p.setXYZ(i, x, w.ground(x, z), z); }
   g.computeVertexNormals();
-  const m = add(w.scene, g, surface(w, new THREE.MeshStandardMaterial({ color: o.base || '#888', roughness: 0.95, metalness: 0, ...(o.p || {}) }), { uniforms: o.uniforms, fpars: o.fpars, color: o.color, rough: o.rough, emissive: o.emissive, normal: o.normal, key: 'terrain-' + w.id }));
+  const mat = surface(w, new THREE.MeshStandardMaterial({ color: o.base || '#888', roughness: 0.95, metalness: 0, ...(o.p || {}) }), { uniforms: o.uniforms, fpars: o.fpars, color: o.color, rough: o.rough, emissive: o.emissive, normal: o.normal, key: 'terrain-' + w.id }), cut = cutGrid(g, seg, mat);
+  const m = cut || new THREE.Mesh(g, mat); w.scene.add(m); w.landGrid = g; // (the whole grid of heights, for whoever needs it while the world is built)
   m.receiveShadow = true; m.frustumCulled = false; w.land = m;
   if (o.rim !== false) { // a far, coarse apron so the horizon is never the edge of the world
     const R = o.rimSize ?? 26000, n = 72, gg = new THREE.PlaneGeometry(R, R, n, n).rotateX(-Math.PI / 2), q = gg.attributes.position, half = size / 2 - 60;
@@ -262,15 +269,17 @@ export function around(w, o) {
 // set(dummy, spot) adjusts the transform (dummy starts at the spot, turned by spot.rot); return false to skip.
 // o: { cast, receive, chunk: metres, range: draw distance }
 export function instances(w, geo, mat, list, set, o = {}) {
-  const chunk = o.chunk ?? 450, groups = new Map(), out = [];
+  const small = ((geo.index ? geo.index.count : geo.attributes.position.count) / 3) * list.length < 9000, chunk = (o.chunk ?? 450) * (small ? 2 : 1), groups = new Map(), out = [];
   for (const sp of list) {
     dummy.position.set(sp.x, sp.y, sp.z); dummy.rotation.set(0, sp.rot, 0); dummy.scale.set(1, 1, 1);
     if (set && set(dummy, sp) === false) continue; dummy.updateMatrix();
     const k = Math.floor(sp.s / chunk); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(dummy.matrix.clone());
   }
   for (const mats of groups.values()) {
-    const m = new THREE.InstancedMesh(geo, mat, mats.length); mats.forEach((mm, i) => m.setMatrixAt(i, mm)); m.instanceMatrix.needsUpdate = true;
+    const m = new THREE.InstancedMesh(geo, mat, mats.length), lo = o.lod === false ? null : lodOf(geo); mats.forEach((mm, i) => m.setMatrixAt(i, mm)); m.instanceMatrix.needsUpdate = true;
     m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.computeBoundingSphere(); w.scene.add(m); out.push(m);
+    let m2 = null, tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3; if (lo && tris >= 300 && mats.length > 2) { m2 = new THREE.InstancedMesh(lo, mat, mats.length); m2.castShadow = m.castShadow; m2.receiveShadow = m.receiveShadow; m2.frustumCulled = false; m2.visible = false; w.scene.add(m2); } // near and far ones of the same group, sorted out as you pass (world.js)
+    if (lo) (w.lods ||= []).push({ m, m2, mats: m2 ? mats : null, hi: geo, lo, c: m.boundingSphere.center.clone(), b: m.boundingSphere.radius, k: (geo.boundingSphere || (geo.computeBoundingSphere(), geo.boundingSphere)).radius * mats[0].getMaxScaleOnAxis() });
     if (o.range) w.cull.push({ m, c: m.boundingSphere.center.clone(), b: m.boundingSphere.radius, r: o.range + m.boundingSphere.radius });
   }
   return out;

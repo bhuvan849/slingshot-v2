@@ -6,6 +6,7 @@ import * as kit from './kit.js';
 import { buildTrack } from './trackmesh.js';
 import { occupancy, dress } from './dressing.js';
 import { events } from './events.js';
+import { gather } from './batch.js';
 
 const V = THREE.Vector3;
 const mods = new Map(); // location modules, loaded on demand
@@ -42,6 +43,7 @@ export class World {
     this.scene.traverse((o) => { o.userData.loc = 1; }); // what the location put there, as opposed to the circuit's own parts (for tools/audit.mjs)
     const taken = occupancy(this); buildTrack(this, { ...opt, arch: loc.arch });
     if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
+    if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= [];
   }
   // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
   place(o, s, x, h) { const fr = this.fr; this.loop.pos(s, x, h, o.position, fr); this.m4.makeBasis(fr.R, fr.U, fr.T.clone().negate()); o.quaternion.setFromRotationMatrix(this.m4); return o; }
@@ -76,6 +78,7 @@ export class World {
     cam.updateMatrixWorld();
     this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewProj);
+    for (const l of this.lods) if (l.m2) l.m2.visible = false;
     for (const c of this.cull) {
       const inRange = c.c.distanceToSquared(cam.position) < c.r * c.r;
       // The distance sphere is a broad-phase bound; the camera frustum is the
@@ -83,6 +86,11 @@ export class World {
       this.bounds.center.copy(c.c); this.bounds.radius = c.b;
       c.m.visible = inRange && this.frustum.intersectsSphere(this.bounds);
     }
+    // scenery far away is drawn with its coarse shape: by how large it looks, so a tower changes later than a stone
+    const near = this.q > 1 ? 17 : this.q > 0 ? 10 : 7; for (const l of this.lods) { if (!l.m.visible) continue; const d = l.c.distanceTo(cam.position) - l.b; l.on = d > (l.k * near + 40) * (l.on ? 0.94 : 1); l.m.geometry = l.on ? l.lo : l.hi; if (!l.m2) continue;
+      if (l.on) { l.m2.visible = false; if (l.m.count !== l.mats.length) { l.mats.forEach((q, i) => l.m.setMatrixAt(i, q)); l.m.count = l.mats.length; l.m.instanceMatrix.needsUpdate = true; l.at = null; } continue; }
+      if (!l.at || l.at.distanceToSquared(cam.position) > 144) { (l.at ||= new V()).copy(cam.position); let a = 0, b = 0; const lim = (l.k * near + 40) ** 2; for (const q of l.mats) { const e = q.elements, x = e[12] - l.at.x, y = e[13] - l.at.y, z = e[14] - l.at.z; if (x * x + y * y + z * z < lim) l.m.setMatrixAt(a++, q); else l.m2.setMatrixAt(b++, q); } l.m.count = a; l.m2.count = b; l.m.instanceMatrix.needsUpdate = l.m2.instanceMatrix.needsUpdate = true; }
+      l.m2.visible = l.m2.count > 0; }
     if (f) this.loop.pos(f.s, f.x, 0, this.focus, this.fr); else this.focus.copy(cam.position);
     if (this.sun.castShadow) { // keep the shadow box on the ship, moving in whole texels so shadows do not shimmer
       const k = (this.shadowR * 2) / this.sun.shadow.mapSize.x, p = this.sun.target.position.copy(this.focus); p.set(Math.round(p.x / k) * k, Math.round(p.y / k) * k, Math.round(p.z / k) * k);
@@ -99,9 +107,10 @@ export class World {
     const far = this.q > 1 ? 750 : 420, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) if (c.m.visible && c.c.distanceTo(cam.position) - c.b > far) { c.m.visible = false; off.push(c.m); }
     // trackside dressing: near things show in the deck, none of it in the sea
     const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : 90);
+    const low = (this.low ||= []); low.length = 0; for (const l of this.lods) if (!l.on && l.m.visible && (this.q < 2 || l.c.distanceTo(cam.position) - l.b > 60)) { l.m.geometry = l.lo; low.push(l); } // reflections are small and blurred: the coarse shapes do
     if (this.deckMirror) this.deckMirror.render(gl, this.scene, cam, this.deckHide);
     if (this.mirrors.length && this.trim) for (const c of this.trim) drop(c, -1e9); const n = this.q > 1 ? 2 : 4; this.mirrors.forEach((m, i) => { if ((this.frame + i) % n === 0 || !m.drawn) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
-    for (const m of off) m.visible = true;
+    for (const m of off) m.visible = true; for (const l of low) l.m.geometry = l.hi;
   }
   // At light speed the world is hidden: only the ship, the effects and the lights stay (they are marked userData.keep).
   veil(on) {
@@ -112,8 +121,8 @@ export class World {
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
   dispose() {
-    this.scene.traverse((o) => { o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
-    this.gone = true; this.env?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose();
+    for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
+    this.gone = true; this.env?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
   }
 }
 export { clamp };

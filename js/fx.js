@@ -60,9 +60,9 @@ class Sparks {
   }
   spawn(p, v, c, size, life, grav = 0, drag = 0, up = null, h = -1) {
     const i = (this.i = (this.i + 1) % this.n), [P, V3, B, C, G] = this.at; P.setXYZ(i, p.x, p.y, p.z); V3.setXYZ(i, v.x, v.y, v.z); B.setXYZW(i, this.u.uT.value, life, size, grav); C.setXYZW(i, c.r, c.g, c.b, drag); if (up) G.setXYZW(i, up.x, up.y, up.z, Math.max(0, h)); else G.setXYZW(i, 0, 1, 0, -1);
-    if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i;
+    if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i; this.until = Math.max(this.until || 0, this.u.uT.value + life);
   }
-  update(dt) { this.u.uT.value += dt; if (this.hi < 0) return; for (const a of this.at) { a.clearUpdateRanges(); a.addUpdateRange(this.lo * a.itemSize, (this.hi - this.lo + 1) * a.itemSize); a.needsUpdate = true; } this.lo = this.n; this.hi = -1; }
+  update(dt) { this.u.uT.value += dt; this.o.visible = this.u.uT.value < (this.until || 0); if (this.hi < 0) return; for (const a of this.at) { a.clearUpdateRanges(); a.addUpdateRange(this.lo * a.itemSize, (this.hi - this.lo + 1) * a.itemSize); a.needsUpdate = true; } this.lo = this.n; this.hi = -1; }
 }
 
 // What a ship at speed does to a wet road: two sheets of spray thrown out from under the hull and a churned strip
@@ -115,7 +115,7 @@ export class Trail {
 
 export class FX {
   constructor() {
-    this.o = new THREE.Group(); this.sparks = new Sparks(4200); this.dust = new Particles(1500, false); this.o.add(this.sparks.o, this.dust.o);
+    this.o = new THREE.Group(); this.sparks = new Sparks(2400); this.dust = new Particles(1500, false); this.o.add(this.sparks.o, this.dust.o); this.dust.o.layers.set(1);
     this.col = new THREE.Color(); this.v = new V(); this.t = 0; this.floor = null; this.floorH = -1;
     // wreckage: a pool of torn plates that tumble, bounce and go dark
     const n0 = 44; this.sh = Array.from({ length: n0 }, () => ({ t: 9, p: new V(), v: new V(), ax: new V(), up: new V(0, 1, 0), h: 0, a: 0, s: 1 })); this.shi = 0; const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, -0.4, 0.6, 0.12, -0.1, 0.1, 0, 0.55, -0.5, 0, -0.4, 0.1, 0, 0.55, -0.35, 0.18, 0.2], 3)); sg.computeVertexNormals();
@@ -142,7 +142,7 @@ export class FX {
         void main(){const float B=130.;vec3 p=mod(position*B-uCam-uDir*30.+B*.5,B)-B*.5+uDir*30.;float along=dot(p,uDir),off=length(p-uDir*along);
           vec3 q=p+uDir*uLen*(aC.y-.5);vec3 sd=normalize(cross(uDir,normalize(q)+vec3(1e-4)));q+=sd*aC.x*(.016+.0011*length(p));
           vA=smoothstep(62.,30.,abs(along-30.))*smoothstep(3.5,9.,off)*smoothstep(60.,34.,off)*(.35+.65*position.x);vY=aC.y;gl_Position=projectionMatrix*viewMatrix*vec4(uCam+q,1.);}`,
-      fragmentShader: `uniform vec3 uC;uniform float uO;varying float vA,vY;void main(){gl_FragColor=vec4(uC*(vA*uO*smoothstep(0.,.35,vY)*smoothstep(1.,.8,vY)),1.);${OUT}}` })); this.lines.frustumCulled = false; this.lines.renderOrder = 10; this.o.add(this.lines);
+      fragmentShader: `uniform vec3 uC;uniform float uO;varying float vA,vY;void main(){gl_FragColor=vec4(uC*(vA*uO*smoothstep(0.,.35,vY)*smoothstep(1.,.8,vY)),1.);${OUT}}` })); this.lines.frustumCulled = false; this.lines.layers.set(1); this.lines.renderOrder = 10; this.o.add(this.lines);
     const tube = () => new THREE.CylinderGeometry(7, 2, 160, 48, 1, true).rotateX(Math.PI / 2).translate(0, 0, -70);
     const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
     this.wu = { uT: { value: 0 }, uO: { value: 0 } };
@@ -203,7 +203,7 @@ export class FX {
     const n = cfg.count ?? 500, a = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) a[i] = Math.random(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
     const m = this.ambientMats()[cfg.solid ? 1 : 0], u = (this.au = m.uniforms);
     u.uC.value.set(cfg.color).multiplyScalar(cfg.glow ?? 1.5); u.uS.value = cfg.size ?? 0.25; u.uD.value.set(...(cfg.drift || [0, 0, 0])); u.uTw.value = cfg.twinkle ?? 0; u.uBox.value = cfg.box ?? 180;
-    this.amb = new THREE.Points(g, m); this.amb.frustumCulled = false; this.amb.renderOrder = 7; this.o.add(this.amb);
+    this.amb = new THREE.Points(g, m); this.amb.frustumCulled = false; this.amb.layers.set(1); this.amb.renderOrder = 7; this.o.add(this.amb);
   }
   // s: { speed (m/s), dir: unit vector of travel, color, q, warp 0..1, hyper 0..1, hyperK 0..1 (white-out), px }
   update(dt, cam, s) {

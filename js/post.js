@@ -17,6 +17,7 @@ export class Post {
   constructor(canvas, cam, touch) {
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
     gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 0.85; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
+    gl.debug.checkShaderErrors = /^(localhost|127\.|\[::1)/.test(location.hostname); // reading every shader's log back holds up the start of a race, so only do it while developing
     this.cam = cam; this.touch = touch; this.q = touch ? 1 : 2; this.auto = true; this.lowered = false; this.k = 1; this.quad = new FullScreenQuad(); this.sun = new THREE.Vector3(); this.reset(); this.onTier = () => {};
     this.texel = new THREE.Vector2();
     // step down: four overlapping bilinear taps and the middle. The first one also keeps only what is bright, and
@@ -35,8 +36,19 @@ export class Post {
     this.rays = mat({ t: { value: null }, uSun: { value: new THREE.Vector2() }, uK: { value: 0 } }, `uniform sampler2D t;uniform vec2 uSun;uniform float uK;varying vec2 vUv;
       void main(){vec2 d=(uSun-vUv)/20.;float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);vec2 p=vUv+d*j;vec3 c=vec3(0.);float w=1.;for(int i=0;i<18;i++){c+=min(texture2D(t,p).rgb,vec3(3.))*w;w*=.93;p+=d;}
         gl_FragColor=vec4(c*uK*.075*smoothstep(1.1,.1,length((vUv-uSun)*vec2(1.5,1.))),1.);}`);
-    this.fin = mat({ t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() } }, `
-      uniform vec4 uHeat;uniform sampler2D t,tGlow,tRays;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
+    // Contact shadow (High and Ultra): how shut in each spot is by what stands close to it, found from the depth of the
+    // picture alone. A few samples on a spiral within two metres of the spot, at half size, then smoothed.
+    this.aoM = mat({ tD: { value: null }, uP: { value: new THREE.Vector4() }, uR: { value: new THREE.Vector2() }, uPx: { value: this.texel } }, `uniform sampler2D tD;uniform vec4 uP;uniform vec2 uR,uPx;varying vec2 vUv;
+      float zAt(vec2 u){return uP.x/(uP.y-texture2D(tD,u).r);} // metres in front of the eye
+      vec3 at(vec2 u){u=(floor(u/uPx)+.5)*uPx;float z=zAt(u);return vec3((u*2.-1.)*uP.zw*z,-z);}
+      void main(){vec3 p=at(vUv);float z=-p.z;if(z>240.){gl_FragColor=vec4(1.,min(z,2000.),0.,1.);return;}
+        vec3 a=at(vUv+vec2(uPx.x,0.))-p,b=p-at(vUv-vec2(uPx.x,0.)),c=at(vUv+vec2(0.,uPx.y))-p,d=p-at(vUv-vec2(0.,uPx.y));vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
+        float an=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2832,o=0.;vec2 r=min(uR/z,vec2(.09));
+        for(int i=0;i<9;i++){float k=(float(i)+.5)/9.;vec2 u=vUv+vec2(cos(an),sin(an))*r*sqrt(k);an+=2.39996;vec3 v=at(u)-p;float l2=dot(v,v),h=dot(v,n)-.012*z*.1-.03;o+=max(h,0.)/(l2+.12)*smoothstep(11.,2.5,l2);}
+        gl_FragColor=vec4(clamp(1.-o*.42*smoothstep(240.,120.,z),0.,1.),z,0.,1.);}`);
+    this.aoB = mat({ t: { value: null }, uPx: { value: this.texel } }, `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;void main(){vec2 c=texture2D(t,vUv).rg;float s=0.,w=0.;for(int y=-2;y<2;y++)for(int x=-2;x<2;x++){vec2 q=texture2D(t,vUv+(vec2(x,y)+.5)*uPx).rg;float k=max(0.,1.-abs(q.g-c.g)/(.05*c.g+.2));s+=q.r*k;w+=k;}gl_FragColor=vec4(w>.01?s/w:c.r,0.,0.,1.);}`);
+    this.fin = mat({ tAO: { value: null }, uAO: { value: 0 }, uPx: { value: new THREE.Vector2() }, uWet: { value: 0 }, uWetC: { value: new THREE.Vector4() }, uAA: { value: 1 }, t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() } }, `
+      uniform vec4 uHeat,uWetC;uniform sampler2D tAO;uniform float uAO,uWet,uAA;uniform vec2 uPx;uniform sampler2D t,tGlow,tRays;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
       #include <tonemapping_pars_fragment>
       float hsh(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
       float vno(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y);}
@@ -46,6 +58,12 @@ export class Post {
         vec2 at=vUv;
         #if TAPS > 1
         if(uHeat.w>.01){vec2 hd=(vUv-uHeat.xy)*vec2(uAspect,1.);float hm=uHeat.w*exp(-dot(hd,hd)/(uHeat.z*uHeat.z))*smoothstep(uHeat.z*.35,-uHeat.z*.35,hd.y);if(hm>.02){vec2 hp=vUv*vec2(uAspect,1.)*62.;at+=(vec2(vno(hp+vec2(0.,uT*17.)),vno(hp+vec2(31.,uT*14.)))-.5)*.0045*hm;}}
+        #endif
+        // on the glass: drops that land, sit a moment and are blown outward (rain, spray), or grit (uWetC.a = 1)
+        float grit=0.;
+        #if TAPS > 1
+        if(uWet>.01){for(int L=0;L<2;L++){float sc=L==0?9.:17.;vec2 q=vUv*vec2(uAspect,1.)*sc;vec2 id=floor(q);float h=hsh(id+float(L)*37.),tt=uT*(.35+h*.5)+h*9.,ph=fract(tt);float h2=hsh(id+floor(tt)*1.7);
+          vec2 dir=normalize(vUv-.5+1e-3);vec2 cp=vec2(.5)+(vec2(hsh(id+h2),hsh(id+h2+3.))-.5)*.5+dir*ph*ph*.22;vec2 v=fract(q)-cp;float R=.07+.13*h2*(1.-.5*ph),k=smoothstep(R,R*.35,length(v))*step(h2,uWet)*smoothstep(0.,.08,ph)*smoothstep(1.,.55,ph)*smoothstep(.12,.3,length(vUv-vec2(.5,.36)));at-=v*k*(1.-uWetC.a)*.16/sc*3.;grit=max(grit,k*(.25+.75*uWetC.a));}}
         #endif
         vec2 d=vUv-uFocus;vec2 a=d*vec2(uAspect,1.);float r=length(a);float j=rnd(gl_FragCoord.xy);
         // speed blur spreads from where the view is heading. The middle of the picture, where the road and the ship are, stays sharp.
@@ -57,6 +75,16 @@ export class Post {
         #else
         c=texture2D(t,vUv).rgb;
         #endif
+        // thin bright lines, far rails above all, crawl from one frame to the next. Where neighbours differ sharply the
+        // spot is averaged along the edge, weighing each by how dark it is, so one hot pixel cannot sparkle.
+        if(uAA>.5&&amt<.004){vec3 n1=texture2D(t,at+uPx*vec2(-1.,-1.)).rgb,n2=texture2D(t,at+uPx*vec2(1.,-1.)).rgb,n3=texture2D(t,at+uPx*vec2(-1.,1.)).rgb,n4=texture2D(t,at+uPx).rgb;const vec3 W=vec3(.3,.59,.11);
+          float l1=dot(n1,W),l2=dot(n2,W),l3=dot(n3,W),l4=dot(n4,W),l0=dot(c,W);l1/=1.+l1;l2/=1.+l2;l3/=1.+l3;l4/=1.+l4;l0/=1.+l0;float lo=min(l0,min(min(l1,l2),min(l3,l4))),hi=max(l0,max(max(l1,l2),max(l3,l4)));
+          if(hi-lo>max(.045,hi*.11)){vec2 g=vec2((l3+l4)-(l1+l2),(l1+l3)-(l2+l4));g=clamp(g/(min(abs(g.x),abs(g.y))+max((l1+l2+l3+l4)*.03,.008)),-4.,4.)*uPx;vec3 a1=texture2D(t,at+g*.17).rgb,a2=texture2D(t,at-g*.17).rgb,b1=texture2D(t,at+g*.5).rgb,b2=texture2D(t,at-g*.5).rgb;
+            float w1=1./(1.+dot(a1,W)),w2=1./(1.+dot(a2,W)),w3=1./(1.+dot(b1,W)),w4=1./(1.+dot(b2,W));vec3 A=(a1*w1+a2*w2)/(w1+w2),B=(a1*w1+a2*w2+b1*w3+b2*w4)/(w1+w2+w3+w4);float lb=dot(B,W);lb/=1.+lb;c=mix(c,lb<lo||lb>hi?A:B,smoothstep(.004,.002,amt));}}
+        #if RAYS > 0
+        if(uAO>.01){float s=texture2D(tAO,vUv).r,l=dot(c,vec3(.2126,.7152,.0722));c*=mix(1.,mix(s,1.,smoothstep(.55,1.6,l)),uAO);}
+        #endif
+        c=mix(c,uWetC.rgb,grit*uWetC.a*.75);c+=grit*(1.-uWetC.a)*.05;
         c+=texture2D(tGlow,vUv).rgb*uGlow;
         #if RAYS > 0
         c+=texture2D(tRays,vUv).rgb*uRays;
@@ -68,24 +96,33 @@ export class Post {
     this.build();
   }
   build() {
-    this.rt?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: SAMPLES[this.q], stencilBuffer: false });
+    this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.aoA?.dispose(); this.aoC?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: SAMPLES[this.q], stencilBuffer: false }); if (this.q > 1) { this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = buffer({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = buffer(); } else this.aoA = this.aoC = null;
     this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 1 ? buffer() : null;
     this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 1 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
   }
   size() {
     const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
-    this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.w = a; this.h = b;
+    this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.w = a; this.h = b;
     this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
   setScene(scene) { this.scene = scene; }
   reset() { this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; this.build(); this.onTier(q); }
+  // The first time the game runs on a device: draw the view a few times, wait for each to be finished, and pick the
+  // level and sharpness that leaves room for a steady 60 frames a second. Takes under a second; the answer is kept.
+  // A race is heavier than the lobby, hence the allowance. Returns { q, k }.
+  test(world, lens) {
+    const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), f = () => { const t = performance.now(); this.render(world, lens, 0.85, null); gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); return performance.now() - t; };
+    f(); f(); const s = [], t0 = performance.now(); while (s.length < 12 && performance.now() - t0 < 500) s.push(f()); s.sort((a, b) => a - b); const ms = s[s.length >> 1] * 1.4; let q = this.q, k = 1;
+    if (ms < 5 && q === 1) q = 2; else if (ms > 13) { k = Math.sqrt(12.5 / ms); if (k < 0.72) { if (q > 0) { q--; k = Math.min(1, k * (q === 1 ? 1.6 : 1.45)); } } k = Math.max(0.6, Math.min(1, k)); if (ms > 60) q = 0; }
+    return { q, k: Math.round(k * 100) / 100, ms: Math.round(ms * 10) / 10 };
+  }
   // The player's Graphics preset. 'auto' starts from what suits the device (high on a computer, medium on a phone) and
   // adapts; a chosen level (3 ultra: high at the screen's own sharpness, 2 high, 1 medium, 0 low) is kept and never changes by itself. Worlds are built for a level
   // (how much scenery, whether there are mirrors), so the caller rebuilds them.
-  choose(mode) { this.auto = mode === 'auto'; this.ultra = mode === 3; const q = this.auto ? (this.touch ? 1 : 2) : Math.max(0, Math.min(2, mode | 0)); this.reset(); this.k = 1; this.lowered = false; if (q !== this.q) { this.q = q; this.build(); this.onTier(q); } else this.size(); }
+  choose(mode) { this.auto = mode === 'auto'; this.ultra = mode === 3; const q = this.auto ? (this.fit?.q ?? (this.touch ? 1 : 2)) : Math.max(0, Math.min(2, mode | 0)); this.reset(); this.k = this.auto ? this.fit?.k ?? 1 : 1; this.lowered = false; if (q !== this.q) { this.q = q; this.build(); this.onTier(q); } else this.size(); }
   // Ask for a world's shader programs without waiting for them: the browser compiles them in the background and the
   // promise resolves (true) when all are ready, so nothing stalls while the game keeps drawing. The float buffer is
   // bound while they are requested because three.js builds different programs for a buffer and for the screen, and
@@ -114,7 +151,7 @@ export class Post {
   // geometry and finishes any shader that warm() has not (the shadow pass, the mirrors) now, in the lobby, the
   // countdown or the light-speed tunnel, instead of in the first frames after you arrive.
   prime(world) {
-    const gl = this.gl, lp = world.loop, c = (this.primeCam ||= new THREE.PerspectiveCamera(100, 1, 0.4, 16000)), rt = this.primeTarget(), at = new THREE.Vector3(), cur = gl.getRenderTarget();
+    const gl = this.gl, lp = world.loop, c = (this.primeCam ||= new THREE.PerspectiveCamera(100, 1, 0.4, 16000)), rt = this.primeTarget(), at = new THREE.Vector3(), cur = gl.getRenderTarget(); c.layers.enable(1);
     lp.pos(10, 0, 6, c.position); world.update(0, c, { s: 10, x: 0, gateDist: 1e9 }); gl.shadowMap.needsUpdate = true; gl.setRenderTarget(rt);
     for (const [x, y, z] of [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0.01], [0, -1, 0.01]]) { c.lookAt(at.copy(c.position).add({ x, y, z })); c.updateMatrixWorld(); if (!z || z === -1) world.prerender(gl, c); gl.setRenderTarget(rt); gl.render(world.scene, c); }
     gl.setRenderTarget(cur);
@@ -123,8 +160,12 @@ export class Post {
   // world: the active World; lens: CameraDirector.lens; inset: { cam, rect: [x, y, w, h] in CSS px from the top-left } or null
   render(world, lens, expo, inset) {
     const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear;
-    gl.shadowMap.needsUpdate = world.shadows !== false; // one shadow pass a frame, shared by the mirrors and the main view
+    // One shadow pass, shared by the mirrors and the main view. On a phone it is made every second frame: there the ships' own
+    // shadows are drawn another way (main.js), so nothing in it moves.
+    this.tock = !this.tock; gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || this.tock);
     world.prerender(gl, cam); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); gl.autoClear = false;
+    const pp = cam.projectionMatrix.elements, ao = this.aoA && !world.veiled ? 1 : 0; if (ao) { // depth d in 0..1 back to metres: z = a / (b - d)
+      const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.w, 1 / this.h); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = ao * 0.85; u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
     // glow
     const px = this.texel, src = (m, b) => { m.uniforms.t.value = b.texture; px.set(1 / b.width, 1 / b.height); };
     src(this.first, this.rt); this.pass(this.first, lv[0][0]);
