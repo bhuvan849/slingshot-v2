@@ -63,17 +63,6 @@ export function build(w, kit) {
       gl_FragColor = vec4(uC * (core * 9. + halo * .4 + sp * .7), 1.);`, { uC: { value: C(look.sun) } }, { pre: 'uniform vec3 uC;', p: { transparent: true, blending: kit.ADD, depthWrite: false, fog: false } }));
     flare.position.copy(sun).multiplyScalar(5200); flare.renderOrder = -7; w.tick.push((t, cam) => flare.quaternion.copy(cam.quaternion));
   }
-  // ---- the Milky Way, laid across the sky ahead of the start straight: a river of faint stars with dust lanes in it.
-  // (Not `transparent`, so it is drawn with the sky, before the planet and the moons, and adds its light to the dome.)
-  {
-    const band = kit.add(w.far, new T.SphereGeometry(6600, 48, 32), kit.glowMat(w, `
-      vec3 d = normalize(vW - cameraPosition); float x = dot(d, uBn), b = exp(-x * x * 22.); if (b < .004) discard; // only the band itself costs anything
-      float n = ns(d * 5. + 2.), lanes = smoothstep(.4, .64, ns(d * 8. + vec3(4., 1., 7.)) * .65 + ns(d * 19.) * .35) * exp(-x * x * 60.);
-      vec3 c = mix(vec3(.2, .27, .55), vec3(.7, .56, .4), smoothstep(.3, .7, n)) * b * (.35 + 1.1 * (ns(d * 13. + 7.) * .6 + ns(d * 31.) * .4)) * (1. - .8 * lanes) * .16;
-      vec3 q = d * 520., i = floor(q); float h = hs(i); c += mix(vec3(1., .86, .7), vec3(.75, .86, 1.), hs(i + 5.)) * step(.9 - .14 * b, h) * smoothstep(.32, 0., length(fract(q) - .5)) * (.1 + .5 * b) * hs(i + 2.) * (1. - .6 * lanes);
-      gl_FragColor = vec4(c, 1.);`, { uBn: { value: new V(0.38, -0.86, -0.34).normalize() } }, { pre: 'uniform vec3 uBn;', p: { side: T.BackSide, blending: kit.ADD, depthWrite: false, fog: false } }));
-    band.renderOrder = -9.5; band.frustumCulled = false;
-  }
   // ---- moons in the sky over the start straight: Titan, huge in its orange haze, cratered Mimas, bright little Enceladus
   {
     const titan = kit.add(w.far, new T.SphereGeometry(520, 64, 40), kit.glowMat(w, `

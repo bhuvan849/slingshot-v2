@@ -83,8 +83,15 @@ let spare = null; const spares = () => { if (spare) return []; const s = createS
 // Start getting sector k's world ready ahead of time: built now, its shaders compiled in the background, and its
 // first draw done later by frame() at a quiet moment.
 function prepare(k, T = G.T, told) {
-  let w = worldCache.get(keyOf(k, T)); if (!w) { w = makeWorld(k, T); w.warm = post.warm(w, told, spares()).then(() => { w.warmed = true; }); }
+  let w = worldCache.get(keyOf(k, T)); if (!w) { w = makeWorld(k, T); w.warm = post.warm(w, told, [...spares(), ...(w.paint ? [new THREE.Mesh(BALL, w.paint.brush)] : [])]).then(() => paintSky(w)).then(() => { w.warmed = true; }); }
   w.used = now(); if (T === G.T) G.worlds[k] = w; return w;
+}
+const BALL = new THREE.SphereGeometry(10, 4, 3);
+// Paint the world's sky (world/sky.js) piece by piece, waiting for the graphics chip after each, so that what is on screen meanwhile keeps moving.
+async function paintSky(w) {
+  const gl = post.gl, c = gl.getContext(); while (w.paint && !w.gone) {
+    const t = now(); let more = true; for (let i = 0; i < 4 && more; i++) more = w.paint.next(gl); if (!more) break; const f = c.fenceSync(c.SYNC_GPU_COMMANDS_COMPLETE, 0); c.flush(); do await new Promise((r) => setTimeout(r, 4)); while (!w.gone && now() - t < 1500 && c.clientWaitSync(f, 0, 0) === c.TIMEOUT_EXPIRED); c.deleteSync(f);
+  }
 }
 function trimWorlds() { // keep the worlds this race is using; drop the stalest of the rest
   const live = new Set(G.worlds.filter(Boolean)), old = [...worldCache.values()].filter((w) => w !== G.world && w !== G.next).sort((a, b) => (live.has(a) - live.has(b)) || a.used - b.used);
@@ -236,7 +243,7 @@ function lampsTick(dt) {
     if (o.k === 'fire' && o.pts.length) { const me = G.focus.p.d; for (const go of [6, 40]) { let b = null, bd = 1e9; for (const f of o.pts) { const q = Math.abs(f.d - me - go); if (q < bd) { bd = q; b = f; } } if (b && bd < 60 && !W.includes(b)) { W.push(b); add(at(b.d, b.x, 1.6), new THREE.Color(F.c), 3.4 * beat, 27); } } }
     else if (o.k === 'tide') add(at(o.d, 0, 2.5), new THREE.Color(F.c), 2.4, 32); else if (o.k === 'well') add(at(o.d, o.x, 2), new THREE.Color(F.c), 1.5 * beat, 34); else if (o.k === 'ram') add(at(o.d + 3, o.x, 1.5), new THREE.Color(F.c), 1.1 * beat, 20);
     else if (o.k === 'comet' || o.k === 'drone') add(at(o.d, o.x, 2), new THREE.Color(o.k === 'drone' ? FORMS[2].c : '#8fdcff'), 2.4, 20); else if (o.k === 'worm') add(at(o.d, o.x, 4), new THREE.Color('#8f7bff'), 2, 24); }
-  LP.sort((a, b) => b.s - a.s); for (let i = 0; i < 4; i++) { const l = LP[i], P = U.uLmP.value[i], C = U.uLmC.value[i]; if (l) { P.set(l.p.x, l.p.y, l.p.z, 1 / (l.r * l.r)); C.set(l.c.r * l.k, l.c.g * l.k, l.c.b * l.k); } else { P.set(0, -1e5, 0, 1); C.set(0, 0, 0); } }
+  LP.sort((a, b) => b.s - a.s); U.uLmN.value = Math.min(4, LP.length); for (let i = 0; i < 4; i++) { const l = LP[i], P = U.uLmP.value[i], C = U.uLmC.value[i]; if (l) { P.set(l.p.x, l.p.y, l.p.z, 1 / (l.r * l.r)); C.set(l.c.r * l.k, l.c.g * l.k, l.c.b * l.k); } else { P.set(0, -1e5, 0, 1); C.set(0, 0, 0); } }
 }
 // Knocks leave marks: scorched paint and scrapes. Only for show; a ship flies the same however it looks.
 const hurt = (e, k) => { e.dmg = Math.min(1, (e.dmg || 0) + k); };
@@ -630,7 +637,8 @@ function frame() {
   { const l = G.arms?.lock, L = $('lock'), on = !!l && !cinema.kind && !G.done && G.mode === 'race' && !G.mis?.m.hold; if (on) { const q = l.p || l; G.T.pos(q.d + (l.p ? 0 : Math.max(0, G.focus.p.d - (G.arms.pd || 0))), G.sec, q.x, q.h + 0.4, P1); P1.project(cam); L.style.transform = `translate(${((P1.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - P1.y * 0.5) * innerHeight).toFixed(1)}px)`; } if (L.hidden === on) L.hidden = !on; }
   { const fill = G.world.fill; fill.position.copy(cam.position).addScaledVector(cam.up, 14); fill.target.position.copy(f?.pos || cam.position); }
   { // tell the road which ships are over it
-    const U = G.world.shipU; if (U) { const n = U.uShP.value.length, l = nearS; l.length = 0; for (const e of G.ents.values()) if (e.pos && !e.gone && e.p.sec === G.sec && e.ship?.o.visible && !(e.p.hyp > 0)) l.push(e); if (l.length > n) l.sort((a, b) => cam.position.distanceToSquared(a.pos) - cam.position.distanceToSquared(b.pos));
+    const U = G.world.shipU; if (U) { const n = U.uShP.value.length, l = nearS; l.length = 0; for (const e of G.ents.values()) if (e.pos && !e.gone && e.p.sec === G.sec && e.ship?.o.visible && !(e.p.hyp > 0)) l.push(e); if (l.length > Math.min(n, 4)) l.sort((a, b) => cam.position.distanceToSquared(a.pos) - cam.position.distanceToSquared(b.pos));
+      { const M = (post.movers ||= []); M.length = 0; for (const e of l) if (M.length < 4) { const b = e.ship.o.children[0]; b.userData.taaK = 1 + 0.35 * (e.ship.ultra.k || 0); M.push(b); } }
       const sd = G.world.sunDir; U.uShO.value.set(sd.x, 0, sd.z).multiplyScalar(Math.min(1.2, 0.5 / Math.max(0.3, sd.y)));
       for (let i = 0; i < n; i++) { const e = l[i], P = U.uShP.value[i], F = U.uShF.value[i]; if (!e) { P.set(0, -1e5, 0, 0); continue; } const p = e.p, lit = p.fall > 0 ? 0 : G.mode === 'race' ? clamp(p.vs / 110, 0.1, 1) * 0.24 + (p.boost > 0 ? 1.1 : 0) : 0.08; P.set(e.pos.x, e.pos.y, e.pos.z, Math.max(0, p.h)); const c = Math.cos(p.psi), s = Math.sin(p.psi); P2.copy(e.fwd); F.set(P2.x * c + e.rt.x * s, P2.y * c + e.rt.y * s, P2.z * c + e.rt.z * s, p.fly ? 0 : 1 + e.kind + (e.ship.ultra.k > 0.5 ? 8 : 0)); cK.set(p.ul > 0 ? FORMS[e.kind].c : p.boost > 0 ? '#ffa04a' : '#58c8ff').multiplyScalar(p.ul > 0 ? lit + 1.1 : lit); U.uShC.value[i].set(cK.r, cK.g, cK.b); } } }
   lampsTick(G.paused || cinema.frozen ? 0 : dt);
@@ -658,7 +666,7 @@ function frame() {
   send();
   let inset = null; if (G.rear && G.mode === 'race' && fp.hyp <= 0) { director.updateRear(ctx); const b = $('rear').getBoundingClientRect(); inset = { cam: director.rear, rect: [b.left + 3, b.top + 3, b.width - 6, b.height - 6] }; }
   // Paused, nothing moves: the last picture stays up and the graphics chip rests. (A new size or level draws it again.)
-  { const k = G.paused && G.mode === 'race' && !cinema.kind ? `${post.w}|${post.h}|${post.q}|${G.world.key}|${innerWidth}|${director.view}` : ''; if (k && k === G.still) { if (++G.stills > 4) return; } else { G.still = k; G.stills = 0; } }
+  { const k = G.paused && G.mode === 'race' && !cinema.kind ? `${post.w}|${post.h}|${post.q}|${G.world.key}|${innerWidth}|${director.view}` : ''; if (k && k === G.still) { if (++G.stills > 24) return; } else { G.still = k; G.stills = 0; } }
   const draw = () => post.render(G.world, director.lens, G.world.look.expo ?? 0.85, inset); draw(); cinema.shutter(draw); if (!cinema.kind) post.watch(raw);
 }
 

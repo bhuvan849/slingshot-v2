@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { clamp, lerp, smooth, noise2 } from '../util.js';
 import { cutGrid, lodOf } from './batch.js';
+import { paintedSky, paintedBody } from './sky.js';
 
 export const V = THREE.Vector3;
 export const C = (h) => new THREE.Color(h);
@@ -20,7 +21,7 @@ float hs(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y
 float ns(vec3 x){vec3 i=floor(x),f=x-i;f=f*f*(3.-2.*f);vec2 X=fract(vec2(i.x,i.x+1.)*.3183099+.1)*17.,Y=fract(vec2(i.y,i.y+1.)*.3183099+.1)*17.,Z=fract(vec2(i.z,i.z+1.)*.3183099+.1)*17.;vec4 P=X.xyxy*Y.xxyy,S=X.xyxy+Y.xxyy,c=mix(fract(P*Z.x*(S+Z.x)),fract(P*Z.y*(S+Z.y)),f.z);vec2 e=mix(c.xz,c.yw,f.x);return mix(e.x,e.y,f.y);}
 float fb(vec3 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(p);p=p*2.03+7.1;a*=.5;}return s;}`;
 
-// On a phone the picture is kept in 32 bits a pixel instead of 64: half as much to carry to and from its memory every pass, which is
+// The picture is kept in 32 bits a pixel instead of 64: half as much to carry to and from its memory every pass, which is
 // most of what limits it. That is a little coarse for a smooth sky, so there every pixel is nudged by less than one step, and the steps vanish.
 export const lean = { on: false, of(o) { if (!this.on) return o; const { texture: t } = o; t.internalFormat = 'R11F_G11F_B10F'; t.format = THREE.RGBFormat; return o; } };
 const NUDGE = () => (lean.on ? '\n{ vec3 k = max(gl_FragColor.rgb, vec3(1e-4)); gl_FragColor.rgb += exp2(floor(log2(k)) - vec3(6., 6., 5.)) * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .25); }' : '');
@@ -33,7 +34,13 @@ const FOG = `
     float lowAir = exp(-max(vWp.y - (uFogY - 14.), 0.) * uFogH * 1.8);
     float veil = 1. - exp(-fd * fogDensity * .35 * lowAir);
     ff = clamp(ff + veil * (1. - ff) * .22, 0., .92);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, ff); }
+    if (ff > .004) { // the air has the colour of the sky behind it, and shines where you look towards the sun
+      vec3 dv = (vWp - cameraPosition) / max(fd, .01); vec3 far = fogColor;
+      #ifdef USE_ENVMAP
+      far = mix(far, skyBox(skyAt(normalize(vec3(dv.x, max(dv.y, .015), dv.z))), 5.), .55 * uAirK);
+      #endif
+      float to = max(dot(dv, uAirD), 0.); far += uAirG * (to * to * to * .35 + pow(to, 12.) * .8);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, far, ff); } }
 #endif`;
 
 // The sky's light on a surface. three.js reads it from the blurred sky map with a page of sums for every pixel and up to
@@ -44,7 +51,7 @@ export const SKY_N = 64, SKY_T = 6, SKY_R = [1, 0.8, 2 / 3, 1.6 / 3, 0.4, 0.305]
 const SKY = `
 uniform sampler2D tSky;
 vec2 skyAt(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);vec2 q=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);return (q*.5+.5)*${(SKY_N - 1).toFixed(1)}+.5;}
-vec3 skyBox(vec2 p,float i){return texture2D(tSky,vec2((p.x+i*${SKY_N.toFixed(1)})/${(SKY_N * SKY_T).toFixed(1)},p.y/${SKY_N.toFixed(1)})).rgb;}
+vec3 skyBox(vec2 p,float i){return textureLod(tSky,vec2((p.x+i*${SKY_N.toFixed(1)})/${(SKY_N * SKY_T).toFixed(1)},p.y/${SKY_N.toFixed(1)}),0.).rgb;}
 `, SKYLIT = `
 #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
   iblIrradiance += PI * envMapIntensity * skyBox(skyAt(inverseTransformDirection(geometryNormal, viewMatrix)), 0.);
@@ -64,15 +71,17 @@ vec3 skyBox(vec2 p,float i){return texture2D(tSky,vec2((p.x+i*${SKY_N.toFixed(1)
 //   color:    may change diffuseColor.rgb          rough:  roughnessFactor      metal: metalnessFactor
 //   emissive: totalEmissiveRadiance                normal: normal (view space)  final: outgoingLight
 //   vert:     may move `transformed` (object space) before the world position is taken
+// (About every read of a picture below that stands inside an `if`: it names its level of detail, or how fast its place changes from pixel to
+// pixel, itself. A plain read has to work that out from the pixels next to it, and for that the graphics chip runs both sides of the `if`, always.)
 // Ground seen close up: two sizes of the same fine tile, gone by the distance where a pixel covers more than it.
 const GRAIN = `
-  { float gd = length(vWp - cameraPosition); grK = 1. - smoothstep(45., 150., gd); if (grK > .01) { vec4 g1 = texture2D(tGrain, vWp.xz * .31), g2 = texture2D(tGrain, vWp.zx * .067 + .37); grA.xy = (g1.xy - .5) * 1.1 + (g2.yx - .5) * 1.3; float gl = mix(1., (.45 + 1.1 * g1.b) * (.55 + .9 * g2.b), .75 * grK); diffuseColor.rgb *= gl; } }`;
+  { float gd = length(vWp - cameraPosition); vec4 gg = vec4(dFdx(vWp.xz), dFdy(vWp.xz)); grK = 1. - smoothstep(45., 150., gd); if (grK > .01) { vec4 g1 = textureGrad(tGrain, vWp.xz * .31, gg.xy * .31, gg.zw * .31), g2 = textureGrad(tGrain, vWp.zx * .067 + .37, gg.yx * .067, gg.wz * .067); grA.xy = (g1.xy - .5) * 1.1 + (g2.yx - .5) * 1.3; float gl = mix(1., (.45 + 1.1 * g1.b) * (.55 + .9 * g2.b), .75 * grK); diffuseColor.rgb *= gl; } }`;
 // The same for walls, rocks, trunks and machines: streaks and scuffs in the thing's own axes, so they stay put on what moves.
 const WEAR = `
-  { float wd = 1. - smoothstep(25., 85., length(vWp - cameraPosition)); if (wd > .01) { vec3 wa = abs(cross(dFdx(vOp), dFdy(vOp))); vec2 wq = wa.y > max(wa.x, wa.z) ? vOp.xz : wa.x > wa.z ? vOp.zy : vOp.xy; vec4 w1 = texture2D(tGrain, wq * .43), w2 = texture2D(tGrain, wq * vec2(.13, .061) + .21); diffuseColor.rgb *= 1. + ((w1.b - .5) * .55 + (w2.b - .5) * .7) * wd; } }`;
+  { float wd = 1. - smoothstep(18., 58., length(vWp - cameraPosition)); vec3 wx = dFdx(vOp), wy = dFdy(vOp); if (wd > .01) { vec3 wa = abs(cross(wx, wy)); vec2 wq = vOp.xy, wu = wx.xy, wv = wy.xy; if (wa.y > max(wa.x, wa.z)) { wq = vOp.xz; wu = wx.xz; wv = wy.xz; } else if (wa.x > wa.z) { wq = vOp.zy; wu = wx.zy; wv = wy.zy; } vec4 w1 = textureGrad(tGrain, wq * WQ, wu * WQ, wv * WQ), w2 = W2; diffuseColor.rgb *= 1. + ((w1.b - .5) * .55 + (w2.b - .5) * .7) * wd; } }`;
 // Light that comes and goes beside the road: a burning trail, a shock wave, a ship breaking up (main.js places them)
-export const LAMPS = 'uniform vec4 uLmP[4];uniform vec3 uLmC[4];vec3 lamps(vec3 p){vec3 c=vec3(0.);for(int i=0;i<4;i++){vec3 d=p-uLmP[i].xyz;float a=max(0.,1.-dot(d,d)*uLmP[i].w);c+=uLmC[i]*a*a;}return c;}\n';
-export const lampSet = () => ({ uLmP: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 1)) }, uLmC: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) } });
+export const LAMPS = 'uniform float uLmN;uniform vec4 uLmP[4];uniform vec3 uLmC[4];vec3 lamps(vec3 p){vec3 c=vec3(0.);if(uLmN>.5)for(int i=0;i<4;i++){vec3 d=p-uLmP[i].xyz;float a=max(0.,1.-dot(d,d)*uLmP[i].w);c+=uLmC[i]*a*a;}return c;}\n';
+export const lampSet = () => ({ uLmN: { value: 0 }, uLmP: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 1)) }, uLmC: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) } });
 export function surface(w, mat, o = {}) {
   const land = /^(terrain|mars-terrace)/.test(o.key || ''), fine = w.q > 0 && land ? grain() : null, worn = w.q > 0 && !land && !mat.transparent && !/^(deck|under|kerb|water|fringe|dress-(flag|drone))/.test(o.key || '') ? grain() : null, uniforms = { ...w.u, ...(fine || worn ? { tGrain: { value: fine || worn } } : {}), ...(w.lampU && (fine || worn) ? w.lampU : {}), ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
   mat.onBeforeCompile = (sh) => {
@@ -81,9 +90,9 @@ export function surface(w, mat, o = {}) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK;\n' : worn ? 'uniform sampler2D tGrain;\n' : ''}${fine || worn ? LAMPS : ''}${o.fpars || ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH, uAirK; uniform vec3 uRimL, uAirD, uAirG;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK;\n' : worn ? 'uniform sampler2D tGrain;\n' : ''}${fine || worn ? LAMPS : ''}${o.fpars || ''}`)
       .replace('#include <lights_fragment_maps>', SKYLIT)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : worn ? WEAR : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : worn ? WEAR.replace(/WQ/g, w.q > 1 ? '.43' : 'vec2(.27, .1)').replace('W2', w.q > 1 ? 'textureGrad(tGrain, wq * vec2(.13, .061) + .21, wu * vec2(.13, .061), wv * vec2(.13, .061))' : 'w1') : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Small local variation breaks up uniform highlights across rocks, ice,
         // metal and terrain while keeping each material's authored roughness.
@@ -145,13 +154,14 @@ export const add = (parent, geo, mat) => { const m = new THREE.Mesh(geo, mat); p
 
 // ------------------------------------------------------------------------------------------------ sky
 // look: { top, mid, hor, low, sun, sunDir, stars, neb, nebc, nebc2, haze, cloud, cloudc, aurora, aurc, aurc2, band }
-export function sky(w, l) {
+export function sky(w, l, o = {}) {
   const sun = new V(...l.sunDir).normalize();
   const u = {
     uTop: { value: C(l.top) }, uMid: { value: C(l.mid) }, uHor: { value: C(l.hor) }, uLow: { value: C(l.low) }, uSun: { value: sun }, uSunC: { value: C(l.sun) },
     uStars: { value: l.stars ?? 0 }, uNeb: { value: (l.neb ?? 0) * 2 }, uNebC: { value: C(l.nebc || '#000') }, uNebC2: { value: C(l.nebc2 || l.nebc || '#000') }, uHaze: { value: l.haze ?? 0.25 },
     uCloud: { value: l.cloud ?? 0 }, uCloudC: { value: C(l.cloudc || '#fff') }, uAur: { value: l.aurora ?? 0 }, uAurC: { value: C(l.aurc || '#3f9') }, uAurC2: { value: C(l.aurc2 || '#a5f') }, uBand: { value: l.band ?? 0 }, uDisc: { value: l.disc ?? 1 },
   };
+  if (!o.live) return paintedSky(w, l, u, { glowMat, add, lean });
   const dome = add(w.far, new THREE.SphereGeometry(7000, 48, 32), glowMat(w, `
     vec3 d=normalize(vW-cameraPosition);float y=d.y;
     vec3 c=mix(uHor,uMid,smoothstep(0.,.3,y));c=mix(c,uTop,smoothstep(.22,.85,y));c=mix(c,uLow,smoothstep(0.,-.35,y));
@@ -190,6 +200,7 @@ export function body(w, b) {
   const dir = new V(...b.dir).normalize(), sun = w.skyU.uSun.value, L = sun.clone().multiplyScalar(0.9).addScaledVector(dir, -0.75).normalize();
   const kind = b.k === 'ringed' ? 'gas' : b.k, uni = { uC: { value: C(b.c || '#b98a5a') }, uC2: { value: C(b.c2 || b.c || '#f0d8b0') }, uL: { value: L }, uHz: { value: b.haze ?? 0 }, uHor: w.skyU.uHor, uMid: w.skyU.uMid };
   const g = new THREE.Group(); g.position.copy(dir).multiplyScalar(5200); g.rotation.set(0.25, 0, b.tilt ?? 0.16); w.far.add(g);
+  if (kind !== 'star' && paintedBody(w, b, kind, g, uni, { glowMat, add })) return g;
   const m = add(g, new THREE.SphereGeometry(b.r, 64, 40), glowMat(w, `vec3 n=normalize(vO);${SURF[kind]}vec3 wn=normalize(vN),v=normalize(cameraPosition-vW);
     float day=${kind === 'star' ? '1.' : 'smoothstep(-.12,.5,dot(wn,uL))'};c*=.04+day;c+=rim*pow(clamp(1.-dot(wn,v),0.,1.),3.)*.6*day;${b.pale ? 'c=mix(uMid*1.12,c*.5+uMid*.62,day*.85);' : ''} // (a moon by day: its dark side is the blue of the sky)
     gl_FragColor=vec4(mix(c,uHor,${kind === 'star' ? '0.' : 'smoothstep(.25,-.05,normalize(vW-cameraPosition).y)*uHz'}),1.);`, uni, { pre: 'uniform vec3 uC,uC2,uL,uHor,uMid;uniform float uHz;', p: { depthWrite: false, fog: false } }));
@@ -423,7 +434,7 @@ export class Mirror {
 // shader snippet for a `final` hook: blends the mirror into a surface. k = strength, wob = distortion in world units
 // reflTap: one sample of the mirror, with very bright things (the sun's disc, lamps) pressed down to about three
 // times white. Without that, the blur below spreads a forty-times-white sun into a flat white blot with a hard edge.
-export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform vec3 uReflP,uReflN;uniform vec4 uReflB;uniform float uReflOn;float rfV=0.;vec3 reflTap(vec2 uv){vec3 c=clamp(texture2D(tRefl,clamp(uv,0.,1.)).rgb,0.,40.);float m=max(c.r,max(c.g,c.b));return m>1.5?c*((1.5+(m-1.5)/(1.+(m-1.5)*.6))/m):c;}';
+export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform vec3 uReflP,uReflN;uniform vec4 uReflB;uniform float uReflOn;float rfV=0.;vec3 reflTap(vec2 uv){vec3 c=clamp(textureLod(tRefl,clamp(uv,0.,1.),0.).rgb,0.,40.);float m=max(c.r,max(c.g,c.b));return m>1.5?c*((1.5+(m-1.5)/(1.+(m-1.5)*.6))/m):c;}';
 const glslNum = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? v.toFixed(1) : String(v)) : v); // 1 -> "1.0": a bare 1 is an int in GLSL
 // tall: how much longer than wide the blur is. Wet ground draws lights out into upright streaks; still water does not.
 // Afterwards rfV says how much of this point the mirror covered.
@@ -434,7 +445,7 @@ export const reflectGlsl = (k, wob, blur = 0.004, tall = 1, still = false) => `
     vec4 rq = uReflM * vec4(vWp + ${wob}, 1.);
     if (valid > .001 && rq.w > .001) { // outside the mirror's view the lookup is meaningless (and must never reach the bloom)
       vec3 vd = normalize(cameraPosition - vWp); float fr = pow(1. - clamp(dot(vd, normalize(vWn)), 0., 1.), 4.);
-      vec2 ruv = rq.xy / rq.w; ${still ? 'float ew = mix(.04, .34, smoothstep(.15, 2.2, dev)); vec2 e0 = (ruv - uReflB.xy) / ew, e1 = (uReflB.zw - ruv) / ew; e0 = clamp(e0, 0., 1.); e1 = clamp(e1, 0., 1.); float edge = e0.x * e1.x * e0.y * e1.y; edge *= edge * (3. - 2. * edge);' : 'float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);'}
+      vec2 ruv = rq.xy / rq.w; ${still ? 'float eo = 1. - smoothstep(.3, 2.2, dev); vec2 e0 = (ruv - uReflB.xy) / .34 + eo, e1 = (uReflB.zw - ruv) / .34 + eo; ruv = clamp(ruv, uReflB.xy, uReflB.zw); e0 = clamp(e0, 0., 1.); e1 = clamp(e1, 0., 1.); float edge = e0.x * e1.x * e0.y * e1.y; edge *= edge * (3. - 2. * edge);' : 'float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);'}
       vec2 rb = vec2(${blur.toFixed(4)}, ${(blur * tall).toFixed(4)}) * (.6 + 2.4 * (1. - fr)); // rougher (more spread) where you look straight down, sharp at a glancing angle
       float rj = ${still ? '0.' : 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * .6 - .3'}; // a different offset at each pixel turns a few taps into a smooth streak instead of separate copies
       vec3 rc = (reflTap(ruv + vec2(rb.x * rj, 0.)) * 1.5 + reflTap(ruv + vec2(rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(-rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv + vec2(0., rb.y * (1. + rj * .5))) * .6 + reflTap(ruv - vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv - vec2(0., rb.y * (1. + rj * .5))) * .6) / 6.7;

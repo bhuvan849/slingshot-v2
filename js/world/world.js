@@ -40,7 +40,7 @@ export class World {
     // bounded meshes, so rejecting a whole chunk is much cheaper than visiting its
     // instances in the renderer.
     this.viewProj = new THREE.Matrix4(); this.frustum = new THREE.Frustum(); this.bounds = new THREE.Sphere();
-    this.u = { uT: { value: 0 }, tSky: { value: null }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
+    this.u = { uT: { value: 0 }, tSky: { value: null }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uAirK: { value: l.airK ?? 1 }, uAirD: { value: new V(...l.sunDir).normalize() }, uAirG: { value: kit.C(l.sun).multiplyScalar(Math.min(1.1, (l.haze ?? 0.25) * 1.5) * Math.min(1, (l.fog || 0) * 6000)) }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
       c.lerp(new THREE.Color(0.35 * m, 0.55 * m, m), 0.5).multiplyScalar(0.075 / m); } // the thin light along every silhouette takes the colour of this world's horizon
     this.lampU = kit.lampSet(); // passing lights near the road (kit.js, LAMPS)
     this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
@@ -92,6 +92,7 @@ export class World {
   // (Taken from the world's own scene with everything else hidden, so that the sky is drawn by the very shaders the race
   // uses, and with one generator for all worlds: a new one each time would have its slow blur shader compiled again.)
   bake(gl) {
+    while (this.paint?.next(gl)); // (whatever is still to be painted of the sky)
     const out = this.scene.children.filter((o) => o !== this.far && !o.isLight && o.visible), sh = gl.shadowMap.needsUpdate; for (const o of out) o.visible = false; gl.shadowMap.needsUpdate = false; this.scene.matrixWorldAutoUpdate = true;
     this.far.position.set(0, 0, 0); this.env = sky(gl).fromScene(this.scene, 0.02, 1, 12000); for (const o of out) o.visible = true; gl.shadowMap.needsUpdate = sh; this.scene.environment = this.env.texture; this.table = foldSky(gl, this.env.texture); this.u.tSky.value = this.table.texture;
   }
@@ -145,14 +146,14 @@ export class World {
     for (const o of this.scene.children) { if (o.isLight || o.userData.keep) continue; if (on) { o.userData.was = o.visible; o.visible = false; } else if ('was' in o.userData) { o.visible = o.userData.was; delete o.userData.was; } }
   }
   // Ultra: reflections half as sharp again
-  fine(on) { if (this.q < 2) return; const k = on ? 1.5 : 1; this.deckMirror?.rt.setSize(1024 * k, 576 * k); this.deckMirror?.soft?.setSize(1024 * k, 576 * k); for (const m of this.mirrors) m.mir.rt.setSize(896 * k, 504 * k); }
+  fine(on) { if (this.q < 2) return; const k = on ? 1.5 : 1; this.deckMirror?.rt.setSize(768 * k, 432 * k); this.deckMirror?.soft?.setSize(768 * k, 432 * k); for (const m of this.mirrors) m.mir.rt.setSize(896 * k, 504 * k); }
   // change quality while running: mirrors and shadows switch on or off
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
   dispose() {
     this.stripU?.value?.dispose();
     for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
-    this.gone = true; this.env?.dispose(); this.table?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
+    this.gone = true; this.lut?.dispose(); this.paint?.box.dispose(); this.paint?.brush.dispose(); this.paint?.cards.forEach((c) => c.dispose()); this.env?.dispose(); this.table?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
   }
 }
 export { clamp };

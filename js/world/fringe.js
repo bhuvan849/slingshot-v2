@@ -66,7 +66,7 @@ function verge(w, taken, R) {
   return sides;
 }
 export function fringe(w, taken) {
-  const list = WHAT[w.id]; if (!list) return; const lp = w.loop, q = w.q, R = rng(911 + lp.N), P = new V(), fr = { R: new V(), T: new V(), U: new V() }, o0 = {}, thick = [0.4, 1, 1.4][q], far = [150, 230, 320][q], banks = VERGE[w.id] ? verge(w, taken, R) : null;
+  const list = WHAT[w.id]; if (!list) return; const lp = w.loop, q = w.q, R = rng(911 + lp.N), P = new V(), fr = { R: new V(), T: new V(), U: new V() }, o0 = {}, thick = [0.4, 0.8, 1.4][q], far = [130, 170, 320][q], banks = VERGE[w.id] ? verge(w, taken, R) : null;
   const spot = (s, side, off, up) => {
     const k = lp.sample(s, o0); if (!k.surf || lp.U[k.i].y < 0.75 || k.cs * k.w > 0.25) return null; let h = 0; if (!up) { const t = banks[side > 0 ? 1 : 0][k.i]; if (t < 0.55) return null; [off, h] = bank(s, side, t, 0.16 + off * 0.8); h -= 0.06; }
     lp.pos(s, side * (k.w + off), h, P, fr); if (up && (kit.toTrack(lp, P.x, P.z) < k.w + off * 0.75 - 0.5 || (off > 5 && taken(P.x, P.y, P.z, 0, 3)))) return null;

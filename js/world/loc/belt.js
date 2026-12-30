@@ -94,12 +94,12 @@ function buildSky(w, kit) {
   // The zodiacal band: sunlight on the dust of the plane the belt lies in, brightest toward the sun, with the far
   // rocks of the belt as a dusting of faint points along it.
   const pole = UP.clone().addScaledVector(sun, -UP.dot(sun)).normalize();
-  const band = kit.add(w.far, new THREE.SphereGeometry(6600, 32, 20), kit.glowMat(w, `vec3 d = normalize(vW - cameraPosition); float lat = dot(d, uPole), el = max(dot(d, uSun), 0.);
+  const band = new THREE.Mesh(new THREE.SphereGeometry(6600, 32, 20), kit.glowMat(w, `vec3 d = normalize(vW - cameraPosition); float lat = dot(d, uPole), el = max(dot(d, uSun), 0.);
     float glow = exp(-lat * lat * 34.) * (.3 + .7 * el * el * el) + exp(-lat * lat * 7.) * pow(el, 9.) * 1.6;
     vec3 q = d * 300., i = floor(q); float h = hs(i), speck = step(.992 - .012 * exp(-lat * lat * 30.), h) * smoothstep(.32, 0., length(fract(q) - .5)) * (.25 + hs(i + 5.));
     gl_FragColor = vec4(vec3(1., .9, .76) * glow * .055 + vec3(.95, .86, .76) * speck * exp(-lat * lat * 9.) * .9, 1.);`,
-    { uPole: { value: pole }, uSun: { value: sun } }, { pre: 'uniform vec3 uPole, uSun;', p: { side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false } }));
-  band.renderOrder = -9; band.frustumCulled = false;
+    { uPole: { value: pole }, uSun: { value: sun } }, { pre: 'uniform vec3 uPole, uSun;', p: { side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false, fog: false } }));
+  band.frustumCulled = false; w.paint.also.push(band);
 
   // Ceres: dark cratered rock, half lit, with the bright salt deposits of its crater floors
   const lit = sun.clone().addScaledVector(ceres, -0.25).normalize(), toUs = ceres.clone().negate(), east = sun.clone().addScaledVector(ceres, -sun.dot(ceres)).normalize(), north = new V3().crossVectors(toUs, east);

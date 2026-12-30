@@ -10,12 +10,37 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { NOISE, lean } from './world/kit.js';
 import { warmDepths } from './world/batch.js';
 import { warmSky } from './world/world.js';
+import { taaMat, Memory } from './taa.js';
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const mat = (uniforms, fragmentShader, p = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...p });
 const deep = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o }), buffer = (o) => lean.of(deep(o));
 // the most pixels each tier may draw, in millions: a big or very dense screen is drawn a little under its own resolution
-const BUDGET = [0.62, 0.86, 2.2], SCREEN = [1.5, 2.3, 3.7], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
+const BUDGET = [0.62, 0.74, 2.2], FEW = [0.38, 0.44, 0.74], HOLD = [0.5, 0.66, 1.15], SCREEN = [1.1, 1.3, 2.4], SAMPLES = [0, 2, 4], LEVELS = [4, 6, 7]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
+
+// The two colours a world's picture leans to, from the colours it already has: shadows to its deep sky (or against its light, where the sky is black), lights to its sun.
+function gradeOf(l) {
+  const pure = (h, k) => { const c = new THREE.Color(h), m = Math.max(c.r, c.g, c.b, 1e-4); c.multiplyScalar(1 / m); const g = (c.r + c.g + c.b) / 3; return new THREE.Color((c.r - g) * k, (c.g - g) * k, (c.b - g) * k); }, G = l.grade || {}, top = new THREE.Color(l.top);
+  return { k: G.k ?? (top.r + top.g + top.b < 0.02 ? 0.2 : 0.32), v: G.v ?? 0.2, dark: pure(G.dark || (top.r + top.g + top.b < 0.02 ? '#1c3a66' : l.top), G.dk ?? 0.055), lite: pure(G.lite || l.sun, G.lk ?? 0.07) };
+}
+
+// Every colour a pixel can have, already put through the film curve, the screen's curve and the grade: a little more contrast,
+// the dark parts leaning to one colour of this world and the bright ones to another, dull colours lifted more than strong ones.
+function lutOf(g, expo) {
+  const N = 32, d = new Uint16Array(N * N * N * 4), half = THREE.DataUtils.toHalfFloat, fit = (v) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081), cl = (v) => Math.min(1, Math.max(0, v)), c = [0, 0, 0]; let o = 0;
+  for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const a = (x / (N - 1)) ** 2, b = (y / (N - 1)) ** 2, e = (z / (N - 1)) ** 2, k = (Math.min(60, 1 / Math.max(1e-3, 1 - Math.max(a, b, e))) * expo) / 0.6, R = a * k, G = b * k, B = e * k;
+    const r = fit(0.59719 * R + 0.35458 * G + 0.04823 * B), s = fit(0.076 * R + 0.90834 * G + 0.01566 * B), t = fit(0.0284 * R + 0.13383 * G + 0.83777 * B);
+    c[0] = cl(1.60475 * r - 0.53108 * s - 0.07367 * t); c[1] = cl(-0.10208 * r + 1.10813 * s - 0.00605 * t); c[2] = cl(-0.00327 * r - 0.07276 * s + 1.07602 * t);
+    for (let i = 0; i < 3; i++) { const v = c[i] <= 0.0031308 ? c[i] * 12.92 : 1.055 * c[i] ** (1 / 2.4) - 0.055; c[i] = v + (v * v * (3 - 2 * v) - v) * g.k; }
+    const l = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2], q = 1 + g.v * (1 - Math.max(...c) + Math.min(...c)), w = (1 - l) ** 2 * cl((l + 0.03) / 0.16), D = [g.dark.r, g.dark.g, g.dark.b], L = [g.lite.r, g.lite.g, g.lite.b];
+    for (let i = 0; i < 3; i++) d[o++] = half(cl(l + (c[i] + D[i] * w + L[i] * l * l - l) * q)); d[o++] = 15360;
+  }
+  const t = new THREE.Data3DTexture(d, N, N, N); t.type = THREE.HalfFloatType; t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+}
+
+// The same for three.js's own shadows: sixteen reads for every lit pixel, wherever it is, become reads only where there can be a shadow.
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace('texture2D( depths, uv )', 'textureLod( depths, uv, 0. )').replace('texture2D( shadow, uv )', 'textureLod( shadow, uv, 0. )');
 
 export class Post {
   constructor(canvas, cam, touch) {
@@ -23,7 +48,7 @@ export class Post {
     // needs neither transparency (the browser would blend the whole page every frame) nor depth.
     const context = canvas.getContext('webgl2', { alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'high-performance' }) || undefined;
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
-    { const c = gl.getContext(); lean.on = touch && gl.extensions.has('EXT_color_buffer_float') && Math.max(0, ...c.getInternalformatParameter(c.RENDERBUFFER, c.R11F_G11F_B10F, c.SAMPLES)) >= 2; }
+    { const c = gl.getContext(); lean.on = gl.extensions.has('EXT_color_buffer_float') && (!touch || Math.max(0, ...c.getInternalformatParameter(c.RENDERBUFFER, c.R11F_G11F_B10F, c.SAMPLES)) >= 2); }
     // At the rim of a triangle the smoothing of edges asks for colours a hair outside it, where something that runs from
     // 0 to 1 can come out just under 0. A power or a root of that is no number at all, and shows as a string of black
     // dots along the edge (on real graphics chips; the software one hides it). So in every shader both start from 0.
@@ -40,7 +65,12 @@ export class Post {
     // weighs each tap by how dark it is, so one stray hot pixel cannot flicker the whole glow.
     this.part = new THREE.Vector2(1, 1); this.edge = new THREE.Vector2(1, 1); this.s = 1; this.top = 1; // how much of its buffer the picture fills
     this.first = mat({ t: { value: null }, uPx: { value: this.texel }, uS: { value: this.part }, uE: { value: this.edge } }, `uniform sampler2D t;uniform vec2 uPx,uS,uE;varying vec2 vUv;
-      vec3 tap(vec2 o){vec3 c=min(texture2D(t,min(vUv+o*uPx,uE)*uS).rgb,vec3(24.));float l=max(c.r,max(c.g,c.b));float s=clamp(l-.7,0.,.6);s=s*s/1.2;c*=max(s,l-1.)/max(l,1e-4);return c;}
+      #ifdef TAA
+      vec3 at(vec2 u){vec3 c=texture2D(t,u).rgb;c=min(c*c,vec3(.96));return c/(1.-max(c.r,max(c.g,c.b)));}
+      #else
+      vec3 at(vec2 u){return texture2D(t,min(u,uE)*uS).rgb;}
+      #endif
+      vec3 tap(vec2 o){vec3 c=min(at(vUv+o*uPx),vec3(24.));float l=max(c.r,max(c.g,c.b));float s=clamp(l-.7,0.,.6);s=s*s/1.2;c*=max(s,l-1.)/max(l,1e-4);return c;}
       void main(){vec4 s=vec4(0.);for(int i=0;i<4;i++){vec3 c=tap(vec2(i<2?-1.:1.,(i==0||i==2)?-1.:1.));float w=1./(1.+max(c.r,max(c.g,c.b)));s+=vec4(c*w,w);}gl_FragColor=vec4(s.rgb/s.w,1.);}`);
     this.down = mat({ t: { value: null }, uPx: { value: this.texel } }, `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;
       void main(){vec3 c=texture2D(t,vUv).rgb*4.;c+=texture2D(t,vUv+uPx*vec2(-1.)).rgb+texture2D(t,vUv+uPx*vec2(1.)).rgb+texture2D(t,vUv+uPx*vec2(1.,-1.)).rgb+texture2D(t,vUv+uPx*vec2(-1.,1.)).rgb;gl_FragColor=vec4(c/8.,1.);}`);
@@ -53,23 +83,40 @@ export class Post {
     this.rays = mat({ t: { value: null }, uSun: { value: new THREE.Vector2() }, uK: { value: 0 } }, `uniform sampler2D t;uniform vec2 uSun;uniform float uK;varying vec2 vUv;
       void main(){vec2 d=(uSun-vUv)/20.;float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);vec2 p=vUv+d*j;vec3 c=vec3(0.);float w=1.;for(int i=0;i<18;i++){c+=min(texture2D(t,p).rgb,vec3(3.))*w;w*=.93;p+=d;}
         gl_FragColor=vec4(c*uK*.075*smoothstep(1.1,.1,length((vUv-uSun)*vec2(1.5,1.))),1.);}`);
-    // Contact shadow (Medium on a computer, High and Ultra): how shut in each spot is by what stands close to it, found from the depth of the
+    // Contact shadow (High and Ultra): how shut in each spot is by what stands close to it, found from the depth of the
     // picture alone. A few samples on a spiral within two metres of the spot, at half size, then smoothed.
     this.aoM = mat({ tD: { value: null }, uP: { value: new THREE.Vector4() }, uR: { value: new THREE.Vector2() }, uPx: { value: this.texel }, uS: { value: this.part }, uE: { value: this.edge } }, `uniform sampler2D tD;uniform vec4 uP;uniform vec2 uR,uPx,uS,uE;varying vec2 vUv;
-      float zAt(vec2 u){return uP.x/(uP.y-texture2D(tD,min(u,uE)*uS).r);} // metres in front of the eye
+      float zAt(vec2 u){return uP.x/(uP.y-textureLod(tD,min(u,uE)*uS,0.).r);} // metres in front of the eye
       vec3 at(vec2 u){u=(floor(u/uPx)+.5)*uPx;float z=zAt(u);return vec3((u*2.-1.)*uP.zw*z,-z);}
-      void main(){vec3 p=at(vUv);float z=-p.z;if(z>240.){gl_FragColor=vec4(1.,min(z,2000.),0.,1.);return;}
+      void main(){vec3 p=at(vUv);float z=-p.z;if(z>FAR){gl_FragColor=vec4(1.,min(z,2000.),0.,1.);return;}
         vec3 a=at(vUv+vec2(uPx.x,0.))-p,b=p-at(vUv-vec2(uPx.x,0.)),c=at(vUv+vec2(0.,uPx.y))-p,d=p-at(vUv-vec2(0.,uPx.y));vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
         float an=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2832,o=0.;vec2 r=min(uR/z,vec2(.09));
         for(int i=0;i<N;i++){float k=(float(i)+.5)/float(N);vec2 u=vUv+vec2(cos(an),sin(an))*r*sqrt(k);an+=2.39996;vec3 v=at(u)-p;float l2=dot(v,v),h=dot(v,n)-.012*z*.1-.03;o+=max(h,0.)/(l2+.12)*smoothstep(11.,2.5,l2);}
-        gl_FragColor=vec4(clamp(1.-o*(3.78/float(N))*smoothstep(240.,120.,z),0.,1.),z,0.,1.);}`, { defines: { N: 9 } });
+        gl_FragColor=vec4(clamp(1.-o*(3.78/float(N))*smoothstep(FAR,FAR*.5,z),0.,1.),z,0.,1.);}`, { defines: { N: 9, FAR: '240.' } });
     this.aoB = mat({ t: { value: null }, uPx: { value: this.texel } }, `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;void main(){vec2 c=texture2D(t,vUv).rg;float s=0.,w=0.;for(int y=-2;y<2;y++)for(int x=-2;x<2;x++){vec2 q=texture2D(t,vUv+(vec2(x,y)+.5)*uPx).rg;float k=max(0.,1.-abs(q.g-c.g)/(.05*c.g+.2));s+=q.r*k;w+=k;}gl_FragColor=vec4(w>.01?s/w:c.r,0.,0.,1.);}`);
     this.copy = mat({ t: { value: null }, toneMappingExposure: { value: 1 } }, `uniform sampler2D t;varying vec2 vUv;
       #include <tonemapping_pars_fragment>
       void main(){gl_FragColor=linearToOutputTexel(vec4(ACESFilmicToneMapping(texture2D(t,vUv).rgb),1.));}`);
-    this.fin = mat({ tAO: { value: null }, uAO: { value: 0 }, uPx: { value: new THREE.Vector2() }, uWet: { value: 0 }, uWetC: { value: new THREE.Vector4() }, uAA: { value: 1 }, uSharp: { value: 0 }, t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() }, uS: { value: this.part }, uE: { value: this.edge } }, `
-      uniform vec4 uHeat,uWetC;uniform sampler2D tAO;uniform float uAO,uWet,uAA,uSharp;uniform vec2 uPx,uS,uE;uniform sampler2D t,tGlow,tRays;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
-      vec4 tx(vec2 u){return texture2D(t,clamp(u,vec2(0.),uE)*uS);} // (the picture may fill only part of its buffer: see ease())
+    // What a camera's glass does with strong light: bright things draw a thin streak across the picture, and the sun, while nothing
+    // stands in front of it, throws a star of rays and a line of pale spots through the middle. Added to the glow at its small size.
+    this.glass = mat({ t: { value: null }, uPx: { value: new THREE.Vector2() }, uSun: { value: new THREE.Vector3() }, uC: { value: new THREE.Color() }, uA: { value: 1 }, uK: { value: 0 } }, `uniform sampler2D t;uniform vec2 uPx;uniform vec3 uSun,uC;uniform float uA,uK;varying vec2 vUv;
+      float ns1(float x){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(fract(sin(i*91.7)*473.5),fract(sin((i+1.)*91.7)*473.5),f);}
+      void main(){vec3 c=vec3(0.);for(int i=-7;i<=7;i++){float x=float(i);vec3 s=texture2D(t,vUv+vec2(x*2.6*uPx.x,0.)).rgb;c+=max(s-.55,0.)*exp(-abs(x)*.3);}c*=vec3(.5,.72,1.1)*.055;
+        if(uSun.z>.01){vec2 a=vec2(uA,1.),s=(uSun.xy-.5)*a,p=(vUv-.5)*a,q=p-s;float see=0.;for(int i=0;i<5;i++){vec2 o=i==0?vec2(0.):vec2(i<3?-1.:1.,(i==1||i==3)?-1.:1.)*1.5;see+=dot(texture2D(t,uSun.xy+o*uPx).rgb,vec3(.33));}see=clamp(see*.22,0.,1.)*uSun.z;
+          float r=length(q),an=atan(q.y,q.x);c+=uC*see*(pow(ns1(an*7.+3.)*ns1(an*17.),1.6)*exp(-r*5.2)*1.5+exp(-r*13.)*.9+exp(-abs(q.y)*110.)*exp(-abs(q.x)*3.2)*.8);
+          float off=1.-smoothstep(.0,.9,length(s)*.7);
+          for(int i=0;i<5;i++){float k=i==0?-.42:i==1?-.78:i==2?.38:i==3?-1.25:-.16,R=i==0?.055:i==1?.12:i==2?.034:i==3?.19:.022;float d=length(p-s*k)/R;vec3 h=i==0?vec3(.5,.9,1.):i==1?vec3(.9,.6,1.):i==2?vec3(1.,.8,.5):i==3?vec3(.45,.7,1.):vec3(.7,1.,.75);c+=uC*h*see*(smoothstep(1.,.86,d)*(.35+.65*d*d))*.075*(i==3?.5:1.);}
+          float hr=length(p+s*.55);c+=vec3(smoothstep(.05,0.,abs(hr-.5)),smoothstep(.05,0.,abs(hr-.52)),smoothstep(.05,0.,abs(hr-.54)))*uC*see*.03; }
+        gl_FragColor=vec4(c*uK,1.);}`, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+    // (Every picture here is read with a fixed level of detail. A plain read inside a branch makes the graphics chip work out both sides of it, always.)
+    this.fin = mat({ tLut: { value: null }, tAO: { value: null }, uAO: { value: 0 }, uPx: { value: new THREE.Vector2() }, uWet: { value: 0 }, uWetC: { value: new THREE.Vector4() }, uAA: { value: 1 }, uSharp: { value: 0 }, t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() }, uS: { value: this.part }, uE: { value: this.edge } }, `
+      uniform vec4 uHeat,uWetC;uniform sampler2D tAO;uniform float uAO,uWet,uAA,uSharp;uniform vec2 uPx,uS,uE;uniform sampler2D t,tGlow,tRays;uniform highp sampler3D tLut;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
+      #ifdef TAA
+      vec4 tx(vec2 u){vec3 c=textureLod(t,u,0.).rgb;c=min(c*c,vec3(.984));return vec4(c/(1.-max(c.r,max(c.g,c.b))),1.);}
+      #else
+      vec4 tx(vec2 u){return textureLod(t,clamp(u,vec2(0.),uE)*uS,0.);}
+      #endif
+      // (the picture may fill only part of its buffer: see ease())
       #include <tonemapping_pars_fragment>
       float hsh(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
       float vno(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y);}
@@ -92,8 +139,13 @@ export class Post {
         float amt=uBlur*.115*smoothstep(.16,.95,r)*keep;vec2 f=d*uCA*.016*smoothstep(.25,1.,r);vec3 c;
         #if TAPS > 1
         // (inside a quarter of the height from the centre f is nothing, so one look does for all three colours)
+        #if TAPS < 7
+        // (one look per step: the first steps count more for one colour and the last ones for another, which draws the same coloured fringe as three looks each)
+        if(amt>.0006){c=vec3(0.);vec3 w=vec3(0.);for(int i=0;i<TAPS+1;i++){float k=(float(i)+j)/float(TAPS+1);vec3 e=vec3(1.35-.7*k,1.,.65+.7*k);c+=min(tx(at-d*amt*k+f*(2.*k-1.)).rgb,vec3(12.))*e;w+=e;}c/=w;}
+        #else
         if(amt>.0006&&r<=.25){c=vec3(0.);for(int i=0;i<TAPS;i++)c+=min(tx(at-d*amt*(float(i)+j)/float(TAPS)).rgb,vec3(12.));c/=float(TAPS);}
         else if(amt>.0006){c=vec3(0.);for(int i=0;i<TAPS;i++){float k=(float(i)+j)/float(TAPS);vec2 uv=at-d*amt*k;c+=min(vec3(tx(uv-f).r,tx(uv).g,tx(uv+f).b),vec3(12.));}c/=float(TAPS);}
+        #endif
         else if(r<=.25)c=tx(at).rgb;
         else c=vec3(tx(at-f).r,tx(at).g,tx(at+f).b);
         #else
@@ -101,22 +153,29 @@ export class Post {
         #endif
         // thin bright lines, far rails above all, crawl from one frame to the next. Where neighbours differ sharply the
         // spot is averaged along the edge, weighing each by how dark it is, so one hot pixel cannot sparkle.
+        #ifdef TAA
+        if(amt<.004){vec3 n1=textureLod(t,at+vec2(uPx.x,0.),0.).rgb,n2=textureLod(t,at-vec2(uPx.x,0.),0.).rgb,n3=textureLod(t,at+vec2(0.,uPx.y),0.).rgb,n4=textureLod(t,at-vec2(0.,uPx.y),0.).rgb,n0=sqrt(c/(1.+max(c.r,max(c.g,c.b))));
+          vec3 lo=min(min(n1,n2),min(n3,n4)),hi=max(max(n1,n2),max(n3,n4));vec3 room=min(lo,1.-hi)/max(hi,1e-3);float k=-uSharp*clamp(sqrt(min(room.r,min(room.g,room.b))),0.,1.)*smoothstep(.004,.001,amt); // sharpened by as much as fits between the darkest and the brightest neighbour
+          vec3 s=max((n0+k*(n1+n2+n3+n4))/(1.+4.*k),0.);s=clamp(s,lo*.88,hi*1.07+.01);s=min(s*s,vec3(.984));c=s/(1.-max(s.r,max(s.g,s.b)));}
+        #else
         if(uAA>.5&&amt<.004){vec3 n1=tx(at+uPx*vec2(-1.,-1.)).rgb,n2=tx(at+uPx*vec2(1.,-1.)).rgb,n3=tx(at+uPx*vec2(-1.,1.)).rgb,n4=tx(at+uPx).rgb;const vec3 W=vec3(.3,.59,.11);
           float l1=dot(n1,W),l2=dot(n2,W),l3=dot(n3,W),l4=dot(n4,W),l0=dot(c,W);l1/=1.+l1;l2/=1.+l2;l3/=1.+l3;l4/=1.+l4;l0/=1.+l0;float lo=min(l0,min(min(l1,l2),min(l3,l4))),hi=max(l0,max(max(l1,l2),max(l3,l4)));
           if(hi-lo>max(.045,hi*.11)){vec2 g=vec2((l3+l4)-(l1+l2),(l1+l3)-(l2+l4));g=clamp(g/(min(abs(g.x),abs(g.y))+max((l1+l2+l3+l4)*.03,.008)),-4.,4.)*uPx;vec3 a1=tx(at+g*.17).rgb,a2=tx(at-g*.17).rgb,b1=tx(at+g*.5).rgb,b2=tx(at-g*.5).rgb;
             float w1=1./(1.+dot(a1,W)),w2=1./(1.+dot(a2,W)),w3=1./(1.+dot(b1,W)),w4=1./(1.+dot(b2,W));vec3 A=(a1*w1+a2*w2)/(w1+w2),B=(a1*w1+a2*w2+b1*w3+b2*w4)/(w1+w2+w3+w4);float lb=dot(B,W);lb/=1.+lb;c=mix(c,lb<lo||lb>hi?A:B,smoothstep(.004,.002,amt));}
           else if(uSharp>.01)c*=1.+clamp((l0-(l1+l2+l3+l4)*.25)*uSharp/max(l0,.06),-.25,.25);} // drawn at less than the screen's own sharpness: fine detail is lifted to make up for it (edges are left to the lines above)
+        #endif
         #if RAYS > 0
-        if(uAO>.01){float s=texture2D(tAO,vUv).r,l=dot(c,vec3(.2126,.7152,.0722));c*=mix(1.,mix(s,1.,smoothstep(.55,1.6,l)),uAO);}
+        if(uAO>.01){float s=textureLod(tAO,vUv,0.).r,l=dot(c,vec3(.2126,.7152,.0722));c*=mix(1.,mix(s,1.,smoothstep(.55,1.6,l)),uAO);}
         #endif
         c=mix(c,uWetC.rgb,grit*uWetC.a*.75);c+=grit*(1.-uWetC.a)*.05;
-        c+=texture2D(tGlow,vUv).rgb*uGlow;
+        c+=textureLod(tGlow,vUv,0.).rgb*uGlow;
         #if RAYS > 0
-        c+=texture2D(tRays,vUv).rgb*uRays;
+        c+=textureLod(tRays,vUv,0.).rgb*uRays;
         #endif
         float l=dot(c,vec3(.2126,.7152,.0722));c=max(mix(vec3(l),c,uSat),0.);c=mix(c,c*vec3(1.2,.62,.66)+vec3(.04,0.,.01),uTint*.45);
         vec2 v=vUv-.5;c*=1.-uVig*smoothstep(.2,1.05,dot(v,v)*2.6);c+=vec3(1.,.98,.95)*uFlash*3.;
-        c=ACESFilmicToneMapping(c);c=mix(pow(c,vec3(.41666))*1.055-.055,c*12.92,vec3(lessThanEqual(c,vec3(.0031308))));
+        // the film curve, the screen's own curve and this world's grade, all looked up at once in a small cube of colours (lutOf)
+        c/=1.+max(c.r,max(c.g,c.b));c=textureLod(tLut,sqrt(c)*(31./32.)+.5/32.,0.).rgb;
         gl_FragColor=vec4(c+(j-.5)/255.,1.);}`, { defines: { TAPS: 8, RAYS: 1 } });
     // Enlarging: find which way the edge at this spot runs from the twelve pixels round it, and blend along that way with a
     // kernel that is long along the edge and short across it. Flat places need none of that and take one look.
@@ -125,35 +184,38 @@ export class Post {
       vec3 A;float W;void K(vec2 o,vec2 d,vec2 l,float lob,vec3 c){vec2 v=vec2(dot(o,d),dot(o,vec2(-d.y,d.x)))*l;float r=min(dot(v,v),1./lob);float a=.4*r-1.,b=lob*r-1.;float w=(1.5625*a*a-.5625)*b*b;A+=c*w;W+=w;}
       void main(){vec2 p=vUv*uZ.xy-.5,f=fract(p);ivec2 i=ivec2(floor(p));vec3 F=P(i),G=P(i+ivec2(1,0)),J=P(i+ivec2(0,1)),M=P(i+ivec2(1,1));float lf=L(F),lg=L(G),lj=L(J),lm=L(M);
         float hi=max(max(lf,lg),max(lj,lm)),lo=min(min(lf,lg),min(lj,lm));vec3 flatC=mix(mix(F,G,f.x),mix(J,M,f.x),f.y);
+        if(hi-lo<.03){gl_FragColor=vec4(flatC,1.);}else{
         vec3 B=P(i+ivec2(0,-1)),C=P(i+ivec2(1,-1)),E=P(i+ivec2(-1,0)),H=P(i+ivec2(2,0)),I=P(i+ivec2(-1,1)),N=P(i+ivec2(2,1)),O=P(i+ivec2(0,2)),Q=P(i+ivec2(1,2));
-        if(hi-lo<.03){gl_FragColor=vec4(flatC,1.);return;}
         float lb=L(B),lc=L(C),le=L(E),lh=L(H),li=L(I),ln=L(N),lo2=L(O),lq=L(Q);
         vec2 g=vec2(mix(mix(lg-le,lh-lf,f.x),mix(lm-li,ln-lj,f.x),f.y),mix(mix(lj-lb,lm-lc,f.x),mix(lo2-lf,lq-lg,f.x),f.y));float gl=length(g);vec2 d=gl>1e-3?g/gl:vec2(1.,0.);
         float e=clamp(gl/(hi-lo+.06)*.62,0.,1.);e*=e;float st=1./max(abs(d.x),abs(d.y));vec2 l=vec2(1.+(st-1.)*e,1.-.5*e);float lob=.5+(.21-.5)*e;A=vec3(0.);W=0.;
         K(vec2(0.,-1.)-f,d,l,lob,B);K(vec2(1.,-1.)-f,d,l,lob,C);K(vec2(-1.,0.)-f,d,l,lob,E);K(-f,d,l,lob,F);K(vec2(1.,0.)-f,d,l,lob,G);K(vec2(2.,0.)-f,d,l,lob,H);
         K(vec2(-1.,1.)-f,d,l,lob,I);K(vec2(0.,1.)-f,d,l,lob,J);K(vec2(1.,1.)-f,d,l,lob,M);K(vec2(2.,1.)-f,d,l,lob,N);K(vec2(0.,2.)-f,d,l,lob,O);K(vec2(1.,2.)-f,d,l,lob,Q);
-        vec3 c=A/W;vec3 ring=(B+C+E+H+I+N+O+Q)*.125,mn=min(min(F,G),min(J,M)),mx=max(max(F,G),max(J,M));c=clamp(c+(c-ring)*uSh*(1.-.5*e),mn-(mx-mn)*.12*uSh,mx+(mx-mn)*.12*uSh);gl_FragColor=vec4(c,1.);}`);
+        vec3 c=A/W;vec3 ring=(B+C+E+H+I+N+O+Q)*.125,mn=min(min(F,G),min(J,M)),mx=max(max(F,G),max(J,M));c=clamp(c+(c-ring)*uSh*(1.-.5*e),mn-(mx-mn)*.12*uSh,mx+(mx-mn)*.12*uSh);gl_FragColor=vec4(c,1.);}}`);
     this.flat = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }); // the finished picture before it is enlarged
+    this.taaM = taaMat(mat); this.mem = null; this.one = new THREE.Vector2(1, 1);
     this.build();
   }
   // Is the picture drawn smaller than the screen this frame?
-  get small() { return !this.sharp && (this.s < 0.999 || this.w < this.gl.domElement.width * 0.97); }
+  get small() { if (this.mem) return this.mem.a.width < this.gl.domElement.width * 0.97; return !this.sharp && (this.s < 0.999 || this.w < this.gl.domElement.width * 0.97); }
   build() {
+    // On a computer the picture is gathered over several frames (taa.js). On a phone each pixel's few samples cost next to nothing and moving a full-size picture about costs a lot, so there edges are smoothed the plain way.
+    const mem = !this.touch && this.gl.extensions.has('EXT_color_buffer_float'); this.mem?.dispose(); this.mem = mem ? new Memory(this.taaM, () => { const t = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: 'UNSIGNED_INT_2_10_10_10_REV' }); t.texture.internalFormat = 'RGB10_A2'; return t; }) : null;
     this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.aoA?.dispose(); this.aoC?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
-    this.rt = buffer({ depthBuffer: true, samples: SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: this.q > 1 || (this.q === 1 && !this.touch) }); // (only the contact shadow looks at the depth afterwards; on a phone that would cost too much below High)
-    if (this.q > 1 || (this.q === 1 && !this.touch)) { const n = this.q > 1 ? 9 : 6; if (this.aoM.defines.N !== n) { this.aoM.defines.N = n; this.aoM.needsUpdate = true; } this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = deep({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = deep(); } else this.aoA = this.aoC = null;
+    this.rt = buffer({ depthBuffer: true, samples: mem ? 0 : SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: mem || this.q > 1 }); // (only the contact shadow looks at the depth afterwards; on a phone that would cost too much below High)
+    if (mem || this.q > 1) this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); if (this.q > 1) { const n = 9; if (this.aoM.defines.N !== n) { this.aoM.defines.N = n; this.aoM.defines.FAR = '240.'; this.aoM.needsUpdate = true; } this.aoA = deep({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = deep(); } else this.aoA = this.aoC = null;
     this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 0 ? buffer() : null;
-    this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 0 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
+    this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 0 ? 1 : 0, ...(mem ? { TAA: 1 } : {}) }; this.fin.needsUpdate = true; if (mem) { this.taaM.defines = this.q > 1 ? { FULL: 1 } : {}; this.taaM.needsUpdate = true; } this.first.defines = mem ? { TAA: 1 } : {}; this.first.needsUpdate = true; for (const m of [this.fin, this.first]) { m.uniforms.uS.value = mem ? this.one : this.part; m.uniforms.uE.value = mem ? this.one : this.edge; } this.size();
   }
   size() {
-    const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
-    const own = Math.min(devicePixelRatio || 1, 2), out = this.sharp || this.ultra ? this.ratio : Math.max(this.ratio, Math.min(own, Math.sqrt((SCREEN[this.q] * 1e6) / (w * h)))); this.gl.setPixelRatio(out); this.gl.setSize(w, h, false); let a = Math.min(this.gl.domElement.width, Math.floor(w * this.ratio)), b = Math.min(this.gl.domElement.height, Math.floor(h * this.ratio)); this.rt.setSize(a, b); this.flat.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.w = a; this.h = b;
+    const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? (this.mem ? 2.6 : 8.3) : (this.mem ? FEW : BUDGET)[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
+    const own = Math.min(devicePixelRatio || 1, 2), out = this.sharp || (this.ultra && !this.mem) ? this.ratio : this.ultra ? own : Math.max(this.ratio, Math.min(own, Math.sqrt((SCREEN[this.q] * 1e6) / (w * h)))); this.gl.setPixelRatio(out); this.gl.setSize(w, h, false); let a = Math.min(this.gl.domElement.width, Math.floor(w * this.ratio)), b = Math.min(this.gl.domElement.height, Math.floor(h * this.ratio)); this.rt.setSize(a, b); this.flat.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.w = a; this.h = b; if (this.mem) { const W = this.gl.domElement.width, H = this.gl.domElement.height, k = this.sharp || this.ultra ? 1 : Math.max(a / W, Math.min(1, Math.sqrt((HOLD[this.q] * 1e6) / (W * H)))), mw = Math.round(W * k), mh = Math.round(H * k); this.mem.size(mw, mh); this.flat.setSize(mw, mh); this.mem.len = Math.max(8, Math.min(32, Math.round((8 * mw * mh) / (a * b)))); a = mw; b = mh; }
     if (this.q < 2) { a >>= 1; b >>= 1; } this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
   // Draw the picture into part of its buffer: fewer pixels at once, with nothing to rebuild and no hitch. The last pass
   // stretches it back over the screen and lifts the fine detail to make up for it.
-  ease(k) { this.s = k; const w = this.rt.width, h = this.rt.height, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k)), v = this.rt; v.viewport.set(0, 0, a, b); v.scissor.set(0, 0, a, b); v.scissorTest = a < w || b < h; this.part.set(a / w, b / h); this.edge.set(1 - 0.5 / a, 1 - 0.5 / b); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.sw = a; this.sh = b; const o = this.gl.domElement.width / a; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1, (o - 1) * 0.9)); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.9, (Math.min(devicePixelRatio || 1, 2) * innerWidth) / a - 0.9)); this.big.uniforms.uZ.value.set(a, b, w, h); }
+  ease(k) { this.s = k; const w = this.rt.width, h = this.rt.height, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k)), v = this.rt; v.viewport.set(0, 0, a, b); v.scissor.set(0, 0, a, b); v.scissorTest = a < w || b < h; this.part.set(a / w, b / h); this.edge.set(1 - 0.5 / a, 1 - 0.5 / b); this.sw = a; this.sh = b; if (this.mem) { const M = this.mem.a, W = M.width, H = M.height, o = this.gl.domElement.width / W; this.fin.uniforms.uPx.value.set(1 / W, 1 / H); this.fin.uniforms.uSharp.value = 0.1 + 0.04 * Math.min(2, W / a); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.8, ((Math.min(devicePixelRatio || 1, 2) * innerWidth) / W - 0.9))); this.big.uniforms.uZ.value.set(W, H, W, H); return; } this.fin.uniforms.uPx.value.set(1 / a, 1 / b); const o = this.gl.domElement.width / a; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1, (o - 1) * 0.9)); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.9, (Math.min(devicePixelRatio || 1, 2) * innerWidth) / a - 0.9)); this.big.uniforms.uZ.value.set(a, b, w, h); }
   setScene(scene) { this.scene = scene; }
   reset() { this.s = this.top = 1; this.late = this.calm = this.held = this.rest = 0; this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; this.build(); this.onTier(q); }
@@ -170,7 +232,7 @@ export class Post {
     try { gl.setRenderTarget(this.primeTarget()); mats = gl.compile(world.scene, this.cam); for (const m of warmDepths(gl, this.cam, world.scene)) mats.add(m); } catch { mats = new Set(); }
     try { // the first time: also what every world needs, all asked for at once so that it is compiled side by side
       for (const o of more) for (const m of gl.compile(o, this.cam, world.scene)) mats.add(m);
-      if (!this.warmed) { this.warmed = true; for (const m of warmSky(gl)) mats.add(m); for (const m of [this.first, this.down, this.up, this.rays, this.aoM, this.aoB, this.copy, this.fin, this.big]) { if ((m === this.rays && !this.rayRT) || ((m === this.aoM || m === this.aoB) && !this.aoA)) continue; const q = new THREE.Mesh(this.quad._mesh.geometry, m); if (m === this.fin) { gl.setRenderTarget(null); gl.compile(q, this.cam); } gl.setRenderTarget(m === this.big || m === this.copy ? null : this.primeTarget()); gl.compile(q, this.cam); mats.add(m); } }
+      if (!this.warmed) { this.warmed = true; for (const m of warmSky(gl)) mats.add(m); for (const m of [this.first, this.down, this.up, this.rays, this.aoM, this.aoB, this.copy, this.fin, this.big, this.taaM, this.glass]) { if ((m === this.taaM && !this.mem) || (m === this.rays && !this.rayRT) || ((m === this.aoM || m === this.aoB) && !this.aoA)) continue; const q = new THREE.Mesh(this.quad._mesh.geometry, m); if (m === this.fin) { gl.setRenderTarget(null); gl.compile(q, this.cam); } gl.setRenderTarget(m === this.big || m === this.copy ? null : this.primeTarget()); gl.compile(q, this.cam); mats.add(m); } }
     } catch (e) { console.warn('warm: ' + e); }
     gl.setRenderTarget(cur);
     const all = mats.size; return new Promise((done) => {
@@ -218,22 +280,26 @@ export class Post {
     // shadows are drawn another way (main.js), so nothing in it moves.
     gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || (world.frame & 1) === 1); // (not in the frames that redraw a sea's mirror)
     world.scene.matrixWorldAutoUpdate = false; world.scene.updateMatrixWorld(); // where everything is: once for the frame, not again for every mirror and shadow
-    world.prerender(gl, cam); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); if (this.rt.samples > 0) this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
+    const mem = this.mem, shots = mem && this.sharp ? 8 : 1; world.prerender(gl, cam); for (let shot = 0; shot < shots; shot++) { gl.autoClear = auto; mem?.shift(cam, this.sw, this.sh); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); if (this.rt.samples > 0) this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
     const pp = cam.projectionMatrix.elements, ao = this.aoA && !world.veiled ? 1 : 0; if (ao) { // depth d in 0..1 back to metres: z = a / (b - d)
-      const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.sw, 1 / this.sh); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = ao * 0.85; u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
+      const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.sw, 1 / this.sh); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = mem ? 0 : ao * 0.85; if (mem) { mem.unshift(cam); const m = this.taaM.uniforms; m.uAO.value = ao * 0.85; m.tAO.value = this.aoC?.texture || null; m.tC.value = this.rt.texture; m.tD.value = this.rt.depthTexture; mem.aim(cam, world, this.sharp ? null : this.movers, this.sw, this.sh); m.uBase.value = this.sharp ? 1 / (shot + 1) : 0.1; this.pass(this.taaM, mem.a); this.seen = mem.flip(); } } u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
     // glow
     const px = this.texel, src = (m, b) => { m.uniforms.t.value = b.texture; px.set(1 / b.width, 1 / b.height); };
-    src(this.first, this.rt); px.set(1 / this.sw, 1 / this.sh); this.pass(this.first, lv[0][0]);
+    src(this.first, this.seen && mem ? this.seen : this.rt); if (!mem) px.set(1 / this.sw, 1 / this.sh); this.pass(this.first, lv[0][0]);
     for (let i = 1; i < n; i++) { src(this.down, lv[i - 1][0]); this.pass(this.down, lv[i][0]); }
     let low = lv[n - 1][0]; for (let i = n - 2; i >= 0; i--) { src(this.up, low); this.up.uniforms.tSame.value = lv[i][0].texture; this.pass(this.up, lv[i][1]); low = lv[i][1]; }
+    if (this.q > 0) { // the camera's glass
+      const g = this.glass.uniforms, s = this.sun.copy(world.sunDir).multiplyScalar(5000).add(cam.position).project(cam), b = lv[Math.min(2, n - 1)][0]; g.t.value = b.texture; g.uPx.value.set(1 / b.width, 1 / b.height); g.uA.value = this.w / this.h; g.uC.value.set(world.look.sun); { const c = g.uC.value, m = Math.max(c.r, c.g, c.b); c.multiplyScalar(1 / m); }
+      g.uSun.value.set(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5, s.z < 1 && !world.veiled ? Math.max(0, 1 - Math.max(Math.abs(s.x), Math.abs(s.y)) / 1.08) ** 0.35 * (world.look.flare ?? 1) || 0 : 0); g.uK.value = 1; this.quad.material = this.glass; gl.setRenderTarget(low); this.quad.render(gl);
+    }
     // shafts, when the sun is in or near the picture
     let ray = 0; if (this.rayRT) {
       const s = this.sun.copy(world.sunDir).multiplyScalar(5000).add(cam.position).project(cam), k = world.look.rays ?? 0.5;
       if (s.z < 1 && !world.veiled) ray = k * Math.max(0, 1 - Math.max(Math.abs(s.x), Math.abs(s.y)) / 1.35) ** 0.7; if (!(ray > 0.01)) ray = 0;
       if (ray) { this.rays.uniforms.t.value = lv[1][0].texture; this.rays.uniforms.uSun.value.set(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5); this.rays.uniforms.uK.value = 1; this.pass(this.rays, this.rayRT); u.tRays.value = this.rayRT.texture; }
     }
-    u.uRays.value = ray; u.t.value = this.rt.texture; u.tGlow.value = low.texture; u.uGlow.value = 0.17 * (world.look.glowK ?? 1) * (1 + (lens.bloom || 0)); u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat * (world.look.sat ?? 1.06); u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
-    u.uFocus.value.set(lens.fx, lens.fy); if (lens.heat) u.uHeat.value.copy(lens.heat); u.uT.value = world.u.uT.value % 100; u.uAspect.value = this.w / this.h; u.toneMappingExposure.value = gl.toneMappingExposure = expo ?? 0.85; if (this.small) { const F = this.flat; F.viewport.set(0, 0, this.sw, this.sh); F.scissor.set(0, 0, this.sw, this.sh); F.scissorTest = this.sw < F.width || this.sh < F.height; this.pass(this.fin, F); this.big.uniforms.t.value = F.texture; this.pass(this.big, null); } else this.pass(this.fin, null); gl.autoClear = auto;
+    u.uRays.value = ray; u.t.value = mem ? this.seen.texture : this.rt.texture; u.tGlow.value = low.texture; u.uGlow.value = 0.13 * (world.look.glowK ?? 1) * (1 + (lens.bloom || 0)); u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat * (world.look.sat ?? 1.06); u.uFlash.value = lens.flash; { const e = expo ?? 0.85; if (world.lutE !== e) { world.lutE = e; world.lut?.dispose(); world.lut = lutOf(gradeOf(world.look), e); } u.tLut.value = world.lut; } u.uTint.value = lens.tint;
+    u.uFocus.value.set(lens.fx, lens.fy); if (lens.heat) u.uHeat.value.copy(lens.heat); u.uT.value = world.u.uT.value % 100; u.uAspect.value = this.w / this.h; u.toneMappingExposure.value = gl.toneMappingExposure = expo ?? 0.85; if (this.small) { const F = this.flat, W = mem ? F.width : this.sw, H = mem ? F.height : this.sh; F.viewport.set(0, 0, W, H); F.scissor.set(0, 0, W, H); F.scissorTest = W < F.width || H < F.height; this.pass(this.fin, F); this.big.uniforms.t.value = F.texture; this.pass(this.big, null); } else this.pass(this.fin, null); gl.autoClear = auto;
     if (inset && this.q > 0) { // rear view: a small picture of its own, put over the big one. (Into a buffer first: drawn straight to the screen, every surface in the world would need a second program just for this.)
       const [x, y, w, h] = inset.rect, H = innerHeight, r = (this.rearRT ||= buffer({ depthBuffer: true, samples: 2, resolveDepthBuffer: false })), W2 = Math.max(2, Math.round((w * this.w) / innerWidth)), H2 = Math.max(2, Math.round((h * this.w) / innerWidth)); if (r.width !== W2 || r.height !== H2) r.setSize(W2, H2);
       inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); world.glance?.(inset.cam); gl.setRenderTarget(r); gl.render(world.scene, inset.cam); this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;

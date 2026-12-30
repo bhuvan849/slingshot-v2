@@ -20,6 +20,10 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
   Time trials are flown without them, and a lap flown partly in a form wins no medal.
 - Graphics: Low, Medium, High, Ultra or Auto, under Settings. Every level except Ultra draws a little smaller than the screen and enlarges
   the picture along its edges; heavy moments are drawn smaller still, so the race stays smooth. The speed test there shows how a device keeps up.
+- On a computer the picture is gathered over several frames from few pixels (js/taa.js), then enlarged along its edges. Skies, planets and moons are
+  painted once per world, when it is made, and then only looked at (js/world/sky.js); `band`, `neb`, `nebc`, `cloud` and `skySeed` in js/world/looks.js shape
+  them, and an optional `grade: { k, v, dark, lite }` there sets a world's contrast and colours. In shaders, a picture read inside an `if` must use
+  `textureLod` or `textureGrad`: a plain `texture2D` there makes the graphics chip run both sides of the `if`.
 - Battles (under Rules) and the second half of the story have shooting: hold J, Q or Space. The lamp aims itself and runs hot; six points of armour
   come back with time. The Hush, their great ones and the hauler are in js/combat.js.
 - Weather comes and goes during a race: rain, storms, dust, snow, meteors, an eclipse. It never changes how a ship handles.

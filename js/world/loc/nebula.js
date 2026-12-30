@@ -44,22 +44,15 @@ function clearance(lp) {
   };
 }
 
-// ---- the sky: glowing gas in layers, laid over the kit's stars. Warped noise gives filaments; the cluster has
-// blown a brighter, golder cavity round itself; dust lanes cut across; below the horizon lies the bank of cloud the
-// pillars rise from. (Not `transparent`, so it is drawn with the sky, before everything else.)
+// ---- what this sky has besides its glowing gas (world/sky.js): the golden cavity the cluster has blown round itself,
+// and below the horizon the bank of cloud the pillars rise from
 function gas(w, kit, pal) {
-  const m = kit.add(w.far, new THREE.SphereGeometry(6600, 48, 32), kit.glowMat(w, `
-    vec3 d = normalize(vW - cameraPosition); float wn = ns(d * 2.1 + 4.);
-    vec3 q = d * 1.5 + vec3(wn, wn * .7 + .2, 1. - wn) * .8 + vec3(uT * .003, 0., 0.);
-    float m1 = fb(q + 2.), m2 = fb(q * 1.6 + 11.), fil = ns(q * 5.5 + 3.), lanes = smoothstep(.52, .7, ns(q * 2.4 + 21.) * .6 + fil * .4);
-    float core = pow(clamp(dot(d, uSun), 0., 1.), 4.), teal = smoothstep(.33, .68, m1), rose = smoothstep(.48, .8, m2) * (1. - .6 * teal), ridge = pow(1. - abs(2. * fil - 1.), 3.);
-    vec3 c = uTeal * teal * (.1 + .3 * m2 + .3 * ridge * teal) + uRose * rose * (.1 + .3 * m1 + .3 * ridge * rose);
-    c += uGold * core * (.1 + .3 * m1) + mix(uGold, vec3(.8, .9, 1.), .5) * pow(clamp(dot(d, uHero), 0., 1.), 60.) * .3;
-    c *= 1. - .8 * lanes * (1. - core * .5);
-    c += mix(uRose, uTeal, smoothstep(.35, .65, m1)) * smoothstep(.1, -.45, d.y) * (.05 + .16 * m2); // the cloud bank below
-    c += vec3(.012, .02, .04); // the dark is deep blue, not black
-    gl_FragColor = vec4(c, 1.);`, pal, { pre: 'uniform vec3 uGold, uTeal, uRose, uSun, uHero;', p: { side: THREE.BackSide, blending: kit.ADD, depthWrite: false, fog: false } }));
-  m.renderOrder = -9.5; m.frustumCulled = false;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(6600, 48, 32), kit.glowMat(w, `
+    vec3 d = normalize(vW - cameraPosition); float m1 = fb(d * 2.3 + 2.), m2 = fb(d * 3.4 + 11.), core = pow(clamp(dot(d, uSun), 0., 1.), 4.);
+    vec3 c = uGold * core * (.08 + .5 * m1 * m1) + mix(uGold, vec3(.8, .9, 1.), .5) * pow(clamp(dot(d, uHero), 0., 1.), 60.) * .3;
+    c += mix(uRose, uTeal, smoothstep(.35, .65, m1)) * smoothstep(.1, -.45, d.y) * (.04 + .2 * m2 * m2); // the cloud bank below
+    gl_FragColor = vec4(c, 1.);`, pal, { pre: 'uniform vec3 uGold, uTeal, uRose, uSun, uHero;', p: { side: THREE.BackSide, blending: kit.ADD, depthWrite: false, depthTest: false, fog: false } }));
+  m.frustumCulled = false; w.paint.also.push(m); // (painted into the sky with the rest, once)
 }
 
 // ---- stars with cross flares: quads that always face the screen, so the spikes stay square to the picture like a

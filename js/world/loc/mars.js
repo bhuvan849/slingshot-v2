@@ -176,7 +176,7 @@ const MIRROR = `
     if (rq.w > .001) {
       float fr = pow(1. - clamp(dot(normalize(cameraPosition - vWp), vec3(0., 1., 0.)), 0., 1.), 4.);
       vec2 ruv = rq.xy / rq.w; float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);
-      vec3 rc = clamp(texture2D(tRefl, clamp(ruv, 0., 1.)).rgb, 0., 40.) * vec3(.78, .96, .93);
+      vec3 rc = clamp(textureLod(tRefl, clamp(ruv, 0., 1.), 0.).rgb, 0., 40.) * vec3(.78, .96, .93);
       outgoingLight = mix(outgoingLight, outgoingLight * .5 + rc, edge * mix(.32, 1., fr) * (1. - .35 * wRuf) * uMirK);
     }
   }`;

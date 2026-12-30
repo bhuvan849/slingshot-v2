@@ -3,14 +3,14 @@
 export const LOOKS = {
   sun: {
   top: '#020105', mid: '#1c0504', hor: '#a8330a', low: '#ff6a16', sun: '#ffb070', sunDir: [0.42, 0.36, -0.83], sunK: 2.6, amb: 1.5, skyFill: '#7a3420', groundFill: '#ff7a2a',
-  stars: 0.55, band: 0.2, haze: 0.3, disc: 0, fog: 0.00012, fogc: '#c4430e', fogY: -120, fogH: 0.006, envK: 0.95, expo: 0.9, rays: 0, glowK: 0.8, posterSky: '#ff7a1e',
+  stars: 0.55, band: 0.5, neb: 0.42, nebc: '#8a1c08', nebc2: '#ff8a2a', haze: 0.3, disc: 0, fog: 0.00012, fogc: '#c4430e', fogY: -120, fogH: 0.006, envK: 0.95, expo: 0.9, rays: 0, glowK: 0.8, posterSky: '#ff7a1e',
   track: '#0f0c10', edge: '#fff1dc', glow: '#ffb03a', pad: '#46e0ff', prop: '#ece6dc', rock: '#5a2412', dust: '#ffb070', deckMirror: 0.75, deckRough: 0.2, deckGlint: 0.8, streak: '#ffd9a0',
   ambient: { color: '#ffb060', size: 0.13, count: 620, drift: [2, 9, 1], twinkle: 1, glow: 2.2, box: 140 }, // embers, rising
   ui: '#4a1206', ink: '#fff4e2', accent: '#ffc02e', on: '#2a0f00',
 },
   mercury: {
   top: '#010103', mid: '#05040a', hor: '#1d1210', low: '#0a0706', sun: '#ffe2ae', sunDir: [0.06, 0.125, -1], sunK: 4.4, amb: 0.8, skyFill: '#6b5a52', groundFill: '#a8683a',
-  stars: 1.1, band: 0.35, haze: 0.06, disc: 0, fog: 0, fogc: '#000000', envK: 1.05, expo: 1.05, rays: 0.35, glowK: 0.8, posterSky: '#8a4a1c',
+  stars: 1.1, band: 1, neb: 0.1, nebc: '#5a2a14', nebc2: '#b0703a', haze: 0.06, disc: 0, fog: 0, fogc: '#000000', envK: 1.05, expo: 1.05, rays: 0.35, glowK: 0.8, posterSky: '#8a4a1c',
   track: '#101015', edge: '#ffcf5a', glow: '#ffbe3d', pad: '#35e0ff', prop: '#8b8580', rock: '#6f665f', dust: '#a59a8c', wash: '#8d8071', deckMirror: 0.8, deckRough: 0.2, deckSpec: 0.25, deckGlint: 0.9, streak: '#ffe9c4',
   ambient: { color: '#ffdf9e', size: 0.1, count: 360, drift: [0.6, 0.5, 2], twinkle: 1, glow: 1.6, box: 150 },
   ui: '#2b1a12', ink: '#fff3df', accent: '#ffb52e', on: '#231200',
@@ -31,7 +31,7 @@ export const LOOKS = {
 },
   moon: {
   top: '#000002', mid: '#010206', hor: '#03040a', low: '#6b655a', sun: '#fff0d8', sunDir: [-0.68, 0.27, -0.68], sunK: 3.9, amb: 1, skyFill: '#8fa3c8', groundFill: '#a39680',
-  stars: 1.25, band: 0.42, haze: 0, disc: 0, fog: 0, fogc: '#000000', fogY: 0, fogH: 0.02, envK: 0.9, expo: 1.25,
+  stars: 1.25, band: 1.15, neb: 0.07, nebc: '#28346e', nebc2: '#6a4a9c', haze: 0, disc: 0, fog: 0, fogc: '#000000', fogY: 0, fogH: 0.02, envK: 0.9, expo: 1.25,
   track: '#1d2028', edge: '#ff5a36', glow: '#ff6a3c', pad: '#46b7ff', prop: '#8f897d', rock: '#8d867a', dust: '#cfc8ba', wash: '#807a70', deckRough: 0.15, deckSpec: 0.3, deckGlint: 0.6, deckMirror: 0.55,
   ui: '#1a2348', ink: '#f4eee0', accent: '#ff5a36', on: '#160603',
 },
@@ -47,7 +47,7 @@ export const LOOKS = {
 },
   belt: {
   top: '#000001', mid: '#010103', hor: '#020206', low: '#010103', sun: '#fff6ea', sunDir: [0.72, 0.34, 0.6], sunK: 4.1, amb: 0.26, skyFill: '#42506e', groundFill: '#2c241d',
-  stars: 1.7, band: 0.5, haze: 0, disc: 0, fog: 0, fogc: '#000000', envK: 0.75, expo: 1.15,
+  stars: 1.7, band: 1.15, neb: 0.1, nebc: '#1c3a5c', nebc2: '#a0603a', haze: 0, disc: 0, fog: 0, fogc: '#000000', envK: 0.75, expo: 1.15,
   track: '#1f2227', edge: '#ffb02e', glow: '#ffb02e', pad: '#5ad1ff', prop: '#7d8086', rock: '#8a8076', deckRough: 0.16, deckSpec: 0.3, deckGlint: 0.6, deckMirror: 0.55,
   ambient: { color: '#ffe6bd', size: 0.11, count: 420, drift: [0.4, 0.06, -0.3], twinkle: 1, glow: 1.5, box: 170 }, // dust motes: something to fly past
   ui: '#1b1d22', ink: '#f1ece0', accent: '#ffb02e', on: '#1e1400',
@@ -73,7 +73,7 @@ export const LOOKS = {
   // deep space: the colour comes from the planet, the rings and the ice
   top: '#01020a', mid: '#040814', hor: '#0a1024', low: '#020308',
   sun: '#fff1de', sunDir: [0.866, 0.5, 0], sunK: 3.1, amb: 0.62, skyFill: '#3b4a78', groundFill: '#b3956a',
-  stars: 1.3, band: 0.7, haze: 0.05, disc: 0.2, fog: 0.00012, fogc: '#0a0f20', envK: 1, expo: 1,
+  stars: 1.3, band: 1.1, neb: 0.12, nebc: '#8a1c3c', nebc2: '#2a4a9c', haze: 0.05, disc: 0.2, fog: 0.00012, fogc: '#0a0f20', envK: 1, expo: 1,
   track: '#14223a', edge: '#ff3b58', glow: '#ff3b58', pad: '#35d0ff', prop: '#aeb6c4', rock: '#a9c6da', accent: '#ff4560',
   deckRough: 0.34, deckMetal: 0.3, deckMirror: 0.74,
   ambient: { color: '#dff2ff', size: 0.14, count: 420, drift: [0.6, 0.1, 0.3], twinkle: 1, glow: 1.8, box: 170 },
@@ -88,7 +88,7 @@ export const LOOKS = {
 },
   uranus: {
   top: '#03131c', mid: '#0e4a58', hor: '#8fe8dc', low: '#0a3a48', sun: '#bff5ea', sunDir: [-0.52, 0.36, -0.72], sunK: 2.6, amb: 1, skyFill: '#7adcd4', groundFill: '#2a7f92',
-  stars: 1, band: 0.3, haze: 0.22, aurora: 0.4, aurc: '#4affd0', aurc2: '#ff7ad8', disc: 0.4, fog: 0.00016, fogc: '#5cc0bc', fogY: -140, fogH: 0.005, envK: 1, expo: 0.98, rays: 0.4,
+  stars: 1, band: 0.6, neb: 0.12, nebc: '#1c8a8c', nebc2: '#a04a9c', haze: 0.22, aurora: 0.4, aurc: '#4affd0', aurc2: '#ff7ad8', disc: 0.4, fog: 0.00016, fogc: '#5cc0bc', fogY: -140, fogH: 0.005, envK: 1, expo: 0.98, rays: 0.4,
   track: '#0a1c22', edge: '#ecfffb', glow: '#ff8ad2', pad: '#ffe14a', prop: '#dcefee', rock: '#3a6a74', dust: '#d4fff6', deckMirror: 0.74, deckRough: 0.2, deckGlint: 1, streak: '#e2fff8',
   ambient: { color: '#e4fff8', size: 0.12, count: 460, drift: [8, 0.3, 2], twinkle: 1, glow: 1.8, box: 140 },
   ui: '#0a3f4a', ink: '#f0fffc', accent: '#ff8ad2', on: '#2c0019',
@@ -102,7 +102,7 @@ export const LOOKS = {
 },
   pluto: {
   top: '#02030b', mid: '#0f1a3c', hor: '#6f9fe0', low: '#1c1a34', sun: '#d6e0ff', sunDir: [0.6, 0.23, -0.74], sunK: 3, amb: 0.95, skyFill: '#7f9fe0', groundFill: '#a88a9a',
-  stars: 1.35, band: 0.55, haze: 0.34, disc: 0.9, fog: 0.00024, fogc: '#5a83c8', fogY: 6, fogH: 0.03, envK: 0.95, expo: 1.05, rays: 0.3,
+  stars: 1.35, band: 0.95, neb: 0.12, nebc: '#2a3a9c', nebc2: '#9c6ad0', haze: 0.34, disc: 0.9, fog: 0.00024, fogc: '#5a83c8', fogY: 6, fogH: 0.03, envK: 0.95, expo: 1.05, rays: 0.3,
   track: '#12131f', edge: '#ffe6d2', glow: '#ffb48a', pad: '#58ecff', prop: '#d8d4e0', rock: '#8a94ae', dust: '#f0e4e4', wash: '#e8dce4', deckMirror: 0.66, deckRough: 0.24, deckGlint: 0.9, streak: '#e6ecff',
   ambient: { color: '#eef0ff', size: 0.09, count: 420, drift: [0.5, -0.8, 0.3], twinkle: 1, glow: 1.6, box: 130 }, // the air itself, snowing out
   ui: '#20244e', ink: '#f6f3ff', accent: '#ffb48a', on: '#2a1000',
@@ -141,7 +141,7 @@ export const LOOKS = {
   top: '#03040c', mid: '#06101e', hor: '#0c2230', low: '#060a14',
   // the key light is the cluster; the fill is the gas itself: teal from above, rose from below
   sun: '#ffe6bd', sunDir: [-0.587, 0.469, -0.66], sunK: 2.4, amb: 0.9, skyFill: '#2f8f8c', groundFill: '#70304a',
-  stars: 1.2, band: 0, haze: 0.08, disc: 0.2, fog: 0.00018, fogc: '#0c2028', envK: 1.1, expo: 1,
+  stars: 1.2, band: 0.35, neb: 0.95, nebc: '#12808a', nebc2: '#d0355e', haze: 0.08, disc: 0.2, fog: 0.00018, fogc: '#0c2028', envK: 1.1, expo: 1,
   track: '#10262e', edge: '#ffd98a', glow: '#ffd98a', pad: '#22b8a8', prop: '#2c3a40', rock: '#5a4a52', accent: '#f0b24a',
   deckRough: 0.42, deckMetal: 0.4, deckMirror: 0.6,
   ambient: { color: '#ffe2b0', size: 0.16, count: 500, drift: [0.4, 0.2, 0.3], twinkle: 1, glow: 1.6, box: 170 },
@@ -149,7 +149,7 @@ export const LOOKS = {
 },
   pulsar: {
   top: '#04020e', mid: '#0d0628', hor: '#2c0d4c', low: '#0b0420', sun: '#dfe0ff', sunDir: [0.1, 0.5, -0.86], sunK: 2.2, amb: 0.9, skyFill: '#5a4ac0', groundFill: '#8a2a90',
-  stars: 1.3, band: 0.5, neb: 0.34, nebc: '#7a1f9c', nebc2: '#1c55c8', haze: 0.1, disc: 0, fog: 0.00012, fogc: '#1a0a38', envK: 1.15, expo: 1, rays: 0, glowK: 1.1, posterSky: '#7a2aa0',
+  stars: 1.3, band: 0.5, neb: 0.5, nebc: '#7a1f9c', nebc2: '#1c55c8', haze: 0.1, disc: 0, fog: 0.00012, fogc: '#1a0a38', envK: 1.15, expo: 1, rays: 0, glowK: 1.1, posterSky: '#7a2aa0',
   track: '#0a0716', edge: '#b88aff', glow: '#a66bff', pad: '#45f0ff', prop: '#2a2340', rock: '#33294e', deckMirror: 0.8, deckRough: 0.18, deckMetal: 0.45, deckGlint: 1, accent: '#ff5fd2', streak: '#dcc8ff',
   ambient: { color: '#d9b8ff', size: 0.13, count: 460, drift: [0.5, 0.1, 0.4], twinkle: 1, glow: 2, box: 160 },
   ui: '#1d1040', ink: '#f6efff', on: '#23001a',

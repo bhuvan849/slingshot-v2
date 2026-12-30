@@ -461,7 +461,7 @@ function ripples(w, kit, holeU) {
 
 export function build(w, kit) {
   const T = THREE;
-  kit.sky(w, look);
+  kit.sky(w, look, { live: true }); // (its light is bent by the hole, ray by ray: this one stays alive)
 
   // ---- sky layer and the hole
   const tex = discTexture(w), gal = galaxyTexture(), gx = new T.Vector3(1, 0, 0).cross(GALAXY).normalize(), gz = new T.Vector3().crossVectors(gx, GALAXY); // galactic axes: rows of uGalM

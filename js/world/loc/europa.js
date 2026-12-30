@@ -114,33 +114,6 @@ function stationParts(kit) {
 }
 
 // ------------------------------------------------------------------------------------------------ sky
-// Jupiter: belts and zones with ragged edges, the Great Red Spot in its pale collar, festoons along the equator,
-// grey poles, a moon's shadow. Drawn like a kit body (far away, riding with the camera) but with its own shader.
-function jupiter(w, kit, dir, r, sun) {
-  const d = new V3(...dir).normalize(), g = new THREE.Group();
-  g.position.copy(d).multiplyScalar(5200); g.lookAt(0, 0, 0); g.rotateZ(0.2); g.rotateX(-0.1); w.far.add(g); // +z faces us; the bands sit at a slight angle
-  const uni = { uL: { value: sun.clone().multiplyScalar(0.85).addScaledVector(d, -0.7).normalize() }, uHor: w.skyU.uHor, uHz: { value: 0.5 } }; // lit from the sun's side, turned toward us so it reads as a globe
-  const m = kit.add(g, new THREE.SphereGeometry(r, 72, 48), kit.glowMat(w, `
-    vec3 n = normalize(vO); float flow = uT * .004;
-    vec3 wq = n * vec3(3.5, 9., 3.5) + vec3(flow, 0., 0.); float y = n.y + (ns(wq) * .6 + ns(wq * 2.03 + 7.1) * .4 - .5) * .06 + (ns(n * vec3(15., 36., 15.)) - .5) * .014;
-    float belt = jb(y, .10, .27, .018) + jb(y, -.36, -.11, .02) + jb(y, .40, .48, .014) * .7 + jb(y, -.57, -.47, .014) * .65 + jb(y, .61, .66, .012) * .5 + jb(y, -.75, -.68, .012) * .5;
-    vec3 sq = vec3(n.x * 5., y * 70., n.z * 5.) + vec3(flow * 3., 0., 0.); float streak = ns(sq) * .62 + ns(sq * 2.03 + 7.1) * .38; // (two octaves are plenty at this size, and Jupiter fills the start-line view in all three passes)
-    vec3 c = mix(mix(vec3(.90, .82, .66), vec3(.99, .95, .86), streak), mix(vec3(.46, .25, .14), vec3(.70, .43, .26), streak), clamp(belt * (.7 + .6 * streak), 0., 1.));
-    c = mix(c, vec3(.40, .48, .58), smoothstep(.58, .78, ns(vec3(n.x * 9. + y * 26., y * 34., n.z * 9. + y * 26.))) * jb(y, -.07, .1, .03) * .55);
-    c = mix(c, vec3(.40, .42, .46) * (.8 + .4 * streak), smoothstep(.62, .9, abs(n.y)) * .8);
-    vec3 sc = normalize(vec3(.36, -.37, .86)), se = normalize(cross(vec3(0., 1., 0.), sc)), sn = cross(sc, se);
-    vec2 sp = vec2(dot(n - sc, se) / .17, dot(n - sc, sn) / .09); float sr = length(sp), front = step(0., n.z);
-    float sw = .5 + .5 * sin((atan(sp.y, sp.x) + (1. - clamp(sr, 0., 1.)) * 4. + uT * .02) * 3. + sr * 9.);
-    c = mix(c, vec3(.97, .93, .84), smoothstep(1.6, 1.05, sr) * front * .7);
-    c = mix(c, mix(vec3(.82, .34, .2), vec3(.6, .19, .12), sw * smoothstep(1., .2, sr)), smoothstep(1., .82, sr) * front);
-    c *= 1. - .9 * smoothstep(.034, .02, length(n - normalize(vec3(-.3, .17, .94))));
-    vec3 wn = normalize(vN), v = normalize(cameraPosition - vW); float mu = clamp(dot(wn, v), 0., 1.), day = smoothstep(-.2, .6, dot(wn, uL));
-    c *= mix(.42, 1., pow(mu, .45)) * (.03 + day) * .9;
-    c += vec3(.015, .04, .07) * (1. - day) + vec3(.7, .85, 1.) * pow(1. - mu, 4.) * .3 * day;
-    gl_FragColor = vec4(mix(c, uHor, smoothstep(.12, -.02, normalize(vW - cameraPosition).y) * uHz), 1.);`, uni,
-    { pre: 'uniform vec3 uL,uHor;uniform float uHz;float jb(float y,float a,float b,float e){return smoothstep(a-e,a+e,y)*(1.-smoothstep(b-e,b+e,y));}', p: { depthWrite: false, fog: false } }));
-  m.renderOrder = -8;
-}
 // Aurora: three long folded curtains hung round the sky, green at the hem and violet above, with fine rays that
 // shimmer. Drawn after the planets and before the land, so it is always behind the scenery.
 function aurora(w, kit) {
@@ -178,7 +151,7 @@ export function build(w, kit) {
   const { C, hdr, std } = kit, T = THREE, lp = w.loop, f = w.field, R = w.rand, sunD = new V3(...look.sunDir).normalize();
   kit.sky(w, look);
   kit.body(w, { k: 'star', dir: look.sunDir, r: 30, c: '#9fb4cc', c2: '#dfeaf5' }); // the Sun: small and sharp out here
-  jupiter(w, kit, [0.07, 0.37, -1], 1750, sunD); // dead ahead of the start straight, behind the loop
+  kit.body(w, { k: 'gas', dir: [0.07, 0.37, -1], r: 1750, c: '#9a5a32', c2: '#f3e3c8', haze: 0.5, tilt: 0.2, seed: 4 }); // dead ahead of the start straight, behind the loop
   kit.body(w, { k: 'rock', dir: [0.52, 0.5, -1], r: 30, c: '#c9b25a', c2: '#f4e8a2' }); // Io
   kit.body(w, { k: 'ice', dir: [-0.62, 0.3, -1], r: 44, c: '#8a8f96', c2: '#d8e2ea' }); // Ganymede
   aurora(w, kit);
