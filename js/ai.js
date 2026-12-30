@@ -58,6 +58,11 @@ export function drive(p, T, t, lane, skill = 1, who = null, k = 1, all = null) {
   return o;
 }
 // When a rival lets its ultimate form out: once the meter is full and there is somewhere to use it. Rook waits for company, Manta for bends, the rest for a straight.
+// ...and when to use the power of that form: when somebody is where it would tell
+export function wield(p, T, all, k) {
+  if (p.ul <= 0 || p.pw > 0 || p.spin > 0) return false; const near = (a, b) => all.some((e) => e.p !== p && !e.fin && e.p.sec === p.sec && e.p.d - p.d > a && e.p.d - p.d < b);
+  return [() => near(-70, -6), () => near(-4, 40), () => near(15, 260), () => near(8, 100), () => near(10, 130), () => p.ground && p.gate - p.d > 260 && T.loops[p.sec].gapLeft(T.local(p.d + 110, p.sec)) === 0, () => near(-22, 22), () => near(10, 200)][p.kind]();
+}
 export function unleash(p, T, all, k) {
   if (p.ult < 1 || p.spin > 0 || !p.ground) return false; const lp = T.loops[p.sec], s = T.local(p.d, p.sec), L = lp.L; let bend = 0; for (let q = 20; q <= 260; q += 40) bend = Math.max(bend, Math.abs(lp.sample(mod(s + q, L), A).kh));
   if (p.gate - p.d < 500) return false; if (p.kind === 6) return all.some((e) => e.p !== p && e.p.sec === p.sec && Math.abs(e.p.d - p.d) < 26); if (p.kind === 4) return bend > 0.005; return bend < (k > 1 ? 0.0055 : 0.0075);

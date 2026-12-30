@@ -78,7 +78,7 @@ export class Sound {
   // ---------------------------------------------------------------- one effect. v: strength or step, pan: -1 left to 1 right
   play(k, v = 1, pan = 0) {
     const ac = this.ac; if (!ac || !this.on || ac.state !== 'running') return; if (k === 'bump' && v < 3) return; let rate = 1, vol = 1; const name = k === 'pad' ? 'boostpad' : k; const r = Math.random() * 0.1 - 0.05;
-    if (k === 'turbo') { rate = 0.86 + v * 0.14; vol = 0.65 + v * 0.14; } else if (k === 'tier') { rate = [1, 1, 1.26, 1.5][v] || 1; } else if (k === 'gate') { rate = 0.75 + v * 0.45; vol = v; } else if (k === 'ultra') { vol = v; } else if (k === 'pass') { vol = v; rate = 0.8 + v * 0.35; }
+    if (k === 'turbo') { rate = 0.86 + v * 0.14; vol = 0.65 + v * 0.14; } else if (k === 'tier') { rate = [1, 1, 1.26, 1.5][v] || 1; } else if (k === 'gate') { rate = 0.75 + v * 0.45; vol = v; } else if (k === 'ultra' || (v < 1 && ['burn', 'comet', 'hole', 'spout', 'warpin', 'wave', 'time'].includes(k))) { vol = v; } else if (k === 'pass') { vol = v; rate = 0.8 + v * 0.35; }
     else if (k === 'wall') { const q = clamp(v / 22, 0, 1); rate = 1.2 - q * 0.35 + r; vol = 0.45 + q * 0.6; } else if (k === 'bump') { const q = clamp(v / 16, 0, 1); rate = 1.25 - q * 0.4 + r; vol = 0.4 + q * 0.6; } else if (k === 'land') { const q = clamp(v / 2, 0, 1); rate = 1.12 - q * 0.25 + r; vol = 0.55 + q * 0.45; }
     else if (['pad', 'ring', 'clean', 'roll', 'bottom', 'spin', 'crate'].includes(k)) rate = 1 + r * 0.6;
     const b = this.buf[name], t = ac.currentTime; if (!b || t - (this.lastAt[name] ?? -9) < 0.05 || (this.live >= CAP && LEVEL[name] < 0.6)) return; this.lastAt[name] = t;

@@ -1,6 +1,6 @@
 // The page around the 3D view: lobby, heads-up display, minimap, results. Text is set with textContent only.
 import { COURSES, LOCATIONS } from './courses.js';
-import { SHIPS, ITEMS } from './physics.js';
+import { SHIPS, ITEMS, POW_UA } from './physics.js';
 import { COLORS, silhouette } from './ships.js';
 import { VIEWS } from './camera.js';
 import { lookOf } from './world/world.js';
@@ -89,7 +89,7 @@ export function buildLobby(G) {
     const b = el('button', { type: 'button', className: route ? 'card wide' : 'card', onclick: () => G.setSel({ c: i }) }); b.dataset.c = i; b.innerHTML = route ? chain(c.sectors) : poster(c.sectors[0], 104, i);
     b.append(el('span', {}, c.name, ...(route ? [el('small', { textContent: `${c.sectors.length} worlds` })] : [])), el('em')); $(route ? 'routes' : 'worlds').append(b);
   });
-  $('formList').append(...FORMS.map((f, k) => { const li = el('li'); li.innerHTML = formIcon(k); li.firstChild.style.color = f.c; li.append(el('div', {}, el('b', { textContent: `${SHIPS[k].name}: ${f.name}` }), f.hint)); return li; }));
+  $('formList').append(...FORMS.map((f, k) => { const li = el('li'); li.innerHTML = formIcon(k); li.firstChild.style.color = f.c; li.append(el('div', {}, el('b', { textContent: `${SHIPS[k].name}: ${f.name}` }), `${f.hint}. ${f.power}: ${f.does[0].toLowerCase()}${f.does.slice(1)}.`)); return li; }));
   $('itemList').append(...Object.entries(ITEMS).map(([k, v]) => { const li = el('li'); li.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${ICON[k]}</svg>`; li.append(el('div', {}, el('b', { textContent: v.name }), v.hint)); return li; }));
 }
 // The career panel: six cups, and what the one you picked holds
@@ -132,7 +132,7 @@ export function drawLobby(G) {
   press('skins', (b, i) => i === G.me.skin); [...$('skins').children].forEach((b, i) => b.classList.toggle('shut', !finishOpen(G.career, G.best, i))); press('kindSeg', (b, i) => i === (G.trial ? 2 : G.sel.u ? 1 : 0)); for (const b of $('pane-race').querySelectorAll('.vs')) b.hidden = G.trial; $('trialNote').hidden = !G.trial; $('ultNote').hidden = G.trial || !G.sel.u;
   for (const b of $('pane-track').querySelectorAll('.card')) { const c = COURSES[+b.dataset.c], m = medal(c.id, G.best[c.id]), e = b.lastChild; if (e.dataset.m !== String(m)) { e.dataset.m = m; e.innerHTML = m ? medalSvg(m) : ''; } }
   const s = SHIPS[peek >= 0 ? peek : G.me.kind], bars = [['Top speed', (s.top - 110) / 16], ['Launch', (s.acc - 36) / 30], ['Handling', (s.turn - 1.4) / 0.9], ['Boost', (s.boost - 0.6) / 0.75], ['Weight', (s.mass - 0.5) / 1.2]]; $('shipName').textContent = s.name; $('shipNote').textContent = peek >= 0 ? shipHow(peek) : s.note;
-  { const k = peek >= 0 ? peek : G.me.kind, F = FORMS[k], open = formOpen(G.career, k), b = $('formBtn'); b.style.setProperty('--c', F.c); b.classList.toggle('shut', !open); b.firstElementChild.innerHTML = formIcon(k); b.children[1].replaceChildren(el('b', { textContent: F.name }), el('small', { textContent: open ? F.hint : formHow(k) })); b.lastElementChild.hidden = peek >= 0; }
+  { const k = peek >= 0 ? peek : G.me.kind, F = FORMS[k], open = formOpen(G.career, k), b = $('formBtn'); b.style.setProperty('--c', F.c); b.classList.toggle('shut', !open); b.firstElementChild.innerHTML = formIcon(k); b.children[1].replaceChildren(el('b', { textContent: F.name }), el('small', { textContent: open ? `${F.hint}. Power: ${F.power}` : formHow(k) })); b.lastElementChild.hidden = peek >= 0; }
   $('stats').replaceChildren(...bars.flatMap(([n, v]) => { const f = el('b'); f.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; return [el('span', { textContent: n }), el('i', {}, f)]; }));
   $('cName').textContent = c.name; $('cPlace').textContent = route ? c.blurb : loc.place; const best = G.best[c.id];
   const got = medal(c.id, best), up = Math.min(3, got + 1); $('cBest').innerHTML = got ? medalSvg(got) : ''; $('cBest').append((best ? 'Best lap ' + fmtTime(best) + '. ' : '') + (got < 3 ? `${MEDALS[up]} lap ${fmtTime(target(c.id, up))}` : '')); $('tInfo').replaceChildren(el('b', { textContent: c.name }), ' ' + (route ? places(c) : loc.twist));
@@ -156,9 +156,14 @@ const FORM_ICON = [ // one mark for each ultimate form
   '<path d="M24 6c3 7 1 9 6 12 6 1 10-2 14-6-1 9-6 14-13 16-2 6-4 9-7 14-3-5-5-8-7-14C10 26 5 21 4 12c4 4 8 7 14 6 5-3 3-5 6-12z"/>', '<path d="M24 5l15 8-4 8 5 9-9 13H17L8 30l5-9-4-8zM18 20l6 5 6-5M24 25v12" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>', '<path d="M24 14l4 6-4 24-4-24zM21 17C12 6 5 7 3 11s7 10 17 11zM27 17C36 6 43 7 45 11s-7 10-17 11zM21 25c-8-1-13 3-12 7s8 1 12-4zM27 25c8-1 13 3 12 7s-8 1-12-4z"/>', '<circle cx="24" cy="24" r="10"/><path d="M24 3v8M24 37v8M3 24h8M37 24h8M9 9l6 6M33 33l6 6M39 9l-6 6M15 33l-6 6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
   '<path d="M24 8c4 6 11 9 21 10-6 3-9 7-10 12-4-3-7-3-9 0l-1 14h-2l-1-14c-2-3-5-3-9 0-1-5-4-9-10-12C13 17 20 14 24 8z"/>', '<path d="M24 2l5 26h-10zM15 24l3 4-4 12zM33 24l-3 4 4 12zM21 31h6l-1 14h-4z"/>', '<path d="M24 4l17 10v20L24 44 7 34V14zM24 13l-9 5.500v11L24 35l9-5.500v-11z" fill-rule="evenodd"/>', '<path d="M22 14L4 6c1 7 6 11 15 13L6 20c2 5 7 7 14 6l-9 7c4 3 8 1 11-3v14h4V30c3 4 7 6 11 3l-9-7c7 1 12-1 14-6l-13-1c9-2 14-6 15-13l-18 8zM24 2a7 2.500 0 1 1 0 5 7 2.500 0 1 1 0-5z"/>'];
 export const formIcon = (k) => `<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">${FORM_ICON[k]}</svg>`;
+const POW_ICON = [ // and one for each power
+  '<path d="M25 3c2 9 12 13 12 26a13 13 0 0 1-26 0c0-7 4-10 6-15 2 3 3 5 3 8 4-5 6-11 5-19zM24 42a6 6 0 0 0 6-6c0-4-3-5-5-10-2 5-7 6-7 10a6 6 0 0 0 6 6z" fill-rule="evenodd"/>', '<path d="M4 18h16v-8l24 14-24 14v-8H4z"/>', '<path d="M24 4l7 7-7 7-7-7zM11 22l7 7-7 7-7-7zM37 22l7 7-7 7-7-7zM24 26l4 4-4 14-4-14z"/>', '<path d="M24 4a20 20 0 0 1 20 20h-5a15 15 0 0 0-15-15zM24 44A20 20 0 0 1 4 24h5a15 15 0 0 0 15 15zM24 14a10 10 0 0 1 10 10h-4a6 6 0 0 0-6-6zM24 34a10 10 0 0 1-10-10h4a6 6 0 0 0 6 6z"/><circle cx="24" cy="24" r="4"/>',
+  '<path d="M3 40c8-1 9-8 10-16C15 12 24 6 36 8c6 1 9 6 9 11-3-4-7-5-11-4-6 1-8 6-6 11 2 6 8 9 17 8v6z"/>', '<path d="M4 10l14 14L4 38zM18 10l14 14-14 14zM34 10h6v28h-6z"/>', '<circle cx="24" cy="24" r="6"/><path d="M24 11a13 13 0 1 0 .1 0zM24 3a21 21 0 1 0 .1 0z" fill="none" stroke="currentColor" stroke-width="4"/>', '<path d="M11 3h26v6c0 7-6 11-9 15 3 4 9 8 9 15v6H11v-6c0-7 6-11 9-15-3-4-9-8-9-15zM17 40h14c-1-5-4-8-7-11-3 3-6 6-7 11z" fill-rule="evenodd"/>'];
+export const powIcon = (k) => `<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">${POW_ICON[k]}</svg>`;
 function drawUltra(p) { // the ring round the mark fills with the meter; in the form it runs down
-  const u = $('ult'), F = FORMS[p.kind], show = !p.ua && (p.ug > 0 || p.ul > 0); if (u.hidden === show) u.hidden = !show; if (!show) return; if (u.dataset.k !== String(p.kind)) { u.dataset.k = p.kind; u.firstElementChild.innerHTML = formIcon(p.kind); u.style.setProperty('--c', F.c); u.style.setProperty('--c2', F.c2); }
-  const v = (p.ul > 0 ? p.ul / F.time : p.ult).toFixed(3), st = p.ul > 0 ? 'on' : p.ult >= 1 ? 'ready' : ''; if (u.dataset.v !== v) { u.dataset.v = v; u.style.setProperty('--v', v); } if (u.dataset.st !== st) u.dataset.st = st;
+  const u = $('ult'), F = FORMS[p.kind], show = p.ug > 0 || p.ul > 0; if (u.hidden === show) u.hidden = !show; if (!show) return; if (u.dataset.k !== String(p.kind)) { u.dataset.k = p.kind; u.dataset.st = '-'; u.style.setProperty('--c', F.c); u.style.setProperty('--c2', F.c2); }
+  const on = p.ul > 0, cd = p.ua ? POW_UA : F.cd, w = on ? 1 - Math.min(1, p.pw / cd) : 0, v = (p.ua ? w : on ? p.ul / F.time : p.ult).toFixed(3), st = on ? (p.pw > 0 ? 'on' : 'power') : p.ult >= 1 ? 'ready' : ''; if (u.dataset.v !== v) { u.dataset.v = v; u.style.setProperty('--v', v); } if (!p.ua) u.style.setProperty('--w', w.toFixed(2)); // round the mark: the time left. Behind it, rising: its power coming back
+  if (u.dataset.st !== st) { u.dataset.st = st; u.firstElementChild.innerHTML = on ? powIcon(p.kind) : formIcon(p.kind); }
 }
 export function drawHud(G, list, me) {
   const E = hudEls(), n = list.length, r = Math.max(0, list.indexOf(me)) + 1, T = G.T, p = me.p; put(E.rank, r); put(E.of, '/' + n);

@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import { clamp, mod, rng, smooth, fmtTime } from './util.js';
 import { COURSES, LOCATIONS } from './courses.js';
 import { Track } from './track.js';
-import { SHIPS, WARP, HYPER, newShip, place, step, interact, attitude, rollItem, transform, shove } from './physics.js';
+import { SHIPS, WARP, HYPER, newShip, place, step, interact, attitude, rollItem, transform, shove, power } from './physics.js';
 import { FORMS } from './forms.js';
+import { LASTS, meshFor, dropPow, tend } from './powers.js';
 import { MISSIONS, Mission, starsOf, storyOpen, nextMission, brief } from './story.js';
 import { Front } from './front.js';
-import { drive, unleash, RIVALS } from './ai.js';
+import { drive, unleash, wield, RIVALS } from './ai.js';
 import { CUPS, FINISH, MEDALS, medal, cupOpen, shipOpen, formOpen, finishOpen, inThree, readCareer, course } from './career.js';
 import { Ghost } from './ghost.js';
 import { World, loadLocation } from './world/world.js';
@@ -225,9 +226,9 @@ function shipLight(e, look, race) {
 const hurt = (e, k) => { e.dmg = Math.min(1, (e.dmg || 0) + k); };
 
 // ------------------------------------------------------------------ things pilots leave on the track
-function clearObjs() { for (const o of G.objs) { if (o.m) disposeOf(o.m); if (o.m2) disposeOf(o.m2); } G.objs = []; }
+function clearObjs() { for (const o of G.objs) { if (o.m) (LASTS[o.k] ? dropPow : disposeOf)(o.m); if (o.m2) disposeOf(o.m2); } G.objs = []; }
 function addObj(o) {
-  const w = G.worlds[o.sec]; o.t0 = G.t; o.life = o.k === 'comet' ? 7 : 6;
+  const w = G.worlds[o.sec]; o.t0 = G.t; o.life = LASTS[o.k] || (o.k === 'comet' ? 7 : 6);
   if (w) { // drawn only in a world that is built; the rules apply either way
     const s = G.T.local(o.d, o.sec);
     if (o.k === 'worm') { o.m = w.portal('#8f7bff', 6, 'entry'); w.place(o.m, s, o.x, 4.4); const b = w.portal('#57d9ff', 6, 'exit'); w.place(b, s + o.len, 0, 4.4); w.scene.add(o.m, b); o.m2 = b; }
@@ -239,6 +240,7 @@ function addObj(o) {
       w.place(o.m, s, o.x, 3.9); w.scene.add(o.m);
     }
     if (o.k === 'comet') { o.m = new THREE.Group(); o.m.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.2, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color('#dff6ff').multiplyScalar(3) }))); w.scene.add(o.m); }
+    if (LASTS[o.k] && (o.m = meshFor(o.k, o.kind))) w.scene.add(o.m);
   }
   G.objs.push(o);
 }
@@ -247,7 +249,7 @@ function addObj(o) {
   // programs requested; every later one shares them. (All worlds have the same set of lights, so once is enough.)
 function warmExtras() {
   const keep = (G.warmKeep = new THREE.Group()), n = G.objs.length;
-  for (const k of ['worm', 'hole', 'comet']) addObj({ k, d: 60, x: 0, len: 120, sec: G.sec });
+  for (const k of ['worm', 'hole', 'comet', 'fire', 'tide', 'drone']) addObj({ k, kind: 0, d: 60, x: 0, len: 120, sec: G.sec });
   for (const o of G.objs.splice(n)) for (const m of [o.m, o.m2]) if (m) keep.add(m);
   keep.add(ghostHull(0), createShip(2, COLORS[0]).o, new THREE.Mesh(new THREE.PlaneGeometry(1, 1), dropMat())); fx.ambientMats(); post.warmWith(keep, G.world.scene); post.warmWith(fx.o, G.world.scene);
 }
@@ -260,13 +262,14 @@ function updateObjs() {
       o.m.scale.setScalar(grow); o.rings.forEach((r, i) => (r.rotation.z = G.t * (3 - i))); o.warn.scale.setScalar(1 + 0.12 * Math.sin(G.t * 9));
       if (shown && Math.random() < 0.7) { const a = Math.random() * 6.28; T.pos(o.d + Math.sin(a) * 15, o.sec, o.x + Math.cos(a) * 13, 1 + Math.random() * 5, P1); T.pos(o.d, o.sec, o.x, 3.9, P2); P2.sub(P1).multiplyScalar(1.8); fx.spark(P1, P2, '#ffb060', 0.5, 0.55, 2.2); }
     }
-    if (o.k === 'comet') {
+    if (LASTS[o.k]) tend(o, age, dt, T, G.ents.get(o.owner), o.sec === G.sec ? G.worlds[o.sec] : null, fx, G.ents.values(), post.q === 0);
+    if (o.k === 'comet' || o.k === 'drone') {
       const e = G.ents.get(o.target); if (!e || e.fin || e.gone || e.p.sec !== o.sec || e.p.hyp > 0) o.dead = 1;
-      else { o.d += (Math.max(e.p.vs, 55) + 78) * dt; o.x += clamp(e.p.x - o.x, -28 * dt, 28 * dt); if (o.d > e.p.d + 7) o.dead = 1; if (o.m) { T.pos(o.d, o.sec, o.x, 1.9, o.m.position, fr); if (shown) fx.spark(o.m.position, P2.copy(fr.T).multiplyScalar(20).add(P1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(9)), '#6fd0ff', 1.1, 0.5, 2.2); } }
+      else { o.d += (Math.max(e.p.vs, 55) + 78) * dt; o.x += clamp(e.p.x - o.x, -28 * dt, 28 * dt); if (o.d > e.p.d + 7) o.dead = 1; if (o.m) { T.pos(o.d, o.sec, o.x, 1.9, o.m.position, fr); if (shown) fx.spark(o.m.position, P2.copy(fr.T).multiplyScalar(20).add(P1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(9)), o.k === 'drone' ? FORMS[2].c : '#6fd0ff', o.k === 'drone' ? 0.7 : 1.1, 0.5, 2.2); } }
     }
     if (age > o.life) o.dead = 1;
   }
-  G.objs = G.objs.filter((o) => { if (!o.dead) return true; if (o.k === 'comet' && o.m && o.sec === G.sec) fx.burst(o.m.position, '#bfeaff', 26, 28, 0.9, 0.5); if (o.m) disposeOf(o.m); if (o.m2) disposeOf(o.m2); return false; });
+  G.objs = G.objs.filter((o) => { if (!o.dead) return true; if ((o.k === 'comet' || o.k === 'drone') && o.m && o.sec === G.sec) fx.burst(o.m.position, o.k === 'drone' ? FORMS[2].c2 : '#bfeaff', o.k === 'drone' ? 14 : 26, 28, 0.9, 0.5); if (o.m) (LASTS[o.k] ? dropPow : disposeOf)(o.m); if (o.m2) disposeOf(o.m2); return false; });
 }
 // events travel inside the sender's state, numbered, so a dropped packet never loses one
 function fire(e, k, d, x, target = '', len = 0) { const ev = [++G.seq, k, e.id, r2(d), r2(x), target, len, e.p.sec]; G.evq.push(ev); if (G.evq.length > 7) G.evq.shift(); apply(ev); }
@@ -276,15 +279,28 @@ function apply([, k, owner, d, x, target, len, sec]) {
     G.sound.play('time'); const o = G.ents.get(owner); if (o?.pos && o.ship && o.p.sec === G.sec) fx.ring(o.pos, o.ship.o.quaternion, '#ff5a6e', 4, 70, 0.9, 1.6); // a ripple runs forward down the track
     for (const e of G.ents.values()) if (e.id !== owner && isMine(e) && e.p.d > d && !e.fin) { if (e.p.shield > 0) { e.p.shield = 0; cue(e, 'block'); } else { e.p.dil = 2.8; if (e === G.my) say('Time dilation'); } } return;
   }
-  if (k === 'wave') { // Citadel's shock wave: everyone works out what it does to the ships they fly
-    const o = G.ents.get(owner); if (sec === G.sec && o?.pos) { G.T.pos(d, sec, x, 0.5, P1, fr); M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); QF.setFromRotationMatrix(M4); fx.ring(P1, QF, FORMS[6].c, 4, 32, 0.6, 2.6); fx.ring(P1, QF, FORMS[6].c2, 2, 22, 0.45, 1.6); if (G.my && Math.abs(G.my.p.d - d) < 120) { G.sound.play('wave'); if (o === G.focus) director.cue('wave'); } }
-    for (const e of G.ents.values()) if (e.id !== owner && isMine(e) && e.p.sec === sec && !e.fin) shove(e.p, d, x, (c, v) => cue(e, c, v)); return;
-  }
+  if (k === 'pow') return unfold(G.ents.get(owner), d, x, String(target).slice(0, 200), clamp(num(len, 150), 60, 260), sec);
+  if (k === 'slam') { const e = G.ents.get(String(target)); if (!e || e.id === owner) return; if (e.pos && e.ship && sec === G.sec) { fx.ring(e.pos, e.ship.o.quaternion, FORMS[1].c2, 1.5, 13, 0.35, 2.2); fx.burst(e.pos, FORMS[1].c2, 18, 20, 0.6, 0.45, P2.copy(e.fwd).multiplyScalar(e.p.vs * 0.8)); } if (isMine(e) && !e.fin) shove(e.p, d, x, (c, v) => cue(e, c, v)); return; }
   if (!['worm', 'hole', 'comet'].includes(k) || G.objs.length > 40) return;
   addObj({ k, owner, d, x, target, sec, len: clamp(num(len, 400), 50, 600) });
   if (sec === G.sec && (!G.my || Math.abs(G.my.p.d - d) < 300)) G.sound.play(k === 'worm' ? 'respawn' : k);
   if (k === 'comet' && target === G.net.id) { say('Comet inbound'); G.sound.play('alert'); }
 }
+// The power of an ultimate form, as it reaches every pilot: what it leaves on the track, what it looks and sounds like,
+// and what it does to the ships flown here.
+const POW_SND = ['burn', 'burn', 'comet', 'hole', 'spout', 'warpin', 'wave', 'time'], POW_CUE = ['burn', 'burn', 'comet', 'wave', 'wave', 'burn', 'wave', 'wave'];
+function unfold(o, d, x, target, len, sec) {
+  if (!o || o.p.ul <= 0) return; const kind = o.kind, F = FORMS[kind], here = sec === G.sec && !!o.pos && !!o.ship, add = (k, q) => { if (G.objs.length < 40) addObj({ k, owner: o.id, kind, d, x, sec, ...q }); };
+  if (kind === 0) add('fire', { pts: [], n: 0 }); if (kind === 1) add('ram'); if (kind === 3) add('well'); if (kind === 4) add('tide', { d: d + 8, v: len, met: {} });
+  if (kind === 2) target.split(',').slice(0, 3).forEach((id, i) => { if (id !== o.id && G.ents.has(id)) { add('drone', { d: d + 6, x: x + (i - 1) * 4, target: id }); if (id === G.net.id) { say('Drone inbound'); G.sound.play('alert'); } } });
+  if (kind === 6) for (const e of G.ents.values()) if (e !== o && isMine(e) && e.p.sec === sec && !e.fin) shove(e.p, d, x, (c, v) => cue(e, c, v), 2.4);
+  if (kind === 7) for (const e of G.ents.values()) if (e !== o && isMine(e) && e.p.sec === sec && !e.fin && e.p.d > d && e.p.d < d + 260 && !(e.p.inv > 0)) { if (e.p.shield > 0) { e.p.shield = 0; cue(e, 'block'); } else { e.p.dil = 2; if (e === G.my) say('Time slows'); } }
+  if (here) { const q = o.ship.o.quaternion, flat = () => { G.T.pos(d, sec, x, 0.5, P1, fr); M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); return QF.setFromRotationMatrix(M4); };
+    if (kind === 6) { flat(); fx.ring(P1, QF, F.c, 4, 40, 0.6, 2.8); fx.ring(P1, QF, F.c2, 2, 26, 0.45, 1.8); } else if (kind === 7) { fx.ring(o.pos, q, F.c, 4, 70, 0.9, 1.6); fx.ring(o.pos, q, F.c, 2, 40, 0.6, 0.7); } else fx.ring(o.pos, q, F.c2, 2, 16, 0.4, 2.2);
+    if (kind === 5) { fx.burst(o.pos, F.c, 34, 26, 0.8, 0.5, P2.copy(o.fwd).multiplyScalar(o.p.vs * 0.5)); fx.ring(o.pos, q, F.c, 14, 1, 0.35, 2.4); } }
+  if (o === G.focus) { G.sound.play(POW_SND[kind]); director.cue(POW_CUE[kind]); if (!G.done) cinema.mark(3); if (o === G.my) { say(F.power, 1000); if (touch && !G.calm) navigator.vibrate?.(40); } } else if (here && G.focus?.pos && Math.abs(G.focus.p.d - d) < 160) G.sound.play(POW_SND[kind], 0.5);
+}
+function wieldPower(e) { return power(e.p, (k) => cue(e, k)); }
 function useItem(e, list) {
   const p = e.p, k = p.item, T = G.T; if (!k || p.warp > 0 || p.fall > 0 || p.spin > 0 || p.hyp > 0) return;
   const room = p.gate - p.d; p.item = null;
@@ -302,7 +318,7 @@ function cue(e, k, v) {
   if (k === 'warpin' && e === G.my && G.objs.some((o) => o.k === 'worm' && o.sec === p.sec && Math.abs(o.d - p.d) < 6)) e.skip = true; // a lap shortened by a wormhole wins no medal (a rift is part of the track: that one is earned)
   // (rivals only get something out of half the crystals they hit)
   if (G.mis && e === G.my && !e.fin) G.mis.note(k, v);
-  if (k === 'ultra') { e.skip = true; e.dmg = (e.dmg || 0) * 0.4; } if (k === 'ready') { e.ulT = G.t + 1 + Math.random() * 5; e.p.uh = 0; } if (k === 'wave') return void (isMine(e) && fire(e, 'wave', p.d, p.x)); // (a lap flown partly in a form wins no medal, like one shortened by a wormhole)
+  if (k === 'ultra') { e.skip = true; e.dmg = (e.dmg || 0) * 0.4; } if (k === 'ready') { e.ulT = G.t + 1 + Math.random() * 5; e.p.uh = 0; } if (k === 'power') { const l = e.kind === 2 ? ranking().filter((q) => q !== e && !q.fin && !q.gone && q.p.sec === p.sec && q.p.hyp <= 0 && q.p.d > p.d && q.p.d < p.d + 420).reverse().slice(0, 3).map((q) => q.id).join(',') : ''; return void fire(e, 'pow', p.d, p.x, l, e.kind === 4 ? r2(p.vs + 62) : 0); } if (k === 'slam') return void fire(e, 'slam', p.d, p.x, v); // (a lap flown partly in a form wins no medal, like one shortened by a wormhole)
   if (k === 'spin') hurt(e, 0.3); if (k === 'wall') hurt(e, 0.03 + Math.min(0.09, v * 0.004)); if (k === 'bump') hurt(e, Math.min(0.06, v * 0.004)); if (k === 'respawn') e.dmg = (e.dmg || 0) * 0.5;
   if (k === 'crate') { if (w) w.taken[v] = G.t; if (!p.item && !G.noItems && G.solo !== 'trial' && (!e.bot || Math.random() < 0.5)) { const l = ranking(); p.item = rollItem(l.indexOf(e), l.length); e.use = G.t + 2.5 + Math.random() * 6; } if (here && me) fx.burst(e.pos, look.accent, 14, 14, 0.5, 0.4); }
   if (here) {
@@ -320,6 +336,7 @@ function cue(e, k, v) {
     if (k === 'burn') fx.ring(e.pos, q, '#ffb04a', 2, 12, 0.45, 2.2);
     if (k === 'shield') fx.ring(e.pos, q, '#5fe0ff', 1, 8, 0.5, 1.6);
     if (k === 'ultra') { const F = FORMS[e.kind], qf = flat(), run = P2.copy(fr.T).multiplyScalar(p.vs * 0.85).clone(); fx.ring(e.pos, q, F.c2, 1, 15, 0.5, 2.6); fx.ring(e.pos, q, F.c, 3, 26, 0.8, 1.8); fx.ring(P1, qf, F.c, 2, 30, 0.7, 1.8); fx.burst(e.pos, F.c2, me ? 46 : 20, 30, 0.8, 0.7, run); fx.burst(e.pos, F.c, me ? 40 : 14, 18, 1.2, 0.9, run); if (!me && G.my && Math.abs(G.my.p.d - p.d) < 220) G.sound.play('ultra', 0.35); }
+    if (k === 'stung' || k === 'burnt') { const F = FORMS[k === 'stung' ? 2 : 0]; fx.burst(e.pos, F.c2, 12, 14, 0.6, 0.45, P2.copy(fr.T).multiplyScalar(p.vs * 0.8)); if (k === 'stung') fx.ring(e.pos, q, F.c, 6, 1.5, 0.4, 2); }
     if (k === 'ultoff') { fx.ring(e.pos, q, FORMS[e.kind].c, 9, 2, 0.4, 1.2); fx.burst(e.pos, FORMS[e.kind].c2, 16, 14, 0.6, 0.5, P2.copy(fr.T).multiplyScalar(p.vs * 0.8)); }
     if (k === 'feed') { fx.ring(e.pos, q, FORMS[e.kind].c2, 2, 12, 0.4, 2); }
     if (k === 'hyper') { fx.ring(e.pos, q, '#cfe6ff', 3, 40, 0.6, 2.6); fx.burst(e.pos, '#cfe6ff', 40, 50, 1, 0.5, P2.copy(fr.T).multiplyScalar(160)); }
@@ -332,12 +349,13 @@ function cue(e, k, v) {
   if (!me) return;
   if (k === 'ultra') { const F = FORMS[e.kind]; say(F.name, 1500); if (!G.calm && alone() && !G.auto) G.slow = 0.55; } if (k === 'feed') { G.sound.play('tier', Math.min(3, v)); } if (k === 'ready' && e === G.my && !G.my.fin) say(touch ? 'Ultimate ready' : 'Ultimate ready: press F', 1700);
   if (touch && !G.calm) { const z = { wall: 18, spin: 60, pad: 14, ring: 14, turbo: 12, land: 20, bottom: 35, block: 25, burn: 30, ultra: 70, ready: 20, bump: v > 4 ? 16 : 0 }[k]; if (z) navigator.vibrate?.(z); }
+  if (k === 'warpout' && p.wT < 1) { director.cue('clean'); return; } // out of a blink: no flash
   G.sound.play(k, v); director.cue(k, k === 'land' ? clamp(v, 0, 2) : k === 'shield' ? (p.x > 0 ? -1 : 1) : v);
   if (k === 'hyper') { say('Light speed', 1900); G.hyFade = 1; if (G.T.multi) { const nx = (p.sec + 1) % G.T.n; if (!G.worlds[nx]) G.buildQ.unshift(nx); } }
   if (k === 'arrive') say(LOCATIONS[G.T.loops[v].id].place, 2200);
   { const w = { spin: 4, land: v > 1.4 ? 2.5 : 0, turbo: v > 2 ? 2 : 0, geyser: 2, block: 2.5, ultra: 5 }[k]; if (w && !G.done) cinema.mark(w); }
   if (e !== G.my || G.my.fin) return;
-  const m = { turbo: v > 2 ? 'Hyper drift' : '', spin: 'Hit', block: 'Blocked', fall: 'Off the deck' }[k]; if (m) say(m, 900); // words only for what you could not see for yourself
+  const m = { turbo: v > 2 ? 'Hyper drift' : '', spin: 'Hit', stung: 'Slowed by a drone', burnt: 'Burning', block: 'Blocked', fall: 'Off the deck' }[k]; if (m) say(m, 900); // words only for what you could not see for yourself
 }
 
 // ------------------------------------------------------------------ input
@@ -350,7 +368,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { const m = MAP[e.code]; if (m) keys.delete(m); }); addEventListener('blur', () => keys.clear());
 const fireMine = () => { if (G.my && G.t > 0 && !G.my.fin) useItem(G.my, ranking()); };
-const ultraMine = () => { const e = G.my; if (!e || G.t <= 0 || e.fin || G.paused) return; if (!transform(e.p, (k, v) => cue(e, k, v)) && e.p.ug && e.p.ul <= 0) { G.sound.play('click'); if (e.p.ult < 1) say(`${FORMS[e.kind].name}: ${Math.floor(e.p.ult * 100)}%`, 700); } };
+const ultraMine = () => { const e = G.my; if (!e || G.t <= 0 || e.fin || G.paused) return; if (e.p.ul > 0) { if (!wieldPower(e)) G.sound.play('click'); return; } if (!transform(e.p, (k, v) => cue(e, k, v)) && e.p.ug && e.p.ul <= 0) { G.sound.play('click'); if (e.p.ult < 1) say(`${FORMS[e.kind].name}: ${Math.floor(e.p.ult * 100)}%`, 700); } };
 const st = $('stick'), knob = (x) => st.style.setProperty('--x', x * 50 + 'px');
 st.onpointerdown = (e) => { tch.id = e.pointerId; tch.o = e.clientX; tch.x = 0; st.setPointerCapture(e.pointerId); }; st.onpointermove = (e) => { if (e.pointerId === tch.id) { tch.x = clamp((e.clientX - tch.o) / 55, -1, 1); knob(tch.x); } }; st.onpointerup = st.onpointercancel = () => { tch.id = null; tch.x = 0; knob(0); };
 for (const [id, k] of [['tDrift', 'drift'], ['tBrake', 'brake']]) { $(id).onpointerdown = (e) => { e.preventDefault(); tch[k] = true; }; $(id).onpointerup = $(id).onpointercancel = $(id).onpointerleave = () => (tch[k] = false); } $('tItem').onpointerdown = (e) => { e.preventDefault(); fireMine(); }; $('ult').onpointerdown = (e) => { e.preventDefault(); ultraMine(); };
@@ -385,7 +403,7 @@ function begin(race, go, watch, solo = '') {
     if (G.awaits !== race.i) { G.awaits = race.i; needAll(T).then(() => { if (G.awaits !== race.i) return; G.awaits = 0; begin(race, race.o === G.net.id ? Math.max(go, now() + COUNT * 1000) : go, watch, solo); }); } return; } }
   cinema.end(); G.ghost?.drop(); G.ghost = null; G.laps = []; G.news = []; G.solo = solo; G.mis = solo === 'story' ? new Mission(MISSIONS[G.misN], (G.fails ||= {})[MISSIONS[G.misN].id] || 0) : null; G.view = 'race'; $('hud').dataset.solo = solo; $('hud').classList.toggle('one', race.g.length === 1 && !!solo); radio(null); G.medal0 = medal(COURSES[race.c].id, G.best[COURSES[race.c].id]);  $('sheet').hidden = $('pause').hidden = $('help').hidden = $('set').hidden = $('gfx').hidden = $('snd').hidden = true; G.open('home'); clearEnts(); clearObjs();
   G.T = new Track(COURSES[race.c]); G.worlds = []; G.mode = 'race'; G.race = race; setActive(0); G.buildQ = aheadOf(G.T); G.world.taken.fill(0);
-  G.openHad = opened(); cinema.podDone = false; Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, slow: 0, awarded: false, hyFade: 0, rear: false, calmTill: 12, auth: race.o });
+  G.openHad = opened(); cinema.podDone = false; Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, slow: 0, awarded: false, hyFade: 0, rear: false, calmTill: 12, calmP: 8, auth: race.o });
   G.seen.clear(); for (const [k, q] of humans()) G.seen.set(k, Math.max(0, ...(q.pr.ev || []).filter(() => q.pr.R === race.i).map((e) => num(e[0]))));
   const used = new Set([G.me.color, ...race.g.map((id) => G.net.peers.get(id)?.pr.c)]), free = COLORS.map((_, i) => i).filter((i) => !used.has(i));
   race.g.forEach((id, n) => {
@@ -393,7 +411,7 @@ function begin(race, go, watch, solo = '') {
     else if (/^b\d$/.test(id)) { const i = +id[1], turn = solo === 'cup' ? CUPS.findIndex((q) => q.id === G.career.run.cup) : race.i % 8, who = RIVALS[G.mis ? G.mis.m.who[i] : (i + turn) % 8]; e = ent(id, who.name, who.kind, free[(i + turn) % free.length] ?? i, true); e.who = who; e.lane = ((i * 0.37 + 0.2) % 1) * 2 - 1; e.sk = [0.9, 0.955, 1.0][race.k] * (1 - i * 0.004); if (G.mis) e.sk = G.mis.m.skill * (1 - i * 0.006); }
     else { const q = G.net.peers.get(id)?.pr || {}; e = ent(id, q.n, q.k, q.c, false, q.f); }
     e.p.ug = solo === 'trial' || G.noForms ? 0 : e.bot ? [0.45, 0.8, 1][race.k] : formOpen(G.career, e.kind) ? 1 : 0; // how fast its ultimate meter fills
-    if (race.u) { e.p.ug = 0; e.p.ua = 0.01 + n * 0.7; e.p.ul = 1; } // an ultimate race: every ship is in its form from the grid to the flag
+    if (race.u) { e.p.ug = 0; e.p.ua = 0.01 + n * 0.7; e.p.ul = 1; e.p.pw = e.bot ? 6 + n * 1.3 : 3; } // an ultimate race: every ship is in its form from the grid to the flag
     if (G.mis) { const m = G.mis.m; if (e.bot) { e.p.ug = m.kind === 'boss' ? 1.1 : m.kind === 'chase' ? 0 : 0.7; e.p.ult = m.kind === 'boss' ? 0.55 : 0; } else if (e.p.ug) e.p.ult = m.charge || 0; }
     if (G.mis?.m.kind === 'chase' && e.bot) { place(e.p, G.T, G.mis.m.lead, 0); } else if (solo === 'trial') { place(e.p, G.T, -300, 0); e.lap = -1; } else place(e.p, G.T, -14 - n * 8, n % 2 ? 6.5 : -6.5); /* (alone against the clock you cross the line already at speed) */ G.ents.set(id, e);
   });
@@ -518,7 +536,9 @@ function simulate(dt) {
       if (!e.fin && p.d >= G.race.l * T.L) { e.fin = Math.round(t * 1000); if (me) { const r = 1 + all.filter((q) => q !== e && q.fin && q.fin < e.fin).length; if (G.mis) { const o = Math.max(-1e9, ...all.filter((q) => q !== e).map((q) => (q.fin ? 1e9 : q.p.d))); G.mis.finish({ rank: r, t, by: o < -1e8 ? 9 : (p.d - o) / Math.max(60, p.vs) }); } say(G.mis ? (G.mis.stars ? 'Mission complete' : G.mis.failed) : G.solo === 'trial' ? 'Time' : r === 1 ? 'You win' : `Finished ${r}${[, 'st', 'nd', 'rd'][r] || 'th'}`, 2600); G.sound.play(r === 1 ? 'win' : 'done'); G.sound.play('cheer', 1); send(true); } }
     }
   }
-  for (const e of all) { if (e.bot && isMine(e) && e.p.item && G.t > e.use && !e.fin) useItem(e, list); if (e.p.ult >= 1 && isMine(e) && !e.fin && (e.bot || (G.auto && e === G.my)) && G.t > (e.ulT || 0) && unleash(e.p, T, all, G.race.k)) transform(e.p, (k, v) => cue(e, k, v)); if (G.auto && e === G.my && e.p.item && G.t > e.use) useItem(e, list); if (!isMine(e)) glide(e, dt); }
+  for (const e of all) { if (e.bot && isMine(e) && e.p.item && G.t > e.use && !e.fin) useItem(e, list); if (e.p.ul > 0 && e.p.pw <= 0 && isMine(e) && !e.fin && (e.bot || (G.auto && e === G.my)) && G.t > (e.pwT || 0) && wield(e.p, T, all, G.race.k)) { // rivals take turns with what touches a pilot: one every 7 s at most
+      const near = e.bot && e.kind !== 5 && all.some((q) => !q.bot && !q.fin && q.p.sec === e.p.sec && Math.abs(q.p.d - e.p.d) < 200); if (near && G.t < G.calmP) e.pwT = G.calmP + Math.random() * 3; else { if (near) G.calmP = G.t + 7; e.pwT = G.t + 1.5 + Math.random() * 2; wieldPower(e); } }
+    if (e.p.ult >= 1 && isMine(e) && !e.fin && (e.bot || (G.auto && e === G.my)) && G.t > (e.ulT || 0) && unleash(e.p, T, all, G.race.k)) transform(e.p, (k, v) => cue(e, k, v)); if (G.auto && e === G.my && e.p.item && G.t > e.use) useItem(e, list); if (!isMine(e)) glide(e, dt); }
 }
 function glide(e, dt) { const g = e.tgt, p = e.p; if (!g) return; const a = Math.min((now() - g.at) / 1000 + 0.04, 0.6), d = g.d + (p.hyp > 0 ? 0 : g.vs * a), x = g.x + g.vx * Math.min(a, 0.25), k = 1 - Math.exp(-dt * 11); if (p.hyp <= 0) p.d += g.vs * dt; if (Math.abs(d - p.d) > 70) p.d = d; else p.d += (d - p.d) * k; p.x += (x - p.x) * k; p.h += (g.h - p.h) * k; p.steer = clamp((g.psi - p.psi) * 6, -1, 1); p.psi += (g.psi - p.psi) * k; p.vs = g.vs; p.vx = g.vx; p.yr = 0; p.ax += ((p.boost > 0 ? 70 : 0) - p.ax) * Math.min(1, dt * 8); for (let q = Math.min(dt, 0.1); q > 1e-4; q -= 1 / 60) attitude(p, Math.min(q, 1 / 60)); }
 
@@ -573,7 +593,7 @@ function frame() {
   G.world.update(t, cam, f && fp.sec === G.sec ? { s: G.T.local(fp.d, fp.sec), x: fp.x, gateDist: G.mode === 'race' ? fp.gate - fp.d : 1e9 } : null);
   for (const e of G.ents.values()) if (e.held) { e.p.d = e.d0; e.p.x = e.x0; e.p.h = e.h0; }
   // overlays: wormhole tunnel, light-speed tunnel and its white-out
-  const wv = fp?.warp > 0 && cinema.kind !== 'photo' ? Math.min(1, (WARP - fp.warp) * 6 + 0.2) : 0; warpA += (wv - warpA) * Math.min(1, dt * (wv ? 16 : 7));
+  const wv = fp?.warp > 0 && fp.wT > 1 && cinema.kind !== 'photo' ? Math.min(1, (WARP - fp.warp) * 6 + 0.2) : 0; warpA += (wv - warpA) * Math.min(1, dt * (wv ? 16 : 7));
   const hy = G.mode === 'race' && fp?.hyp > 0; if (hy) G.hyFade = 1; else G.hyFade = Math.max(0, G.hyFade - dt * 2.6);
   G.world.veil(hy); fx.hyper.material.depthTest = hy; // inside the tunnel the world is hidden and the ship flies in front of the streaks
   const hv = hy ? 1 : G.hyFade, hk = hy ? Math.max(clamp(1 - (HYPER - fp.hyp) / 0.5, 0, 1) * 0.6, clamp(1 - fp.hyp / 0.4, 0, 1)) : G.hyFade * G.hyFade;
@@ -638,7 +658,7 @@ G.lab = {
   cup(id, fresh = true) { if (G.mode === 'race') toLobby(); G.auto = true; G.startCup(id, fresh); G.go = now() - 50; }, unlock(on) { for (const c of CUPS) { if (on) G.career.cups[c.id] = 1; else delete G.career.cups[c.id]; } saveCareer(); drawLobby(G); },
   pack(gap = 10) { const e = G.my || G.focus; let i = 0; for (const q of G.ents.values()) if (q !== e && isMine(q)) { i++; place(q.p, G.T, e.p.d + (i % 2 ? 1 : -1) * gap * Math.ceil(i / 2), ((i % 3) - 1) * 7, e.p.sec); q.p.vs = e.p.vs; q.lap = e.lap; } },
   weather(kind, at = 0) { G.wx?.end(); G.wx = new Weather(G.world, 1, kind); G.wx.t0 = G.t - at; return G.wx.kind; },
-  ultra(on = true) { const e = G.my || G.focus; e.p.ug = 1; e.p.ult = 1; if (on) transform(e.p, (k, v) => cue(e, k, v)); return e.p.ul; },
+  power(e = G.my) { e.p.pw = 0; return wieldPower(e); }, ultra(on = true) { const e = G.my || G.focus; e.p.ug = 1; e.p.ult = 1; if (on) transform(e.p, (k, v) => cue(e, k, v)); return e.p.ul; },
   give(item) { (G.my || G.focus).p.item = item; }, use() { fireMine(); }, auto(on) { G.auto = !!on; },
   items(on) { G.noItems = !on; if (!on) for (const e of G.ents.values()) e.p.item = null; }, // off: nobody picks anything up (clean screenshots)
   freecam(f) { director.free = f || null; director.cue('cut'); },

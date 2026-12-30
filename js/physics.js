@@ -56,10 +56,10 @@ export const newShip = (kind = 0) => ({
   sec: 0, gate: Infinity, hyp: 0, // sector, race distance of its light-speed gate, seconds of light speed left
   boost: 0, over: 0, shield: 0, spin: 0, dil: 0, inv: 0, got: 0, scr: 0, bumpT: 0, rollCd: 0, // timers (seconds)
   charge: 0, drift: 0, draft: 0, air: 0, fall: 0, warp: 0, wa: 0, wb: 0, roll: 0, dk: false,
-  ult: 0, ug: 1, ul: 0, uk: 0, ua: 0, // ultimate form: the meter (1 is full), how fast it fills (0: not for this ship), seconds left of the form, ships passed in it, and above 0 in an ultimate race (always in its form; counts up)
+  ult: 0, ug: 1, ul: 0, uk: 0, ua: 0, pw: 0, ram: 0, slamT: 0, burnT: 0, phase: 0, wT: WARP, // ultimate form: the meter (1 is full), how fast it fills (0: not for this ship), seconds left of the form, ships passed in it, and above 0 in an ultimate race (always in its form; counts up), seconds until its power is ready, seconds left of a ram
   item: null, safe: 0, sling: 0, top: 1, lift: 1, ground: true, fly: false, falls: 0,
 });
-const TIMERS = ['boost', 'shield', 'spin', 'dil', 'inv', 'got', 'scr', 'bumpT', 'rollCd'];
+const TIMERS = ['boost', 'shield', 'spin', 'dil', 'inv', 'got', 'scr', 'bumpT', 'rollCd', 'pw', 'ram', 'slamT', 'burnT', 'phase'];
 
 const settle = (p) => { p.yr = p.ax = p.slide = p.pit = p.pitV = p.rol = p.rolV = 0; };
 // put a ship on the track (grid slots, respawns in tests): sets its sector bookkeeping
@@ -76,7 +76,17 @@ export const form = (p) => (p.ul > 0 ? FORMS[p.kind] : null);
 export function gain(p, v, cb) { if (p.ul > 0 || p.ult >= 1 || !p.ug) return; p.ult = Math.min(1, p.ult + v * p.ug); if (p.ult >= 1) cb?.('ready'); }
 export function transform(p, cb) {
   if (p.ult < 1 || p.ul > 0 || p.warp > 0 || p.fall > 0 || p.hyp > 0) return false;
-  p.ult = 0; p.uk = 0; p.ul = FORMS[p.kind].time; p.spin = 0; p.dil = 0; if (p.vs < 90) p.vs = Math.max(p.vs, 60); cb('ultra'); return true;
+  p.ult = 0; p.uk = 0; p.pw = 1; p.ul = FORMS[p.kind].time; p.spin = 0; p.dil = 0; if (p.vs < 90) p.vs = Math.max(p.vs, 60); cb('ultra'); return true;
+}
+// The power of the form in use. What it does to other ships is worked out where they are flown (main.js sends word).
+export const POW_UA = 11; // seconds between powers in an ultimate race
+export function power(p, cb) {
+  if (p.ul <= 0 || p.pw > 0 || p.warp > 0 || p.fall > 0 || p.hyp > 0 || p.spin > 0) return false; const F = FORMS[p.kind];
+  if (F.id === 'lance') { if (p.gate - p.d < 160) return false; enterWarp(p, 70, () => {}, 0.3); }
+  if (F.id === 'juggernaut') p.ram = 1.5;
+  if (F.id === 'eclipse' || F.id === 'citadel') p.boost = Math.max(p.boost, 1);
+  if (F.id === 'eclipse' || F.id === 'leviathan' || F.id === 'archangel') p.phase = 3; // it slips through the ships it has just slowed
+  p.pw = p.ua ? POW_UA : F.cd; cb('power'); return true;
 }
 export function hit(p, cb) {
   { const U = form(p); if (U && (U.tank || U.ghost || (!p.ua && p.ul > U.time - 1.2))) { if (p.bumpT <= 0) { p.bumpT = 0.6; cb('block'); } return false; } }
@@ -85,10 +95,10 @@ export function hit(p, cb) {
   p.spin = 1.05; p.inv = 2.6; p.vs *= 0.42; p.vx *= 0.3; p.boost = 0; p.over = 0; p.drift = 0; p.charge = 0; gain(p, GAIN.hit, cb); cb('spin'); return true;
 }
 // A wormhole or rift carries the ship `len` metres on, but never through a light-speed gate.
-export function enterWarp(p, len, cb) {
+export function enterWarp(p, len, cb, secs = WARP) {
   if (p.warp > 0 || p.fall > 0 || p.hyp > 0) return;
   const to = Math.min(p.d + len, p.gate - 10); if (to - p.d < 40) return;
-  p.warp = WARP; p.wa = p.d; p.wb = to; p.drift = 0; p.charge = 0; cb('warpin');
+  p.warp = p.wT = secs; p.wa = p.d; p.wb = to; p.drift = 0; p.charge = 0; cb('warpin');
 }
 function respawn(p, T, cb) {
   const lp = T.loops[p.sec]; let d = p.safe;
@@ -117,14 +127,14 @@ export function step(p, inp, dt, T, t, cb) {
   const K = SHIPS[p.kind];
   for (const k of TIMERS) if (p[k] > 0) p[k] = Math.max(0, p[k] - dt);
   if (p.hyp > 0) { p.hyp -= dt; p.pit *= 0.97; p.rol *= 0.97; if (p.hyp <= 0) arrive(p, T, cb); return; } // in transit: nothing else happens
-  if (p.ua) { const was = p.ua, w = 6; p.ul = 1; p.ua += dt; if (FORMS[p.kind].wave && Math.floor(p.ua / w) > Math.floor(was / w)) cb('wave'); if (p.uk && Math.floor(p.ua / 4) > Math.floor(was / 4)) p.uk--; } // an ultimate race: it never runs out
-  else if (p.ul > 0) { const w = FORMS[p.kind].wave, was = p.ul; p.ul = Math.max(0, p.ul - dt); if (w && p.ul > 0 && Math.ceil((was - 0.4) / w) > Math.ceil((p.ul - 0.4) / w)) cb('wave'); if (!p.ul) cb('ultoff'); } else gain(p, GAIN.time * dt, cb);
-  const U = form(p); if (U?.burn && !p.ua) p.boost = Math.max(p.boost, 0.15);
+  if (p.ua) { const was = p.ua; p.ul = 1; p.ua += dt; if (p.uk && Math.floor(p.ua / 4) > Math.floor(was / 4)) p.uk--; } // an ultimate race: it never runs out
+  else if (p.ul > 0) { p.ul = Math.max(0, p.ul - dt); if (!p.ul) cb('ultoff'); } else gain(p, GAIN.time * dt, cb);
+  const U = form(p); if (U?.burn && !p.ua) p.boost = Math.max(p.boost, 0.15); if (p.ram > 0) p.boost = Math.max(p.boost, 0.12);
   if (p.dil > 0) dt *= 0.55;
   const lp = T.loops[p.sec], F = lp.phys, L = lp.L, d0 = p.d;
   if (p.warp > 0) {
-    p.warp -= dt; p.d = lerp(p.wb, p.wa, clamp(p.warp / WARP, 0, 1)); p.x *= 1 - dt * 3; p.psi *= 1 - dt * 5; p.h = HOVER + 1; p.vh = 0;
-    if (p.warp <= 0) { p.warp = 0; p.d = Math.min(p.wb + lp.gapLeft(T.local(p.wb, p.sec)), p.gate - 4); p.vs = Math.max(p.vs, 128); p.vx = 0; p.boost = Math.max(p.boost, 0.5); p.inv = 1; p.safe = p.d; cb('warpout'); }
+    p.warp -= dt; p.d = lerp(p.wb, p.wa, clamp(p.warp / p.wT, 0, 1)); p.x *= 1 - dt * 3; p.psi *= 1 - dt * 5; p.h = HOVER + 1; p.vh = 0;
+    if (p.warp <= 0) { p.warp = 0; p.d = Math.min(p.wb + lp.gapLeft(T.local(p.wb, p.sec)), p.gate - 4); p.vx = 0; if (p.wT > 1) { p.vs = Math.max(p.vs, 128); p.boost = Math.max(p.boost, 0.5); p.inv = 1; } p.safe = p.d; cb('warpout'); }
     return;
   }
   if (p.fall > 0) { p.fall -= dt; p.vh -= 40 * dt; p.h += p.vh * dt; p.d = Math.min(p.d + p.vs * 0.5 * dt, p.gate - 6); if (p.fall <= 0) respawn(p, T, cb); return; }
@@ -265,6 +275,11 @@ export function interact(p, mine, objs, others, dt, T, cb) {
       const r = Math.hypot(q, p.x - o.x); if (r < 55 && p.inv <= 0) { const f = 1 - r / 55; p.vx += Math.sign(o.x - p.x) * 70 * f * dt; if (q < 0) p.vs -= 60 * f * dt; if (r < 5) hit(p, cb); }
     }
     if (o.k === 'comet' && o.target === mine && Math.abs(q) < 5 && Math.abs(p.x - o.x) < 5) { o.dead = 1; hit(p, cb); }
+    if (o.owner === mine || p.inv > 0) continue; // what follows are the powers of other ships' ultimate forms
+    if (o.k === 'drone' && o.target === mine && Math.abs(q) < 5 && Math.abs(p.x - o.x) < 5) { o.dead = 1; if (guard(p, cb)) { p.dil = Math.max(p.dil, 1.6); cb('stung'); } }
+    if (o.k === 'tide' && Math.abs(q) < 5 && p.h < 7 && !o.met[mine]) { o.met[mine] = 1; shove(p, o.d, p.x > 0 ? p.x - 4 : p.x + 4, cb, 1.6); }
+    if (o.k === 'well' && q < -4 && q > -140 && p.vs > 70) p.vs -= 46 * (1 + q / 170) * (form(p)?.tank ? 0.5 : 1) * dt;
+    if (o.k === 'fire' && p.h < 6 && p.shield <= 0 && !form(p)?.ghost && o.pts.some((f) => Math.abs(f.d - p.d) < 7 && Math.abs(f.x - p.x) < 3.4)) { p.vs -= p.vs * (form(p)?.tank ? 0.15 : 0.3) * dt; p.boost = Math.max(0, p.boost - dt * 2); if (p.burnT <= 0) { p.burnT = 0.7; cb('burnt'); } }
   }
   if (p.warp > 0 || p.fall > 0) return;
   const heavy = (q) => SHIPS[q.kind].mass * (form(q)?.mass || 1), ma = heavy(p), U = form(p);
@@ -272,8 +287,9 @@ export function interact(p, mine, objs, others, dt, T, cb) {
     const b = e.p; if (b === p || b.sec !== p.sec || b.warp > 0 || b.fall > 0 || b.hyp > 0) continue; const dq = b.d - p.d, dx = b.x - p.x, dh = b.h - p.h;
     if (dq <= 0 && dq + (p.vs - b.vs) * dt > 0) { gain(p, GAIN.pass, cb); if (U?.feed && p.uk < (p.ua ? 3 : 6)) { p.uk++; p.ul = Math.min(U.time, p.ul + 1); cb('feed', p.uk); } } // past it, this very step
     if (dq > 6 && dq < 50 && Math.abs(dx) < 3.6 && Math.abs(dh) < 5 && p.vs > 60) { p.draft = Math.min(1, p.draft + dt * 3); gain(p, GAIN.draft * dt, cb); }
+    if (p.ram > 0 && p.slamT <= 0 && Math.abs(dq) < 10 && Math.abs(dx) < 6.5 && Math.abs(dh) < 4) { p.slamT = 0.35; cb('slam', e.id); }
     if (Math.abs(dq) >= HULL_L || Math.abs(dx) >= HULL_W || Math.abs(dh) >= 3) continue;
-    if (U?.ghost || form(b)?.ghost) continue;
+    if (U?.ghost || form(b)?.ghost || p.phase > 0 || b.phase > 0) continue;
     if (b.shield > 0 && p.shield <= 0) { hit(p, cb); continue; }
     collide(p, b, ma, heavy(b), dq, dx, mine > e.id ? 1 : -1, e.own !== false, dt, cb);
   }
@@ -296,8 +312,10 @@ function collide(p, b, ma, mb, dq, dx, tie, own, dt, cb) {
   }
   if (J > 1.5 && p.bumpT <= 0) { p.bumpT = 0.4; cb('bump', J); }
 }
-// Citadel's shock wave, felt by ship p: thrown away from (d, x) and slowed, less with distance.
-export function shove(p, d, x, cb) {
-  const dq = p.d - d, dx = p.x - x, r = Math.hypot(dq * 0.6, dx); if (r > 26 || p.hyp > 0 || p.warp > 0 || p.fall > 0 || p.shield > 0 || form(p)?.tank) return; const k = 1 - r / 30;
-  p.vx += (Math.sign(dx) || 1) * 24 * k; p.vs *= 1 - 0.22 * k; p.yr += (Math.sign(dx) || 1) * 1.1 * k; p.rolV += (Math.sign(dx) || 1) * 5 * k; p.boost *= 0.4; p.drift = 0; p.charge = 0; cb('bump', 12 * k);
+// a shield takes one power for you
+const guard = (p, cb) => { if (p.shield > 0) { p.shield = 0; p.inv = 0.8; cb('block'); return false; } return true; };
+// A shock wave, a tidal wave or a ram, felt by ship p: thrown away from (d, x) and slowed, less with distance.
+export function shove(p, d, x, cb, S = 1) {
+  const dq = p.d - d, dx = p.x - x, r = Math.hypot(dq * 0.6, dx); if (r > 30 || p.hyp > 0 || p.warp > 0 || p.fall > 0 || form(p)?.tank || !guard(p, cb)) return; const k = 1 - r / 36;
+  p.vx += (Math.sign(dx) || 1) * 24 * k; p.vs *= 1 - 0.22 * k * S; p.yr += (Math.sign(dx) || 1) * 1.1 * k; p.rolV += (Math.sign(dx) || 1) * 5 * k; p.boost *= 0.4; p.drift = 0; p.charge = 0; cb('bump', 12 * k);
 }
