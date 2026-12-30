@@ -148,9 +148,9 @@ function cumulus(w, kit, sun) {
     c = mix(c, uPeach, smoothstep(.3, .04, p.y) * .6 * (1. - .5 * lit)); // warm undersides
     c += uLit * smoothstep(.1, 0., d) * clamp(-vL.z, 0., 1.) * .45; // a bright rim when the suns are behind it
     float el = normalize(vW - cameraPosition).y;
-    gl_FragColor = vec4(min(mix(c, uHor, smoothstep(.1, -.01, el) * .8), vec3(1.2)), a * smoothstep(-.012, .03, el));`,
+    gl_FragColor = vec4(min(mix(c * uHue, uHor, smoothstep(.1, -.01, el) * .8), vec3(1.2)), a * smoothstep(-.012, .03, el));`,
     { uSunD: { value: sun }, uLit: { value: kit.C('#fff3e0') }, uShade: { value: kit.C('#6f90c0') }, uPeach: { value: kit.C('#f4a98c') }, uHor: w.skyU.uHor },
-    { pre: `uniform vec3 uLit,uShade,uPeach,uHor;varying vec3 vL;varying float vSd,vTop,vTop2;
+    { pre: `uniform vec3 uHue,uLit,uShade,uPeach,uHor;varying vec3 vL;varying float vSd,vTop,vTop2;
       float billow(vec2 p, float sd) { return (fb(vec3(p * vec2(3.4, 5.5), sd)) - .5) * .26 + (ns(vec3(p * vec2(11., 16.), sd)) - .5) * .05; }`,
       vert: `uniform vec3 uSunD;varying vec3 vW,vN,vO,vL;varying vec2 vUv;varying float vSd,vTop,vTop2;${kit.NOISE}
         float topAt(float x,float sd){float heap=sqrt(max(1.-x*x,0.))*(.26+.3*fb(vec3(x*2.4+sd,sd,1.)));float tx=(x-(hs(vec3(sd,2.,5.))-.5)*.7)/.46;

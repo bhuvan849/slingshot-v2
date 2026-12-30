@@ -2,9 +2,11 @@
 // light-speed gate, free-flight rings and markers, item crystals, gravity wells, rifts, hazards, supports, arches.
 import { shipShapes, CELL_W, CELL_L } from '../shade.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, mod, smooth } from '../util.js';
-import { hazardOn, hazardX, riftOpen, FLY_W, FLY_H } from '../physics.js';
+import { hazardOn, hazardX, riftOpen, FLY_W, FLY_H, SHIPS } from '../physics.js';
 import * as kit from './kit.js';
+import { roadUniforms } from './roads.js';
 import { cutRibbon } from './batch.js';
 import { V, C, hdr, ADD, D2, surface, std, glowMat, add, lump, glow, Mirror, REFLECT_PARS, LAMPS, reflectGlsl, scatter, instances } from './kit.js';
 
@@ -49,25 +51,25 @@ export function buildTrack(w, opt) {
   const [pud, dst, dstC] = { titan: [1, 0], hycean: [0.85, 0.2, '#e9d9b0'], trappist: [0.75, 0.35, '#3a2a20'], neptune: [0.5, 0.25, '#dff2ff'], europa: [0.3, 0.55, '#dcecf4'], mars: [0, 0.95, '#a8542f'], moon: [0, 0.6, '#8d8a86'], mercury: [0, 0.6, '#8a7a68'], janssen: [0, 0.75, '#171113'], belt: [0, 0.35, '#77706a'], rings: [0.25, 0.3, '#cfdbe8'], horizon: [0.3, 0.2, '#40304a'], nebula: [0.35, 0], pulsar: [0.3, 0.15, '#6a5a80'], sun: [0, 0.5, '#2a1a14'], venus: [0.2, 0.85, '#a8743a'], earth: [0.45, 0.25, '#8a8064'], jupiter: [0.35, 0.35, '#c89468'], uranus: [0.4, 0.2, '#d4fff6'], pluto: [0.2, 0.55, '#e6d8e0'] }[w.id] || [0, 0.2];
   // the ships nearest the camera, for the shadow under each and the light of its engines on the road (main.js fills these)
   const nS = w.q > 1 ? 6 : w.q > 0 ? 4 : 2; w.shipU = { uShP: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, -1e5, 0, 0)) }, uShF: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, 0, 1, 0)) }, uShC: { value: Array.from({ length: nS }, () => new V()) }, uShO: { value: new V() } };
-  w.grime = new THREE.Vector2(pud, dst); const uni = { ...w.shipU, ...w.lampU, uGrime: { value: w.grime }, uDustC: { value: C(dstC || '#888') }, uA: { value: C(l.track) }, uB: { value: C(l.edge) }, uG: { value: hdr(l.glow, 2.2) }, uLen: { value: lp.L }, uFin: { value: opt.finish ? 1 : 0 }, uReflK: { value: Math.min(1.1, (l.deckMirror ?? 0.55) * 1.5) }, uRail: { value: l.railShine ?? 1 }, uGlint: { value: Math.min(0.8, (l.deckGlint ?? 2.4) * 0.36) }, ...(w.deckMirror ? w.deckMirror.u : noMirror) };
+  w.grime = new THREE.Vector2(pud, dst); w.road = roadUniforms(w.id); const uni = { ...w.shipU, ...w.road.u, uRn: { value: Math.max(1, Math.round(lp.L / 32)) / lp.L }, ...w.lampU, uGrime: { value: w.grime }, uDustC: { value: C(dstC || '#888') }, uA: { value: C(l.track) }, uB: { value: C(l.edge) }, uG: { value: hdr(l.glow, 2.2) }, uLen: { value: lp.L }, uFin: { value: opt.finish ? 1 : 0 }, uReflK: { value: Math.min(1.1, (l.deckMirror ?? 0.55) * 1.5) }, uRail: { value: l.railShine ?? 1 }, uGlint: { value: Math.min(0.8, (l.deckGlint ?? 2.4) * 0.36) }, ...(w.deckMirror ? w.deckMirror.u : noMirror) };
   // Medium: each ship's shadow in the shape of the ship (High draws it with the sun's shadow map). Medium and High: what the signs and lamps throw on the road (lights.js)
   const shaped = w.q === 1; if (shaped) { uni.tShip = { value: shipShapes() }; uni.uShW = { value: uni.tShip.value.userData.w }; } if (w.q > 0) { w.stripU = { value: null }; uni.tStrip = w.stripU; uni.uStripK = { value: l.stripK ?? 1 }; }
   // physical material so the sun's glare can be held back (specularIntensity) while the mirror stays strong
   const deckMat = surface(w, new THREE.MeshPhysicalMaterial({ color: l.track, roughness: l.deckRough ?? 0.32, metalness: l.deckMetal ?? 0.2, specularIntensity: l.deckSpec ?? 0.45 }), {
     uniforms: uni, key: 'deck', rim: false, vpars: 'attribute vec3 aE;attribute vec4 aT;varying vec3 vE;varying vec4 vT;', vert: 'vE = aE; vT = aT;',
-    fpars: LAMPS + 'varying vec3 vE;varying vec4 vT;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint,uRail;float dkSeam,dkGlow,dkRough,dkPud,dkDust;vec2 dkCell;uniform vec2 uGrime;uniform vec3 uDustC,uShO;uniform vec4 uShP[' + nS + '],uShF[' + nS + '];uniform vec3 uShC[' + nS + '];' + (shaped ? 'uniform sampler2D tShip;uniform float uShW;' : '') + (w.q > 0 ? 'uniform sampler2D tStrip;uniform float uStripK;' : '') + REFLECT_PARS,
+    fpars: LAMPS + 'varying vec3 vE;varying vec4 vT;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint,uRail;uniform sampler2D tRoad;uniform vec3 uR1,uR2;uniform vec4 uRk;uniform vec2 uRr;uniform float uRn;float dkSeam,dkGlow,dkRough,dkPud,dkDust,dkGl;vec2 dkN;vec4 dkT;uniform vec2 uGrime;uniform vec3 uDustC,uShO;uniform vec4 uShP[' + nS + '],uShF[' + nS + '];uniform vec3 uShC[' + nS + '];' + (shaped ? 'uniform sampler2D tShip;uniform float uShW;' : '') + (w.q > 0 ? 'uniform sampler2D tStrip;uniform float uStripK;' : '') + REFLECT_PARS,
     color: `
       float dkx = vE.x, dkw = vE.y, dks = vU.y, dka = abs(dkx), dfw = fwidth(dkx) + .001, dfs = fwidth(dks) + .001;
-      dkCell = vec2(floor(dks / 14.), floor((dkx + dkw) / (dkw * .3334)));
-      vec3 dkc = uA * (.84 + .22 * hs(vec3(dkCell, 2.))) * (.9 + .2 * ns(vec3(vWp.xz * .07, 1.)));
-      float dkScuff = smoothstep(.5, .78, ns(vec3(dks * .16, dkx * .24, 13.))) * exp(-pow(dkx / max(dkw * .42, 1.), 2.));
-      dkc *= 1. - .055 * dkScuff; // faint, broken-in racing line through the middle of the deck
+      // what the road is made of: one look-up in its tile (roads.js), and one more, deeper down, for the light inside it
+      vec2 dkm = vec2(dkx / 16. + .5, dks * uRn); vec3 dkV = normalize(cameraPosition - vWp), dkNn = normalize(vWn), dkTt = normalize(vT.xyz), dkRr = cross(dkTt, dkNn);
+      dkT = texture2D(tRoad, dkm); float dkFar = smoothstep(.35, .06, dfw); dkN = (dkT.xy * 2. - 1.) * uRk.x * dkFar;
+      vec2 dkP = vec2(dot(dkV, dkRr) / 16., dot(dkV, dkTt) * uRn) * (-uRk.y / max(dot(dkV, dkNn), .22)); dkGl = texture2D(tRoad, dkm + dkP).a * (.45 + .55 * dkFar);
+      dkGl *= mix(1., .35 + 1.3 * pow(.5 + .5 * sin(dks * .09 - uT * 3.4 + dkx * .14 + dkT.z * 2.), 3.), step(.01, uRk.z));
+      float dkLow = ns(vec3(vWp.xz * .06, 1.)); vec3 dkc = mix(uA, uR1, dkT.z * (.6 + .5 * dkLow)) * (.84 + .28 * dkLow);
       float dkWet = fb(vec3(vWp.xz * .028, 4.)); dkPud = smoothstep(.40, .33, dkWet) * uGrime.x; // water stands where the road is slickest
       dkDust = uGrime.y == 0. ? 0. : smoothstep(.5, .95, ns(vec3(dkx * .16, dks * .035, 5.)) * .55 + ns(vec3(dkx * .9, dks * .16, 7.)) * .3 + .42 * pow(dka / dkw, 4.)) * uGrime.y * (1. - dkPud); // dust combed along the road by passing ships, deeper at the edges
       dkc = mix(dkc, uDustC * (.75 + .4 * hs(floor(vWp * 9.))), dkDust * .7); dkc *= 1. - .3 * dkPud;
-      float dkNear = smoothstep(.09, .02, dfw); if (dkNear > 0.) { float ln = dkx * 7. + dks * .02 * (hs(vec3(floor(dks / 31.), 1., 1.)) - .5); float sc = step(.93, hs(vec3(floor(ln), floor(dks / 13. + hs(vec3(floor(ln), 2., 2.)) * 9.), 3.))) * smoothstep(.5, .1, abs(fract(ln) - .5)) * step(.45, ns(vec3(dks * .3, ln, 1.))); dkc += (.05 + .3 * dkc) * sc * dkNear * (1. - dkPud); } // fine scratches down the road
-      dkSeam = smoothstep(.09 + dfs, .02, abs(mod(dks + 7., 14.) - 7.)) + smoothstep(.07 + dfw, .015, abs(mod(dkx + dkw + dkw * .1667, dkw * .3334) - dkw * .1667));
-      dkSeam = clamp(dkSeam, 0., 1.) * smoothstep(1.2, .2, dfs) * .5; dkc *= 1. - .4 * dkSeam; // thin and faint: bold ones read as dark curves sweeping under the ship
+      dkSeam = 0.;
       float dkEdge = smoothstep(dkw - 1.9 - dfw, dkw - 1.9 + dfw, dka); dkc = mix(dkc, uB, dkEdge * .92);
       float dkDash = smoothstep(.24 + dfw, .24, dka) * step(fract(dks / 18.), .42); dkc = mix(dkc, uB, dkDash * .8);
       float dkk = vE.z; // arrows painted on the outside of bends, pointing the way you are going
@@ -81,26 +83,27 @@ export function buildTrack(w, opt) {
       float dkInside = smoothstep(.0032, .005, abs(dkk)) * smoothstep(dkw * .38, dkw * .82, dkx * sign(dkk));
       float dkFlow = step(.52, fract(dks / 8. - uT * .28)); dkGlow += dkInside * dkFlow * .65;`,
     // Wet glass over dark stone: slick nearly everywhere, with softer patches so that the shine has a shape to it.
-    rough: 'dkRough = mix(.07, .5, smoothstep(.34, .8, dkWet)); dkRough = mix(min(1., dkRough + dkDust * .55), .015, dkPud); roughnessFactor = clamp(mix(dkRough + .05 * hs(vec3(dkCell, 4.)), .6, dkSeam), .06, .9);',
-    emissive: 'totalEmissiveRadiance += uG * dkGlow;',
+    rough: 'dkRough = mix(uRr.x, uRr.y, clamp(dkT.z * .7 + .6 * smoothstep(.4, .8, dkWet), 0., 1.)); dkRough = mix(min(1., dkRough + dkDust * .55), .015, dkPud); roughnessFactor = clamp(mix(dkRough, .6, dkSeam), .06, .9); dkN *= 1. - .8 * dkPud;',
+    normal: 'normal = normalize(normal + mat3(viewMatrix) * (dkRr * dkN.x + dkTt * dkN.y));',
+    emissive: 'totalEmissiveRadiance += uG * dkGlow + uR2 * dkGl * (1. - .8 * dkPud) * (1. - dkEdge);',
     // The sun's own glint on the deck is held to uGlint times white (look.deckGlint), with a soft shoulder from half
     // of that: toward a low sun it is otherwise hundreds of times white, a sheet that hides the road. This comes
     // before the mirror image is blended in, and the result is never negative (the tone curve turns that white).
-    final: '{ vec3 dkS = reflectedLight.directSpecular; float dkM = max(dkS.r, max(dkS.g, dkS.b)), dkT = uGlint * .5; if (dkM > dkT) { float dkN = dkT + (uGlint - dkT) * (1. - exp(-(dkM - dkT) / (uGlint - dkT))); outgoingLight = max(outgoingLight - dkS * (1. - dkN / dkM), vec3(0.)); } }' + reflectGlsl('uReflK * (1. - .7 * dkSeam) * (1. - .55 * dkRough)', 'vec3(hs(vec3(dkCell, 5.)) - .5, 0., hs(vec3(dkCell, 9.)) - .5) * .3', 0.005, 3, true) + `
+    final: '{ vec3 dkS = reflectedLight.directSpecular; float dkM = max(dkS.r, max(dkS.g, dkS.b)), dkT = uGlint * .5; if (dkM > dkT) { float dkN = dkT + (uGlint - dkT) * (1. - exp(-(dkM - dkT) / (uGlint - dkT))); outgoingLight = max(outgoingLight - dkS * (1. - dkN / dkM), vec3(0.)); } }' + reflectGlsl('uReflK * uRk.w * (1. - .7 * dkSeam) * (1. - .55 * dkRough)', '(dkRr * dkN.x + dkTt * dkN.y) * 2.2', 0.005, 3, true) + `
     // The rails' own light in the deck, worked out exactly instead of drawn: follow the reflected ray until it meets
     // the wall of light on that side. It costs next to nothing, so every device has it, and it holds up on banked
     // bends and half-pipes, where the flat mirror cannot follow.
     { vec3 rN = normalize(vWn), rT = normalize(vT.xyz), rR = cross(rT, rN), rI = reflect(normalize(vWp - cameraPosition), rN);
       float rx = dot(rI, rR), ry = max(dot(rI, rN), .001), sd = rx < 0. ? -1. : 1., has = sd < 0. ? step(.5, mod(vT.w + .5, 2.) - .5) : step(1.5, vT.w + .5 - .5);
       float go = (vE.y + .9 - vE.x * sd) / max(abs(rx), .004), hh = go * ry, ss = vU.y + go * dot(rI, rT), bl = .1 + go * .012 + dkRough * go * .03;
-      float strip = exp(-pow((hh - .72) / (.16 + bl), 2.)) * .16 / (.16 + bl) * 1.5, top = exp(-pow((hh - 2.55) / (.1 + bl), 2.)) * .1 / (.1 + bl) * 1.2;
+      float strip = exp(-pow(abs((hh - .72) / (.16 + bl)), 2.)) * .16 / (.16 + bl) * 1.5, top = exp(-pow(abs((hh - 2.55) / (.1 + bl)), 2.)) * .1 / (.1 + bl) * 1.2;
       float body = smoothstep(3., 1.2, hh) * .1 * mix(1., step(.5, fract(ss / 3.)) * 1.6, exp(-go * .04)), scan = smoothstep(.8, 1., fract(ss / 90. - uT * 1.4)) * smoothstep(2.8, 1.4, hh) * .5;
       float fz = mix(.35, 1., pow(1. - clamp(dot(-normalize(vWp - cameraPosition), rN), 0., 1.), 3.));
       outgoingLight += uG * (strip + top + body + scan) * has * fz * uRail * .55 * (1. - rfV * .85) * exp(-go * .012) * (1. - .6 * dkSeam); }
     // each ship close by: a soft shadow under the hull, and its engines' light thrown on the road behind it
     ${w.q > 0 ? '{ vec3 dkL = texture2D(tStrip, vec2(vU.y / uLen, vE.x / vE.y * .5 + .5)).rgb; dkL *= dkL * 2. * uStripK; outgoingLight += dkL * (diffuseColor.rgb * 5. + .16 + .12 * (1. - dkRough)); }' : ''}
     outgoingLight += lamps(vWp) * (diffuseColor.rgb * 3. + .1 + .1 * (1. - dkRough));
-    for (int i = 0; i < ${nS}; i++) { vec3 d = vWp - uShP[i].xyz; if (dot(d, d) > 420.) continue; vec3 F = uShF[i].xyz; float h = max(uShP[i].w, 0.), sp = 1. + h * .22; vec3 e = d + uShO * (h + .8); float al = dot(e, F) / (4.3 * sp), ac = length(cross(F, e)) / (3.3 * sp); float sh = exp(-(al * al + ac * ac)) * ${shaped ? '.3' : '.72'} * exp(-h * .3) * step(.001, abs(uShF[i].w));${shaped ? ` { float kd = abs(uShF[i].w) - 1.; if (kd > -.5) { vec2 q = vec2(dot(e, cross(F, normalize(vWn))) / ${CELL_W}., -dot(e, F) / ${CELL_L}.) / (1. + h * .06) + .5; if (q.x > .02 && q.x < .98 && q.y > .02 && q.y < .98) { float fm = step(7.5, kd); sh = max(sh, .74 * exp(-h * .16) * smoothstep(.1, .9, textureLod(tShip, vec2((kd - fm * 8. + q.x) / 8. * uShW, (fm + q.y) * .5), clamp(1. + h * .55, 1., 3.6)).r)); } } }` : ''} outgoingLight *= 1. - sh;
+    for (int i = 0; i < ${nS}; i++) { vec3 d = vWp - uShP[i].xyz; if (dot(d, d) > 420.) continue; vec3 F = uShF[i].xyz; float h = max(uShP[i].w, 0.), sp = 1. + h * .22; vec3 e = d + uShO * (h + .8); float al = dot(e, F) / (4.3 * sp), ac = length(cross(F, e)) / (3.3 * sp); float sh = exp(-(al * al + ac * ac)) * ${shaped ? '.3' : '.72'} * exp(-h * .3) * step(.001, abs(uShF[i].w));${shaped ? ` { float kd = abs(uShF[i].w) - 1.; if (kd > -.5) { vec2 q = vec2(dot(e, cross(F, normalize(vWn))) / ${CELL_W}., -dot(e, F) / ${CELL_L}.) / (1. + h * .06) + .5; if (q.x > .02 && q.x < .98 && q.y > .02 && q.y < .98) { float fm = step(${SHIPS.length - 0.5}, kd); sh = max(sh, .74 * exp(-h * .16) * smoothstep(.1, .9, textureLod(tShip, vec2((kd - fm * ${SHIPS.length}. + q.x) / ${SHIPS.length}. * uShW, (fm + q.y) * .5), clamp(1. + h * .55, 1., 3.6)).r)); } } }` : ''} outgoingLight *= 1. - sh;
       float bk = dot(d, F) + 5., sd2 = length(cross(F, d)); float pool = exp(-(bk * bk / 26. + sd2 * sd2 / 9.)) * exp(-h * .25); outgoingLight += uShC[i] * pool * (.12 + .5 * diffuseColor.rgb + .35 * (1. - dkRough)); }`,
   });
   const deck = lapRibbon(S, lp, (o) => [-o.w, 0], (o) => [o.w, 0], (o) => o.surf, 12, deckMat); deck.receiveShadow = true; flat(deck); w.deck = deck;
@@ -146,7 +149,7 @@ export function buildTrack(w, opt) {
   const padU = { uC: { value: hdr(l.pad, 1.5) } };
   const pad = glowMat(w, `float q=fract((vUv.y+abs(vUv.x-.5)*7.)/3.6-uT*3.);float e=smoothstep(0.,.1,vUv.x)*smoothstep(1.,.9,vUv.x);
     vec3 c=uC*(.18+1.1*smoothstep(.45,.55,q)*smoothstep(1.,.9,q));gl_FragColor=vec4(c,.94*e);`, padU, { pre: 'uniform vec3 uC;', p: { transparent: true, side: D2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 } });
-  for (const q of lp.pads) flat(add(S, ribbon(lp, q.s - 9, 22, () => [q.x - 5, 0.08], () => [q.x + 5, 0.08], null, 4), pad));
+  if (lp.pads.length) flat(add(S, mergeGeometries(lp.pads.map((q) => ribbon(lp, q.s - 9, 22, () => [q.x - 5, 0.08], () => [q.x + 5, 0.08], null, 4))), pad));
   for (const j of lp.jumps) add(S, ribbon(lp, j.s - 9, 17, (o, u) => [-o.w + 1.8, 0.1 + u * u * 2.1], (o, u) => [o.w - 1.8, 0.1 + u * u * 2.1], null, 6), pad).frustumCulled = false;
 
   // ---------------------------------------------------------------- start line: a gantry, and on routes the light-speed gate

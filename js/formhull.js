@@ -89,6 +89,44 @@ const SHAPES = [
     const a = [...rib2([0.7, 0.5, 1.4], [5.6, 4.7, 5.2], 2.4, 2.6, [0.1, 0, 1], { bow: 0.5, t: 0.12 }), ...rib2([0.6, 0.7, 1.7], [3.2, 5.0, 5.8], 1.9, 2.2, [0.1, 0, 1], { bow: 0.4, t: 0.2 }), ...rib2([0.7, -0.1, 1.8], [4.4, -1.4, 5.6], 1.6, 1.8, [0.1, 0, 1], { bow: -0.3, t: 0.25 }), ...rib2([0.6, 0.1, 2.9], [0.9, 0.5, 9.5], 0.8, 0.4, [1, 0, 0], { t: 0.3 })];
     return [s, a];
   },
+  () => { // Hoard (Magpie): long black-and-bright wings, and a tail wedge that drags sparks
+    const s = [...blade([[0.4, -1.4], [4.4, -0.6], [5.6, 1.6], [0.5, 0.9]], 0.34, { t: 0, thick: 0.12, y0: 0.3 }), ...blade([[0.4, 0.3], [3.4, 1.7], [4.3, 3.6], [0.5, 2.0]], 0.62, { t: 0.1, thick: 0.1, y0: 0.3, m: 1 }), ...pair(plate([[0.1, 2.6], [0.8, 3.0], [0.5, 7.0], [0.08, 6.4]], 0.08), 0, { at: [0.2, 0.1, 2.8], ax: [0, 1, 0], an: 0.6, off: [0, 0, -2.4], t: 0.2 }), ...pair(plate([[0.75, 2.8], [1.5, 3.1], [1.15, 5.6], [0.8, 5.2]], 0.07), 1, { at: [0.6, 0.1, 2.8], ax: [0, 1, 0], an: 0.9, off: [0, 0, -2.0], t: 0.26 }), ...pair(box(0.06, 0.06, 3.2, 0.52, 0.12, 4.6), 2, { off: [0, 0, -2.6], t: 0.24 }), piece(tube(0.02, 0.24, 1.6, 0, 0.1, -4.6, 6), 1, { off: [0, 0, 1.6], t: 0.1 })];
+    const a = [...rib2([0.9, 0.5, 0.6], [5.6, 2.2, 5.8], 2.4, 2.0, [0.2, 0, 1], { bow: 0.5, t: 0.12 }), ...rib2([0.4, 0.2, 3.4], [1.0, 0.4, 11], 1.2, 0.5, [1, 0, 0], { bow: 0.3, t: 0.3 }), ...rib2([1.0, 0.6, 1.6], [4.4, 3.1, 6.4], 1.7, 1.5, [0.2, 0, 1], { bow: 0.4, t: 0.22 })];
+    return [s, a];
+  },
+  () => { // Clipper (Caravel): more sails, mast after mast
+    const leaf = (w, h, rz, x, y, z, o) => pair(plate([[0, -w / 2], [h * 0.75, -w * 0.34], [h, w * 0.12], [h * 0.8, w * 0.42], [0, w / 2]], 0.07).rotateZ(rz).translate(x, y, z), 0, o);
+    const s = [...leaf(2.6, 4.4, 0.98, 0.5, 0.4, -1.6, { at: [0.5, 0.4, -1.6], an: -1.3, t: 0 }), ...leaf(3.0, 5.2, 0.7, 0.5, 0.4, 1.0, { at: [0.5, 0.4, 1.0], an: -1.1, t: 0.08 }), ...leaf(2.4, 4.6, 0.36, 0.5, 0.2, 3.1, { at: [0.5, 0.2, 3.1], an: -0.9, t: 0.16 }), ...leaf(1.7, 2.6, -0.5, 0.4, 0, 2.2, { at: [0.4, 0, 2.2], an: 1.1, t: 0.24 }), ...[[-1.6, 4.4, 0.98], [1.0, 5.2, 0.7], [3.1, 4.6, 0.36]].flatMap(([z, h, r], i) => pair(box(h, 0.07, 0.07, h / 2, 0, 0).rotateZ(r).translate(0.5, 0.42, z), 2, { at: [0.5, 0.4, z], an: -1.1, t: i * 0.08 })), piece(tube(0.01, 0.07, 2.6, 0, 0.05, -5.6, 6), 1, { off: [0, 0, 2.4], t: 0.1 })];
+    const a = [...rib2([1.8, 2.6, -0.4], [3.6, 5.0, 6.4], 2.6, 3.2, [0.6, 0.8, 0], { bow: 0.7, t: 0.14 }), ...rib2([3.2, 1.6, 2.2], [5.4, 2.2, 8.8], 2.2, 2.6, [0.8, 0.5, 0], { bow: 0.5, t: 0.22 }), ...rib2([0.4, 0.1, 3.2], [0.8, 0.3, 10], 0.8, 0.4, [1, 0, 0], { t: 0.3 })];
+    return [s, a];
+  },
+  () => { // Binary (Gemini): each hull opens its own wheel, and the two turn against each other
+    const s = [...[0, 1, 2].flatMap((i) => { const q = i * 2.094 + 0.5; return pair(plate([[0.6, -0.8], [2.4, 0.4], [2.7, 1.9], [0.6, 1.3]], 0.1).rotateZ(q).translate(1.65, 0.05, 0.4), 0, { at: [1.65, 0.05, 0.4], ax: [0, 0, 1], an: 1.6, t: i * 0.06 }); }), ...pair(new THREE.TorusGeometry(2.25, 0.1, 6, 48).translate(1.65, 0.05, 1.6), 1, { at: [1.65, 0.05, 1.6], an: 2, off: [0, 0, 1.4], t: 0.14 }), ...pair(new THREE.TorusGeometry(2.25, 0.035, 5, 48).translate(1.65, 0.05, 1.45), 2, { at: [1.65, 0.05, 1.6], an: 2, off: [0, 0, 1.4], t: 0.14 }), ...pair(tube(0.02, 0.16, 2.2, 1.65, 0.05, -4.6, 6), 1, { off: [0, 0, 2.0], t: 0.2 })];
+    const a = [...[-1.65, 1.65].map((x) => { const g = new THREE.RingGeometry(1.0, 2.2, 48, 2), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, Math.atan2(p.getY(i), p.getX(i)) / 6.2832 + 0.5, (Math.hypot(p.getX(i), p.getY(i)) - 1.0) / 1.2); return piece(g.translate(x, 0.05, 1.6), 1, { t: 0.16 }); }), ...rib2([1.65, 0.1, 3.2], [2.6, 0.4, 10.5], 1.5, 0.5, [1, 0, 0], { bow: 0.4, t: 0.26 }), ...rib2([3.6, 0.2, 1.4], [4.8, 0.9, 7.2], 1.0, 1.6, [0, 1, 0], { bow: 0.4, t: 0.22 })];
+    return [s, a];
+  },
+  () => { // Lighthouse (Lamplighter): shutters open round the lens, and beams sweep
+    const s = [...[0, 1, 2, 3, 4, 5].map((i) => { const q = (i / 6) * 2 * PI; return piece(flat(plate([[1.3, -0.4], [3.1, 0.5], [3.3, 1.5], [1.4, 1.0]], 0.1)).rotateZ(q).translate(0, 0.25, -2.0), 0, { at: [0, 0.25, -2.0], ax: [0, 0, 1], an: 1.3, off: [0, 0, 1.2], t: (i % 3) * 0.05 }); }), ...[0, 1, 2, 3, 4, 5].map((i) => { const q = (i / 6) * 2 * PI + 0.02; return piece(box(1.7, 0.05, 0.05, 2.35, 0, 1.3).rotateZ(q).translate(0, 0.25, -2.0), 2, { at: [0, 0.25, -2.0], an: 1.3, off: [0, 0, 1.2], t: (i % 3) * 0.05 }); }), piece(new THREE.TorusGeometry(3.5, 0.07, 6, 72).translate(0, 0.25, 0.2), 1, { off: [0, 0, -2], t: 0.2 }), piece(new THREE.TorusGeometry(3.5, 0.03, 5, 72).translate(0, 0.25, 0.32), 2, { off: [0, 0, -2], t: 0.2 })];
+    const a = [halo(1.4, 3.4, 0.25, { t: 0.18 }), ...rib2([0.5, 0.3, -2.4], [2.4, 0.9, -11], 0.5, 3.4, [0.3, 1, 0], { bow: 0.1, t: 0.24 }), ...rib1([0, 0.5, -2.4], [0, 1.6, -11.5], 0.6, 3.2, [1, 0, 0], { t: 0.24 }), ...rib2([2.0, 1.4, 1.4], [2.8, 2.2, 8.2], 1.4, 1.8, [0.7, -0.7, 0], { bow: 0.4, t: 0.28 })];
+    return [s, a];
+  },
+  () => { // Chorus (Echo): the splinters fly apart into three rings of splinters
+    const sh = (w, h, l) => new THREE.OctahedronGeometry(1).scale(w, h, l), s = [];
+    for (const [n, R, z, w, m, t] of [[6, 2.7, -1.0, 0.24, 0, 0], [8, 3.7, 0.9, 0.3, 0, 0.1], [6, 2.6, 2.9, 0.22, 1, 0.2]]) for (let i = 0; i < n; i++) { const q = ((i + 0.5) / n) * 2 * PI; s.push(piece(sh(w, w * 0.6, 1.25).rotateX(0.16).translate(0, R, z).rotateZ(q).translate(0, 0.2, 0), m, { at: [0, 0.2, z], ax: [0, 0, 1], an: 1.5, off: [Math.sin(q) * R * 0.7, -Math.cos(q) * R * 0.7, 0], t: t + (i % 3) * 0.03 }), piece(sh(w * 0.3, w * 0.3, 0.8).translate(0, R - 0.5, z).rotateZ(q + 0.2).translate(0, 0.2, 0), 2, { at: [0, 0.2, z], an: -1.5, t: t + 0.05 })); }
+    const a = [halo(1.6, 3.6, 0.9, { t: 0.12 }), halo(1.4, 2.5, 2.9, { t: 0.22 }), ...rib2([0.4, 0.2, 2.8], [1.3, 0.6, 10], 1.0, 0.5, [1, 0, 0], { bow: 0.5, t: 0.26 })];
+    return [s, a];
+  },
+  () => { // Daybreak (Dawn): the whole sun is up. Rays stand out round it, and the crescent grows long wings
+    const s = [...blade([[0.6, 0.2], [4.6, 0.5], [6.0, 2.4], [4.4, 1.9], [0.7, 1.7]], 0.1, { t: 0, thick: 0.1, y0: 0.05 }), piece(arc(2.55, 0.09, 2 * PI, PI / 2, 2.2).translate(0, 0.35, 0), 0, { at: [0, 0.35, 2.2], an: 1.4, off: [0, 0, -1], t: 0.1 }), piece(arc(2.55, 0.04, 2 * PI, PI / 2, 2.34).translate(0, 0.35, 0), 2, { at: [0, 0.35, 2.2], an: 1.4, off: [0, 0, -1], t: 0.1 }), ...Array.from({ length: 13 }, (_, i) => { const q = -1.75 + (i / 12) * 3.5, h = i % 2 ? 1.3 : 2.1; return piece(new THREE.OctahedronGeometry(1).scale(0.13, h * 0.5, 0.3).translate(0, 2.75 + h * 0.5, 2.2).rotateZ(q).translate(0, 0.35, 0), i % 2 ? 1 : 0, { at: [0, 0.35, 2.2], an: 0, off: [Math.sin(q) * 2.2, -Math.cos(q) * 2.2, -0.4], t: 0.18 + (Math.abs(i - 6) / 6) * 0.2 }); })];
+    const a = [halo(1.7, 2.5, 2.2, { t: 0.14 }), halo(2.7, 5.4, 2.5, { t: 0.22 }), ...rib2([2.4, 0.2, 1.4], [6.4, 0.7, 7.6], 2.2, 2.4, [0.3, 0, 1], { bow: 0.5, t: 0.14 }), ...rib2([0.3, 0.2, 3.2], [0.7, 0.4, 11], 0.9, 0.4, [1, 0, 0], { t: 0.28 })];
+    for (const g of a) if (g.attributes.aA.getW(0) === 1) g.translate(0, 0.35, 0);
+    return [s, a];
+  },
+  () => { // Crown (Monarch): taller blades, a mantle down each side, and a ring over it all
+    const s = [...[-1.15, -0.58, 0, 0.58, 1.15].map((q, i) => piece(flat(fin([[0.4, 1.4], [2.3, 2.0], [4.3 - Math.abs(q) * 1.2, 4.0], [2.2, 3.7], [0.4, 3.0]], 0.13, 0, 0)).rotateZ(-q).translate(0, 0.35, 0), i % 2 ? 1 : 0, { at: [0, 0.35, 1.6], ax: [1, 0, 0], an: -1.1, t: 0.05 + Math.abs(q) * 0.12 })), ...[-1.15, -0.58, 0, 0.58, 1.15].map((q) => piece(new THREE.OctahedronGeometry(0.24).translate(0, 4.5 - Math.abs(q) * 1.2, 4.05).rotateZ(-q).translate(0, 0.35, 0), 2, { at: [0, 0.35, 1.6], ax: [1, 0, 0], an: -1.1, t: 0.05 + Math.abs(q) * 0.12 })), ...blade([[1.2, -1.2], [3.9, 0.6], [4.7, 2.9], [1.3, 1.9]], -0.16, { t: 0.1, thick: 0.16, x0: 1.2 }), ...blade([[0.4, -4.3], [1.9, -2.6], [2.3, -0.9], [0.9, -1.4]], 0.05, { t: 0.2, thick: 0.18 }), piece(new THREE.TorusGeometry(1.9, 0.07, 8, 60).rotateX(PI / 2 - 0.3).translate(0, 2.5, 2.4), 2, { off: [0, -2, 0], t: 0.3 })];
+    const a = [...rib2([1.6, 0.2, 1.8], [5.2, 0.2, 7.8], 2.4, 3.0, [0.2, 0, 1], { bow: 0.5, t: 0.16 }), ...rib2([0.8, 2.6, 3.4], [1.8, 5.4, 8.6], 1.3, 1.9, [1, 0, 0.2], { bow: 0.5, t: 0.24 }), ...rib1([0, 3.4, 3.8], [0, 6.0, 8.8], 1.3, 2.0, [1, 0, 0.2], { bow: 0.5, t: 0.2 }), ...rib2([0.62, 0.1, 3.2], [1.2, 0.3, 10], 0.9, 0.4, [1, 0, 0], { t: 0.3 })];
+    return [s, a];
+  },
 ];
 const cache = [];
 const shape = (k) => (cache[k] ||= SHAPES[k]().map((l) => { const g = mergeGeometries(l); g.boundingSphere = new THREE.Sphere(new V(0, 0, 1), 15); return g; }));
@@ -126,7 +164,7 @@ const copyMat = (u) => new THREE.ShaderMaterial({ uniforms: u, transparent: true
 
 // The form of one ship, added to its body. update(dt, on): on while it lasts. k: how far it has opened (0 to 1).
 export function createForm(kind, color, body, hullGeo) {
-  const F = FORMS[kind], [solidG, auraG] = shape(kind), u = { uK: { value: 0 }, uT: { value: 0 }, uHot: { value: 0 }, uGlow: { value: [1.9, 1.3, 1.1, 1, 1.3, 1, 1, 1.3][kind] }, uPaint: { value: new THREE.Color(color) }, uC1: { value: new THREE.Color(F.c) }, uC2: { value: new THREE.Color(F.c2) } };
+  const F = FORMS[kind], [solidG, auraG] = shape(kind), u = { uK: { value: 0 }, uT: { value: 0 }, uHot: { value: 0 }, uGlow: { value: [1.9, 1.3, 1.1, 1, 1.3, 1, 1, 1.3, 1.3, 1.1, 1.1, 1.2, 1.1, 1.3, 1.3][kind] }, uPaint: { value: new THREE.Color(color) }, uC1: { value: new THREE.Color(F.c) }, uC2: { value: new THREE.Color(F.c2) } };
   const solid = new THREE.Mesh(solidG, solidMat(u)), aura = new THREE.Mesh(auraG, auraMat(u)), all = [solid, aura]; aura.renderOrder = 6; let copies = null; const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new V(), S = new V();
   if (F.ghost) { copies = new THREE.InstancedMesh(hullGeo, copyMat(u), 4); copies.frustumCulled = false; copies.renderOrder = 5; all.push(copies); } for (const m of all) { m.visible = false; body.add(m); }
   const f = { k: 0, c: new THREE.Color(F.c), c2: new THREE.Color(F.c2),

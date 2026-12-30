@@ -1,6 +1,6 @@
 # Slingshot
 
-A multiplayer space racing game for the browser: eight ships, twenty worlds (the Sun and every planet
+A multiplayer space racing game for the browser: fifteen ships, twenty worlds (the Sun and every planet
 from Mercury to Pluto among them), routes that link them at light speed, stretches of free flight, and power-ups.
 
 **Play it:** https://bhuvan849.github.io/slingshot-v2/
@@ -13,9 +13,16 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
   drag on the picture to look around.
   "How to fly" in the game has the rest. On a phone, use the on-screen controls.
 - Story: the Long Race, 43 missions in nine chapters, from Earth to the edge of space and back, with choices that are remembered. Races, escapes, chases, runs against
-  the clock and eight bosses. Beating a boss wins its ship and its ultimate form. Scenes and radio calls can be skipped.
+  the clock and eight bosses. Beating a boss wins the ultimate form of its ship. Scenes and radio calls can be skipped.
+- Ships: three from the start, six won in cups and six won only in the story (Magpie, Caravel, Gemini, Lamplighter, Echo, Dawn). The Ship
+  panel keeps the three kinds apart and shows any of them on the stage, won or not. Which mission wins which ship is TALES in js/career.js; the hulls
+  are in js/hulls.js.
+- Handling: Brake with Left or Right opens one air brake, for tight turns at speed. Drift in the air rolls the ship; land after a full roll for a
+  boost. Ride a ship's wake for a moment, then pull out beside it, and the slingshot throws you past.
+- Every world's road is made of something of its own: hexagons, tread plate, cracked ice, cooling lava, glass over the stars (js/world/roads.js).
+  On worlds with a sky the race runs from day into night, or out of it (HOURS in js/world/weather.js).
 - Ultimate forms: every ship has one. Drift, draft and pass to fill the ring beside your speed, then press F (or tap the ring).
-  While the form is on, press again for its power: fire, a ram, drones, a gravity well, a tidal wave, a blink, a shock wave or slowed time.
+  While the form is on, press again for its power: fire, a ram, drones, a gravity well, a tidal wave, a blink, a shock wave, slowed time and seven more.
   In an ultimate race, chosen under Rules, every ship keeps its form from start to finish.
   Time trials are flown without them, and a lap flown partly in a form wins no medal.
 - Graphics: Low, Medium, High, Ultra or Auto, under Settings. Every level except Ultra draws a little smaller than the screen and enlarges
@@ -28,7 +35,7 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
   come back with time. The Hush, their great ones and the hauler are in js/combat.js.
 - Weather comes and goes during a race: rain, storms, dust, snow, meteors, an eclipse. It never changes how a ship handles.
 - Cups (in the Story panel): six cups, each a run of races against the same five rivals. Finish one in the top three to win a ship and open
-  the next. Three ships are there from the start.
+  the next. The last one wins the Monarch.
 - Every track has a bronze, a silver and a gold lap time. Medals earn new paint: matt, chrome, aurora.
 - Time trial (under Rules) is you against the clock, with your best lap beside you as a ghost. Progress, lap times and
   ghosts are kept in your own browser.

@@ -25,7 +25,7 @@ const paint = (l) => `
     float fwd=pow(max(mu,0.),5.),low=exp(-abs(y)*7.);c+=uSunC*fwd*air*smoothstep(-.25,.25,y+.1)*.5;c=mix(c,mix(uHor,uSunC,.45)*1.12,low*pow(mu*.5+.5,3.)*min(1.,air*1.3)*.6);
     float g=.8,hg=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);c+=uSunC*hg*air*.022; }
   ${l.band ? `{ // the galaxy, edge on: star clouds, rifts of dust in front of them, a swollen middle, and pink knots where stars are born
-    vec3 pole=normalize(vec3(.35,.8,-.48)),mid=normalize(cross(pole,vec3(.2,.1,1.)));vec3 w=vec3(f3(d*3.1+1.),f3(d*3.1+7.),f3(d*3.1+13.))-.5;float lat=dot(d,pole)+w.x*.09,l2=lat*lat,bul=exp(-pow(acos(clamp(dot(d,mid),-1.,1.)),2.)*2.6);
+    vec3 pole=normalize(vec3(.35,.8,-.48)),mid=normalize(cross(pole,vec3(.2,.1,1.)));vec3 w=vec3(f3(d*3.1+1.),f3(d*3.1+7.),f3(d*3.1+13.))-.5;float lat=dot(d,pole)+w.x*.09,l2=lat*lat,bul=exp(-pow(abs(acos(clamp(dot(d,mid),-1.,1.))),2.)*2.6);
     float thin=exp(-l2*mix(75.,26.,bul)),wide=exp(-l2*9.),st=f6(d*8.+w*2.2),fine=f6(d*26.+w*3.),dust=smoothstep(.42,.78,rg6(d*5.2+w*1.5+3.)*.75+.4*f6(d*13.))*exp(-l2*mix(150.,70.,bul));
     vec3 cool=vec3(.5,.64,1.),warm=vec3(1.,.74,.46);float I=thin*(.25+1.7*st*st*(.6+.8*fine))+wide*.13+bul*exp(-l2*30.)*.7;
     vec3 m=mix(cool,warm,clamp(bul*1.1+thin*.25-.05,0.,1.))*I;m*=1.-.93*dust;m+=vec3(.34,.13,.05)*dust*thin*.35;

@@ -10,7 +10,7 @@ export function build(w, kit) {
   const spin = 0.85, beat = `float beat=pow(.5+.5*cos(uT*${(spin * 2).toFixed(2)}),8.);`; // the clock everything here keeps time with
   // ---- the star itself, at the middle of the circuit
   const star = new T.Group(); w.scene.add(star); star.position.y = 30;
-  kit.add(star, new T.SphereGeometry(34, 40, 24), kit.glowMat(w, 'vec3 n=normalize(vO);float a=ns(n*7.+uT*.6),f=pow(1.-abs(dot(normalize(vN),normalize(cameraPosition-vW))),2.);gl_FragColor=vec4(mix(vec3(1.6,1.7,2.4),vec3(3.4,3.2,4.),a)+vec3(1.5,.5,2.6)*f,1.);', {}, { p: { fog: false } }));
+  kit.add(star, new T.SphereGeometry(34, 40, 24), kit.glowMat(w, 'vec3 n=normalize(vO);float a=ns(n*7.+uT*.6),f=pow(abs(1.-abs(dot(normalize(vN),normalize(cameraPosition-vW)))),2.);gl_FragColor=vec4(mix(vec3(1.6,1.7,2.4),vec3(3.4,3.2,4.),a)+vec3(1.5,.5,2.6)*f,1.);', {}, { p: { fog: false } }));
   const h1 = kit.glow('#b9a8ff', 420, 1.1), h2 = kit.glow('#ff5fd2', 1100, 0.28); star.add(h1, h2);
   // ---- the beams: long soft cones from the magnetic poles, tipped away from the axis it spins on
   const L = 3200, cone = new T.CylinderGeometry(170, 7, L, 40, 1, true).translate(0, L / 2 + 20, 0).rotateX(Math.PI / 2 - 0.13);

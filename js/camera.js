@@ -44,6 +44,7 @@ export class CameraDirector {
       case 'burn': K(1); Z(1); this.burn = 2; L.bloom = Math.max(L.bloom, 0.25); break;
       case 'ultra': K(1); Z(1); S(0.3); this.burn = 2; this.show = 1.15; this.showDir = this.s.x > 0 ? -1 : 1; L.flash = Math.max(L.flash, 0.45); L.bloom = Math.max(L.bloom, 0.3); break; // the transformation: swing out to its flank and back
       case 'wave': S(0.35); Z(0.7); L.bloom = Math.max(L.bloom, 0.2); break; case 'feed': K(0.5); Z(0.5); break;
+      case 'slingshot': K(1); Z(0.8 + 0.4 * v); L.bloom = Math.max(L.bloom, 0.2); break;
       case 'rocket': K(1); Z(1); S(0.25); break;
       case 'land': this.dip = Math.min(1, 0.4 + v * 0.4); S(0.18 + 0.12 * v); break;
       case 'bottom': this.dip = 1; S(0.4); break;
@@ -89,8 +90,8 @@ export class CameraDirector {
       this.aim(CP, LOOK, fr.U, 0, f.fov || 60, dt); Object.assign(L, { blur: 0, ca: 0.1, vig: 0.22, sat: 1 }); return;
     }
     if (c.mode === 'lobby') { // the garage: a low, slow sweep round the pilot's ship, close enough to see the world slide over its paint
-      this.lobbyA += dt * (calm ? 0 : 0.11); const a = 0.98 + Math.sin(this.lobbyA) * 0.42, r = (c.lobbyR ?? 14) * (1 + 0.5 * (e.ship?.ultra.k || 0)); // (back a step while it shows its ultimate form)
-      T.pos(p.d, sec, p.x, 0, P0, fr); CP.copy(P0).addScaledVector(fr.T, -Math.cos(a) * r).addScaledVector(fr.R, Math.sin(a) * r).addScaledVector(fr.U, 2.7 + Math.sin(this.lobbyA * 0.7) * 0.5);
+      this.lobbyA += dt * (calm ? 0 : 0.11); this.show1 = (this.show1 || 0) + ((c.hangar ? 1 : 0) - (this.show1 || 0)) * (1 - Math.exp(-dt * 3)); this.turnA = c.hangar ? (this.turnA ?? 0.98) + dt * (calm ? 0 : 0.42) : undefined; if (c.hangar) this.lastA = this.turnA; /* in the hangar the ship is walked all the way round, from a little higher */ const a0 = 0.98 + Math.sin(this.lobbyA) * 0.42, a1 = Math.atan2(Math.sin((this.lastA ?? a0) - a0), Math.cos((this.lastA ?? a0) - a0)), a = a0 + a1 * this.show1, r = (c.lobbyR ?? 14) * (1 + 0.5 * (e.ship?.ultra.k || 0)); // (back a step while it shows its ultimate form)
+      T.pos(p.d, sec, p.x, 0, P0, fr); CP.copy(P0).addScaledVector(fr.T, -Math.cos(a) * r).addScaledVector(fr.R, Math.sin(a) * r).addScaledVector(fr.U, 2.7 + Math.sin(this.lobbyA * 0.7) * 0.5 + 2.6 * this.show1);
       this.aim(CP, LOOK.copy(P0).addScaledVector(fr.U, 1.7), fr.U, 0, 40, dt); Object.assign(L, { blur: 0, ca: 0.06, vig: 0.34, sat: 1 }); this.snap = true; return;
     }
 

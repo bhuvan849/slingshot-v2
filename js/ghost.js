@@ -9,7 +9,7 @@ export function loadGhost(id) {
   try {
     const q = JSON.parse(localStorage.getItem(KEY + id)); if (!q || !(q.ms > 5000 && q.ms < 400000) || typeof q.a !== 'string') return null;
     const b = Uint8Array.from(atob(q.a), (c) => c.charCodeAt(0)), v = new DataView(b.buffer), n = Math.floor(b.length / (N * 2)); if (n < 20) return null; const a = new Float32Array(n * N);
-    for (let i = 0; i < n * N; i++) a[i] = (i % N ? v.getInt16(i * 2, true) : v.getUint16(i * 2, true)) / SCALE[i % N]; return { ms: q.ms, kind: clamp(q.kind | 0, 0, 7), n, a };
+    for (let i = 0; i < n * N; i++) a[i] = (i % N ? v.getInt16(i * 2, true) : v.getUint16(i * 2, true)) / SCALE[i % N]; return { ms: q.ms, kind: clamp(q.kind | 0, 0, 14), n, a };
   } catch { return null; }
 }
 function saveGhost(id, g) {

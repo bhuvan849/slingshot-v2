@@ -1,6 +1,7 @@
 // The rival pilot: looks ahead along its own loop, picks a line, steers to it. Returns the same input object a
 // human produces, so rivals obey exactly the same physics.
 import { clamp, mod } from './util.js';
+import { FORMS, fxOf } from './forms.js';
 import { SHIPS, ASSIST, HOLD, hazardX, turnRate } from './physics.js';
 
 const A = {}, B = {}, D = {};
@@ -55,15 +56,21 @@ export function drive(p, T, t, lane, skill = 1, who = null, k = 1, all = null) {
     const c = lp.sample(s + p.vs * 0.25, D), kh = Math.abs(c.kh), hold = keen > 0.8 ? 1.95 : keen > 0.45 ? 1.2 : 0.55, in0 = p.drift ? 0.0022 : 0.0062 - keen * 0.0017;
     if (kh > in0 && Math.abs(p.x) < c.w - 5 && c.surf && !busy && p.charge < hold && c.cs * c.w < 0.25) { o.drift = true; if (!p.drift) o.steer = Math.sign(c.kh); }
   }
+  // a roll off a jump, if it will be round in time: the good ones cannot resist
+  if (who && k > 0 && !p.ground && !n.fly && !a.fly && p.air > 0.14 && p.tk <= 0 && p.tr < k && p.h > 3.4 && p.vh > (p.h > 7 ? -9 : -2)) o.drift = !p.dk;
   return o;
 }
 // When a rival lets its ultimate form out: once the meter is full and there is somewhere to use it. Rook waits for company, Manta for bends, the rest for a straight.
 // ...and when to use the power of that form: when somebody is where it would tell
 export function wield(p, T, all, k) {
   if (p.ul <= 0 || p.pw > 0 || p.spin > 0) return false; const near = (a, b) => all.some((e) => e.p !== p && !e.fin && e.p.sec === p.sec && e.p.d - p.d > a && e.p.d - p.d < b);
-  return [() => near(-70, -6), () => near(-4, 40), () => near(15, 260), () => near(8, 100), () => near(10, 130), () => p.ground && p.gate - p.d > 260 && T.loops[p.sec].gapLeft(T.local(p.d + 110, p.sec)) === 0, () => near(-22, 22), () => near(10, 200)][p.kind]();
+  switch (fxOf(p)) {
+    case 'fire': return near(-70, -6); case 'ram': return near(-4, 40); case 'drones': case 'storm': return near(15, 260); case 'well': return near(8, 100); case 'tide': return near(10, 130); case 'still': return near(10, 200);
+    case 'blink': return p.ground && p.gate - p.d > 260 && T.loops[p.sec].gapLeft(T.local(p.d + 110, p.sec)) === 0; case 'shock': return near(-22, 22); case 'dawn': return near(-60, 22);
+    case 'steal': return near(6, 220); case 'beam': return near(8, 220); case 'swap': return near(18, 260); default: return p.ground; // rush: any time there is road
+  }
 }
 export function unleash(p, T, all, k) {
-  if (p.ult < 1 || p.spin > 0 || !p.ground) return false; const lp = T.loops[p.sec], s = T.local(p.d, p.sec), L = lp.L; let bend = 0; for (let q = 20; q <= 260; q += 40) bend = Math.max(bend, Math.abs(lp.sample(mod(s + q, L), A).kh));
-  if (p.gate - p.d < 500) return false; if (p.kind === 6) return all.some((e) => e.p !== p && e.p.sec === p.sec && Math.abs(e.p.d - p.d) < 26); if (p.kind === 4) return bend > 0.005; return bend < (k > 1 ? 0.0055 : 0.0075);
+  if (p.ult < 1 || p.spin > 0 || !p.ground) return false; const lp = T.loops[p.sec], s = T.local(p.d, p.sec), L = lp.L; let bend = 0; for (let q = 20; q <= 260; q += 40) bend = Math.max(bend, Math.abs(lp.sample(mod(s + q, L), A).kh)); const fx = FORMS[p.kind].fx;
+  if (p.gate - p.d < 500) return false; if (fx === 'shock') return all.some((e) => e.p !== p && e.p.sec === p.sec && Math.abs(e.p.d - p.d) < 26); if (fx === 'tide' || fx === 'swap') return bend > 0.005; return bend < (k > 1 ? 0.0055 : 0.0075);
 }

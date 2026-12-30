@@ -37,7 +37,7 @@ const FOG = `
     if (ff > .004) { // the air has the colour of the sky behind it, and shines where you look towards the sun
       vec3 dv = (vWp - cameraPosition) / max(fd, .01); vec3 far = fogColor;
       #ifdef USE_ENVMAP
-      far = mix(far, skyBox(skyAt(normalize(vec3(dv.x, max(dv.y, .015), dv.z))), 5.), .55 * uAirK);
+      far = mix(far, skyBox(skyAt(normalize(vec3(dv.x, max(dv.y, .015), dv.z))), 5.) * uHue, .55 * uAirK);
       #endif
       float to = max(dot(dv, uAirD), 0.); far += uAirG * (to * to * to * .35 + pow(to, 12.) * .8);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, far, ff); } }
@@ -49,7 +49,7 @@ const FOG = `
 // (world.js fills it when it makes the sky map). Polished spots still read the sky map itself.
 export const SKY_N = 64, SKY_T = 6, SKY_R = [1, 0.8, 2 / 3, 1.6 / 3, 0.4, 0.305]; // the roughness of each square
 const SKY = `
-uniform sampler2D tSky;
+uniform sampler2D tSky;uniform vec3 uHue;
 vec2 skyAt(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);vec2 q=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);return (q*.5+.5)*${(SKY_N - 1).toFixed(1)}+.5;}
 vec3 skyBox(vec2 p,float i){return textureLod(tSky,vec2((p.x+i*${SKY_N.toFixed(1)})/${(SKY_N * SKY_T).toFixed(1)},p.y/${SKY_N.toFixed(1)}),0.).rgb;}
 `, SKYLIT = `
@@ -62,7 +62,9 @@ vec3 skyBox(vec2 p,float i){return textureLod(tSky,vec2((p.x+i*${SKY_N.toFixed(1
     { vec3 rv = reflect(-geometryViewDir, geometryNormal); vec2 rp = skyAt(inverseTransformDirection(normalize(mix(rv, geometryNormal, sr * sr)), viewMatrix)); float sm = clamp(roughnessToMip(sr) + 2., 0., 5.), si = min(floor(sm), 4.); radiance += envMapIntensity * mix(skyBox(rp, si), skyBox(rp, si + 1.), sm - si); } }
   #ifdef USE_CLEARCOAT
   clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness);
+  clearcoatRadiance *= uHue;
   #endif
+  iblIrradiance *= uHue; radiance *= uHue; // what the sky is now, against what it was when it was painted (weather.js, the hours)
 #endif`;
 
 // A lit, shadowed, reflective three.js material with our own procedural detail spliced in.
@@ -107,6 +109,7 @@ export function surface(w, mat, o = {}) {
         #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', FOG + NUDGE());
   };
+  if (!o.uniforms && !o.fpars && /^(std|phys)$/.test(o.key || '')) mat.userData.twin = true; // (batch.js, gather)
   const tier = w.q; mat.userData.turn = o.turn ?? (/^deck/.test(o.key) ? 1 : /^under/.test(o.key) ? 7 : /^(terrain|mars-terrace)/.test(o.key) ? 8 : /^water/.test(o.key) ? 9 : 4); mat.userData.batch = true; // (the tier is in the key: some snippets are written differently for each one)
   mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier + (dull ? 'd' : '') + (worn ? 'w' : '');
   return mat;
