@@ -6,15 +6,16 @@ import { COURSES, LOCATIONS } from './courses.js';
 import { Track } from './track.js';
 import { SHIPS, WARP, HYPER, newShip, place, step, interact, attitude, rollItem, transform, shove, power } from './physics.js';
 import { FORMS } from './forms.js';
+import { Combat } from './combat.js';
 import { LASTS, meshFor, dropPow, tend } from './powers.js';
-import { MISSIONS, Mission, starsOf, storyOpen, nextMission, brief } from './story.js';
+import { MISSIONS, Mission, settle, starsOf, storyOpen, nextMission, brief } from './story.js';
 import { Front } from './front.js';
 import { drive, unleash, wield, RIVALS } from './ai.js';
 import { CUPS, FINISH, MEDALS, medal, cupOpen, shipOpen, formOpen, finishOpen, inThree, readCareer, course } from './career.js';
 import { Ghost } from './ghost.js';
 import { World, loadLocation } from './world/world.js';
 import { Weather, dropMat, KIND_OF } from './world/weather.js';
-import { createShip, ghostHull, label, disposeOf, COLORS } from './ships.js';
+import { createShip, dark, ghostHull, label, disposeOf, COLORS } from './ships.js';
 import { FX, Trail, Wake } from './fx.js';
 import { CameraDirector, VIEWS } from './camera.js';
 import { Post } from './post.js';
@@ -32,7 +33,7 @@ const G = {
   mode: 'lobby', race: null, spec: false, t: 0, go: 0, ents: new Map(), objs: [], evq: [], seq: 0, seen: new Map(), pts: 0, best: store.get('best', {}), jt: Date.now(), away: false,
   me: { name: store.get('name', '') || `${pick(['Comet', 'Nova', 'Quasar', 'Orbit', 'Umbra', 'Zenith'])} ${pick(['Fox', 'Wren', 'Otter', 'Lynx', 'Heron', 'Moth'])}`, kind: store.get('kind', 0), color: store.get('color', Math.floor(Math.random() * 8)), skin: store.get('skin', 0) | 0 },
   solo: '', ghost: null, laps: [], trial: store.get('trial', false) === true, // solo: '' an ordinary race, 'trial' alone against the clock, 'cup' a race of a cup. Neither of those is shared with the grid
-  sel: { c: 0, b: 5, k: 1, u: 0, l: COURSES[0].laps, t: 0, ...store.get('sel', {}) }, net: new Net(), sound: new Sound(),
+  sel: { c: 0, b: 5, k: 1, u: 0, w: 0, l: COURSES[0].laps, t: 0, ...store.get('sel', {}) }, net: new Net(), sound: new Sound(),
   T: null, worlds: [], world: null, sec: 0, ts: 1, buildQ: [], hyFade: 0, errors: [],
 };
 { const s = store.get('snd', {}); G.sound.on = s.on !== false; for (const k in G.sound.vol) if (Number.isFinite(s[k])) G.sound.vol[k] = clamp(s[k], 0, 1); }
@@ -221,6 +222,21 @@ function shipLight(e, look, race) {
   let z = 99, k = 0; for (const [s0, len] of G.world.runs || []) if (s > s0 - 14 && s < s0 + len + 14) { const n = clamp(Math.round((s - s0) / 21), 0, Math.round(len / 21)); z = s - (s0 + n * 21); k = 1.5; } // frames of a light run, 21 m apart
   if (!k) for (const a of [0, ...lp.arches]) { const d = mod(s - a + lp.L / 2, lp.L) - lp.L / 2; if (Math.abs(d) < 14) { z = d; k = 1.3; } } L.uPZ.value = z; L.uPT.value.copy(k > 1.4 ? cK.copy(gl).lerp(ac, 0.35) : gl).multiplyScalar(k * Math.exp(-Math.max(0, p.h) * 0.05));
   let near = 0; if (race) for (const o of G.ents.values()) { const r = o.p; if (o === e || r.sec !== p.sec || o.gone) continue; const d = r.d - p.d; if (d > 3 && d < 20 && Math.abs(r.x - p.x) < 5) near = Math.max(near, (1 - (d - 3) / 17) * (1 - Math.abs(r.x - p.x) / 5) * (r.boost > 0 ? 2.4 : 0.8)); } L.uPN.value.set('#ff9a4a').multiplyScalar(near);
+  if (G.world.stripU?.value && here(e)) { L.tStrip.value = G.world.stripU.value; L.uStA.value.set(s, 1 / lp.L, p.x, 0.5 / q.w); } else { L.tStrip.value = dark(); L.uStA.value.set(0, 0, 0, 0); }
+  const U = G.world.lampU; for (let i = 0; i < 4; i++) { const P = U.uLmP.value[i], C = U.uLmC.value[i], a = 1 - e.pos.distanceToSquared(P) * P.w; if (a > 0) { cK.setRGB(C.x, C.y, C.z).multiplyScalar(a * a * 0.9); L.uPL.value.add(cK); L.uPR.value.add(cK); } }
+}
+const here = (e) => e.p.sec === G.sec;
+// Passing lights: what burns, bursts or rushes by throws its light on the road, the ground and the ships. The four that
+// matter most from where you look are given to the world's surfaces.
+const FL = [], LP = [], flash = (pos, color, k = 3, r = 34, life = 0.6) => { if (post.q > 0 || FL.length < 2) FL.push({ p: pos.clone(), c: new THREE.Color(color), k, r, t: 0, life }); if (FL.length > 12) FL.shift(); };
+function lampsTick(dt) {
+  const U = G.world?.lampU; if (!U) return; LP.length = 0; const add = (p, c, k, r) => { const d = p.distanceTo(cam.position); if (d < r + 260) LP.push({ p, c, k, r, s: (k * r) / (30 + d) }); }, W = [];
+  for (let i = FL.length - 1; i >= 0; i--) { const f = FL[i]; f.t += dt; if (f.t > f.life) { FL.splice(i, 1); continue; } const u = 1 - f.t / f.life; add(f.p, f.c, f.k * u * u, f.r); }
+  if (G.mode === 'race') for (const o of G.objs) { if (o.sec !== G.sec) continue; const F = o.kind !== undefined ? FORMS[o.kind] : null, at = (d, x, h) => { const v = new THREE.Vector3(); G.T.pos(d, o.sec, x, h, v); return v; }, beat = 0.8 + 0.2 * Math.sin(G.t * 23 + o.t0) * Math.sin(G.t * 9.7);
+    if (o.k === 'fire' && o.pts.length) { const me = G.focus.p.d; for (const go of [6, 40]) { let b = null, bd = 1e9; for (const f of o.pts) { const q = Math.abs(f.d - me - go); if (q < bd) { bd = q; b = f; } } if (b && bd < 60 && !W.includes(b)) { W.push(b); add(at(b.d, b.x, 1.6), new THREE.Color(F.c), 3.4 * beat, 27); } } }
+    else if (o.k === 'tide') add(at(o.d, 0, 2.5), new THREE.Color(F.c), 2.4, 32); else if (o.k === 'well') add(at(o.d, o.x, 2), new THREE.Color(F.c), 1.5 * beat, 34); else if (o.k === 'ram') add(at(o.d + 3, o.x, 1.5), new THREE.Color(F.c), 1.1 * beat, 20);
+    else if (o.k === 'comet' || o.k === 'drone') add(at(o.d, o.x, 2), new THREE.Color(o.k === 'drone' ? FORMS[2].c : '#8fdcff'), 2.4, 20); else if (o.k === 'worm') add(at(o.d, o.x, 4), new THREE.Color('#8f7bff'), 2, 24); }
+  LP.sort((a, b) => b.s - a.s); for (let i = 0; i < 4; i++) { const l = LP[i], P = U.uLmP.value[i], C = U.uLmC.value[i]; if (l) { P.set(l.p.x, l.p.y, l.p.z, 1 / (l.r * l.r)); C.set(l.c.r * l.k, l.c.g * l.k, l.c.b * l.k); } else { P.set(0, -1e5, 0, 1); C.set(0, 0, 0); } }
 }
 // Knocks leave marks: scorched paint and scrapes. Only for show; a ship flies the same however it looks.
 const hurt = (e, k) => { e.dmg = Math.min(1, (e.dmg || 0) + k); };
@@ -279,6 +295,7 @@ function apply([, k, owner, d, x, target, len, sec]) {
     G.sound.play('time'); const o = G.ents.get(owner); if (o?.pos && o.ship && o.p.sec === G.sec) fx.ring(o.pos, o.ship.o.quaternion, '#ff5a6e', 4, 70, 0.9, 1.6); // a ripple runs forward down the track
     for (const e of G.ents.values()) if (e.id !== owner && isMine(e) && e.p.d > d && !e.fin) { if (e.p.shield > 0) { e.p.shield = 0; cue(e, 'block'); } else { e.p.dil = 2.8; if (e === G.my) say('Time dilation'); } } return;
   }
+  if (k === 'bolt') { const o = G.ents.get(owner); if (o && G.arms) G.arms.bolt(o, d, x, String(target).slice(0, 64)); return; }
   if (k === 'pow') return unfold(G.ents.get(owner), d, x, String(target).slice(0, 200), clamp(num(len, 150), 60, 260), sec);
   if (k === 'slam') { const e = G.ents.get(String(target)); if (!e || e.id === owner) return; if (e.pos && e.ship && sec === G.sec) { fx.ring(e.pos, e.ship.o.quaternion, FORMS[1].c2, 1.5, 13, 0.35, 2.2); fx.burst(e.pos, FORMS[1].c2, 18, 20, 0.6, 0.45, P2.copy(e.fwd).multiplyScalar(e.p.vs * 0.8)); } if (isMine(e) && !e.fin) shove(e.p, d, x, (c, v) => cue(e, c, v)); return; }
   if (!['worm', 'hole', 'comet'].includes(k) || G.objs.length > 40) return;
@@ -295,7 +312,7 @@ function unfold(o, d, x, target, len, sec) {
   if (kind === 2) target.split(',').slice(0, 3).forEach((id, i) => { if (id !== o.id && G.ents.has(id)) { add('drone', { d: d + 6, x: x + (i - 1) * 4, target: id }); if (id === G.net.id) { say('Drone inbound'); G.sound.play('alert'); } } });
   if (kind === 6) for (const e of G.ents.values()) if (e !== o && isMine(e) && e.p.sec === sec && !e.fin) shove(e.p, d, x, (c, v) => cue(e, c, v), 2.4);
   if (kind === 7) for (const e of G.ents.values()) if (e !== o && isMine(e) && e.p.sec === sec && !e.fin && e.p.d > d && e.p.d < d + 260 && !(e.p.inv > 0)) { if (e.p.shield > 0) { e.p.shield = 0; cue(e, 'block'); } else { e.p.dil = 2; if (e === G.my) say('Time slows'); } }
-  if (here) { const q = o.ship.o.quaternion, flat = () => { G.T.pos(d, sec, x, 0.5, P1, fr); M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); return QF.setFromRotationMatrix(M4); };
+  if (here) { flash(o.pos, F.c, kind === 6 || kind === 7 ? 2.2 : 1.3, kind === 6 || kind === 7 ? 56 : 30, 0.6); const q = o.ship.o.quaternion, flat = () => { G.T.pos(d, sec, x, 0.5, P1, fr); M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); return QF.setFromRotationMatrix(M4); };
     if (kind === 6) { flat(); fx.ring(P1, QF, F.c, 4, 40, 0.6, 2.8); fx.ring(P1, QF, F.c2, 2, 26, 0.45, 1.8); } else if (kind === 7) { fx.ring(o.pos, q, F.c, 4, 70, 0.9, 1.6); fx.ring(o.pos, q, F.c, 2, 40, 0.6, 0.7); } else fx.ring(o.pos, q, F.c2, 2, 16, 0.4, 2.2);
     if (kind === 5) { fx.burst(o.pos, F.c, 34, 26, 0.8, 0.5, P2.copy(o.fwd).multiplyScalar(o.p.vs * 0.5)); fx.ring(o.pos, q, F.c, 14, 1, 0.35, 2.4); } }
   if (o === G.focus) { G.sound.play(POW_SND[kind]); director.cue(POW_CUE[kind]); if (!G.done) cinema.mark(3); if (o === G.my) { say(F.power, 1000); if (touch && !G.calm) navigator.vibrate?.(40); } } else if (here && G.focus?.pos && Math.abs(G.focus.p.d - d) < 160) G.sound.play(POW_SND[kind], 0.5);
@@ -324,7 +341,7 @@ function cue(e, k, v) {
   if (here) {
     const q = e.ship ? e.ship.o.quaternion : Q, T = G.T, flat = () => { T.pos(p.d, p.sec, p.x, 0.25, P1, fr); M4.makeBasis(fr.R, P2.copy(fr.T).negate(), fr.U); return QF.setFromRotationMatrix(M4); };
     T.pos(p.d, p.sec, p.x, 0.25, P1, fr);
-    if (k === 'spin') { const qf = flat(); fx.ring(P1, qf, '#ffb060', 2, 26, 0.55, 1.8); fx.blast(e.pos, fr.U, Math.max(0, p.h), P2.copy(fr.T).multiplyScalar(p.vs), COLORS[e.color], post.q > 0 ? 1 : 0.5); }
+    if (k === 'spin') { const qf = flat(); flash(P1, '#ff9440', 3.6, 42, 0.7); fx.ring(P1, qf, '#ffb060', 2, 26, 0.55, 1.8); fx.blast(e.pos, fr.U, Math.max(0, p.h), P2.copy(fr.T).multiplyScalar(p.vs), COLORS[e.color], post.q > 0 ? 1 : 0.5); }
     if (k === 'wall') { T.pos(p.d, p.sec, p.x + Math.sign(p.x) * 2, 1, P1, fr); fx.on(fr.U, 1); fx.burst(P1, look.glow, 26, 20, 0.5, 0.75, P2.copy(fr.T).multiplyScalar(p.vs * 0.7), 3.4, 24); fx.on(null); }
     if (k === 'warpin' || k === 'warpout') { fx.burst(e.pos, '#9d8bff', 36, 28, 1, 0.6); fx.ring(e.pos, q, '#9d8bff', 2, 16, 0.5); }
     if (k === 'land') { const qf = flat(); fx.ring(P1, qf, look.wash || '#ffffff', 2, 9 + v * 3, 0.5, 1.2); if (look.wash) for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28; fx.puff(P1, P2.copy(fr.R).multiplyScalar(Math.cos(a) * 9).addScaledVector(fr.T, Math.sin(a) * 9 + p.vs * 0.4).addScaledVector(fr.U, 2), look.wash, 3.5, 1.1, 2); } }
@@ -334,8 +351,10 @@ function cue(e, k, v) {
     if (me && (k === 'pad' || k === 'ring')) fx.ring(e.pos, q, look.pad, 2.5, k === 'ring' ? 14 : 9, 0.35, 1); // only your own: a pack of rivals through one gate is noise
     if (me && k === 'turbo') { fx.ring(e.pos, q, TIER[v], 2, 7 + v * 2.5, 0.38, 2); fx.burst(e.pos, TIER[v], 6 + v * 5, 16, 0.5, 0.4, P2.copy(fr.T).multiplyScalar(p.vs * 0.5)); }
     if (k === 'burn') fx.ring(e.pos, q, '#ffb04a', 2, 12, 0.45, 2.2);
+    if (k === 'mach' && (me || (G.my && Math.abs(G.my.p.d - p.d) < 90))) { fx.ring(e.pos, q, '#ffffff', 1.5, 20, 0.5, me ? 1.5 : 1); fx.ring(P1, flat(), look.wash || '#dfeaff', 3, 26, 0.6, 0.8); for (let i = 0; i < (me ? 18 : 8); i++) { const an = Math.random() * 6.28; fx.puff(P2.copy(e.pos).addScaledVector(fr.R, Math.cos(an) * 3.4).addScaledVector(fr.U, Math.sin(an) * 2.4), P0.copy(fr.T).multiplyScalar(p.vs * 0.72).addScaledVector(fr.R, Math.cos(an) * 14).addScaledVector(fr.U, Math.sin(an) * 12), '#eef4ff', 1.6, 0.4, 3); } }
     if (k === 'shield') fx.ring(e.pos, q, '#5fe0ff', 1, 8, 0.5, 1.6);
-    if (k === 'ultra') { const F = FORMS[e.kind], qf = flat(), run = P2.copy(fr.T).multiplyScalar(p.vs * 0.85).clone(); fx.ring(e.pos, q, F.c2, 1, 15, 0.5, 2.6); fx.ring(e.pos, q, F.c, 3, 26, 0.8, 1.8); fx.ring(P1, qf, F.c, 2, 30, 0.7, 1.8); fx.burst(e.pos, F.c2, me ? 46 : 20, 30, 0.8, 0.7, run); fx.burst(e.pos, F.c, me ? 40 : 14, 18, 1.2, 0.9, run); if (!me && G.my && Math.abs(G.my.p.d - p.d) < 220) G.sound.play('ultra', 0.35); }
+    if (me && k === 'pad') flash(P1, look.pad, 2.2, 22, 0.4); if (me && k === 'turbo') flash(P1, TIER[v], 1.2 + v * 0.5, 20, 0.35); if (k === 'block' || k === 'hyper') flash(P1, '#8fe4ff', 3, 30, 0.5);
+    if (k === 'ultra') { flash(P1, FORMS[e.kind].c, 2.6, 46, 0.9); const F = FORMS[e.kind], qf = flat(), run = P2.copy(fr.T).multiplyScalar(p.vs * 0.85).clone(); fx.ring(e.pos, q, F.c2, 1, 15, 0.5, 2.6); fx.ring(e.pos, q, F.c, 3, 26, 0.8, 1.8); fx.ring(P1, qf, F.c, 2, 30, 0.7, 1.8); fx.burst(e.pos, F.c2, me ? 46 : 20, 30, 0.8, 0.7, run); fx.burst(e.pos, F.c, me ? 40 : 14, 18, 1.2, 0.9, run); if (!me && G.my && Math.abs(G.my.p.d - p.d) < 220) G.sound.play('ultra', 0.35); }
     if (k === 'stung' || k === 'burnt') { const F = FORMS[k === 'stung' ? 2 : 0]; fx.burst(e.pos, F.c2, 12, 14, 0.6, 0.45, P2.copy(fr.T).multiplyScalar(p.vs * 0.8)); if (k === 'stung') fx.ring(e.pos, q, F.c, 6, 1.5, 0.4, 2); }
     if (k === 'ultoff') { fx.ring(e.pos, q, FORMS[e.kind].c, 9, 2, 0.4, 1.2); fx.burst(e.pos, FORMS[e.kind].c2, 16, 14, 0.6, 0.5, P2.copy(fr.T).multiplyScalar(p.vs * 0.8)); }
     if (k === 'feed') { fx.ring(e.pos, q, FORMS[e.kind].c2, 2, 12, 0.4, 2); }
@@ -348,8 +367,13 @@ function cue(e, k, v) {
   }
   if (!me) return;
   if (k === 'ultra') { const F = FORMS[e.kind]; say(F.name, 1500); if (!G.calm && alone() && !G.auto) G.slow = 0.55; } if (k === 'feed') { G.sound.play('tier', Math.min(3, v)); } if (k === 'ready' && e === G.my && !G.my.fin) say(touch ? 'Ultimate ready' : 'Ultimate ready: press F', 1700);
+  if (!G.calm && alone() && !G.auto) G.stop = Math.max(G.stop || 0, { spin: 0.09, block: 0.06, slam: 0.06, bump: v > 9 ? 0.045 : 0, wall: v > 13 ? 0.04 : 0 }[k] || 0); // a hard knock holds for a blink, so that it lands
+  pad(k, v);
   if (touch && !G.calm) { const z = { wall: 18, spin: 60, pad: 14, ring: 14, turbo: 12, land: 20, bottom: 35, block: 25, burn: 30, ultra: 70, ready: 20, bump: v > 4 ? 16 : 0 }[k]; if (z) navigator.vibrate?.(z); }
   if (k === 'warpout' && p.wT < 1) { director.cue('clean'); return; } // out of a blink: no flash
+  if (k === 'zap') { G.sound.play('zap'); director.cue('zap'); if (touch && !G.calm) navigator.vibrate?.(30); pad('bump', 9); return; }
+  if (k === 'neat') { say('Clean exit', 800); director.cue('clean'); G.sound.play('clean'); return; }
+  if (k === 'near') { G.sound.play('pass', 1, clamp(v / 5, -0.9, 0.9)); director.cue('near', v); if (post.q > 0) cinema.mark(0.6); return; } if (k === 'mach') G.sound.play('wave', 0.8);
   G.sound.play(k, v); director.cue(k, k === 'land' ? clamp(v, 0, 2) : k === 'shield' ? (p.x > 0 ? -1 : 1) : v);
   if (k === 'hyper') { say('Light speed', 1900); G.hyFade = 1; if (G.T.multi) { const nx = (p.sec + 1) % G.T.n; if (!G.worlds[nx]) G.buildQ.unshift(nx); } }
   if (k === 'arrive') say(LOCATIONS[G.T.loops[v].id].place, 2200);
@@ -359,19 +383,22 @@ function cue(e, k, v) {
 }
 
 // ------------------------------------------------------------------ input
+// A gamepad shakes with what the ship feels: [heavy motor, light motor, milliseconds]
+const PAD = { spin: [1, 0.8, 420], wall: [0.5, 0.7, 120], bump: [0.5, 0.4, 90], land: [0.7, 0.2, 140], bottom: [0.9, 0.3, 160], block: [0.6, 0.6, 160], burn: [0.5, 0.6, 350], ultra: [1, 1, 600], pad: [0.2, 0.5, 130], ring: [0.2, 0.5, 130], turbo: [0.35, 0.6, 180], near: [0, 0.35, 70], mach: [0.8, 0.5, 300] };
+function pad(k, v) { const z = PAD[k]; if (!z || G.calm || G.auto || (k === 'bump' && v < 4)) return; for (const g of navigator.getGamepads?.() || []) g?.vibrationActuator?.playEffect?.('dual-rumble', { strongMagnitude: z[0], weakMagnitude: z[1], duration: z[2] })?.catch?.(() => {}); }
 const keys = new Set(), inp = { steer: 0, gas: false, brake: false, drift: false, look: false }, tch = { x: 0, id: null, drift: false, brake: false }, padB = [];
-const MAP = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ShiftLeft: 's', ShiftRight: 's', KeyX: 's', KeyC: 'c' }; // (F or E: the ultimate form)
+const MAP = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', KeyJ: 'f', KeyQ: 'f', ArrowDown: 'd', KeyS: 'd', ShiftLeft: 's', ShiftRight: 's', KeyX: 's', KeyC: 'c' }; // (F or E: the ultimate form)
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || sceneOn()) return; const m = MAP[e.code]; if (G.mode === 'race' && (m || e.code === 'Space')) e.preventDefault();
   if (m) keys.add(m); if (e.repeat) return; if (e.code === 'KeyM') toggleSound(); if ((e.code === 'KeyF' || e.code === 'KeyE') && G.mode === 'race' && !cinema.kind) ultraMine(); if (e.code === 'KeyV' && G.mode === 'race') G.cycleView(); if (e.code === 'Escape') { if (!$('gfx').hidden) $('gfx').hidden = true; else if (!$('snd').hidden) $('snd').hidden = true; else if (!$('help').hidden) $('help').hidden = true; else if (!$('set').hidden) $('set').hidden = true; else if (G.mode === 'lobby') G.open('home'); else if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); else if (cinema.kind === 'intro') skipIntro(); else if (G.mode === 'race' && $('sheet').hidden) pause($('pause').hidden); }
-  if (e.code === 'Space' && G.mode === 'race' && cinema.kind === 'intro') skipIntro(); else if (e.code === 'Space' && G.mode === 'race' && !G.spec && !cinema.kind) fireMine(); if (G.mode === 'race' && G.spec && (m === 'l' || m === 'r')) { const l = ranking(); G.focus = l[mod(l.indexOf(G.focus) + (m === 'r' ? 1 : -1), l.length)]; }
+  if (e.code === 'Space' && G.mode === 'race' && cinema.kind === 'intro') skipIntro(); else if (e.code === 'Space' && G.mode === 'race' && !G.spec && !cinema.kind) { if (G.arms && !G.my?.p.item) keys.add('f'); else fireMine(); } if (G.mode === 'race' && G.spec && (m === 'l' || m === 'r')) { const l = ranking(); G.focus = l[mod(l.indexOf(G.focus) + (m === 'r' ? 1 : -1), l.length)]; }
 });
-addEventListener('keyup', (e) => { const m = MAP[e.code]; if (m) keys.delete(m); }); addEventListener('blur', () => keys.clear());
+addEventListener('keyup', (e) => { const m = MAP[e.code]; if (m) keys.delete(m); if (e.code === 'Space') keys.delete('f'); }); addEventListener('blur', () => keys.clear());
 const fireMine = () => { if (G.my && G.t > 0 && !G.my.fin) useItem(G.my, ranking()); };
 const ultraMine = () => { const e = G.my; if (!e || G.t <= 0 || e.fin || G.paused) return; if (e.p.ul > 0) { if (!wieldPower(e)) G.sound.play('click'); return; } if (!transform(e.p, (k, v) => cue(e, k, v)) && e.p.ug && e.p.ul <= 0) { G.sound.play('click'); if (e.p.ult < 1) say(`${FORMS[e.kind].name}: ${Math.floor(e.p.ult * 100)}%`, 700); } };
 const st = $('stick'), knob = (x) => st.style.setProperty('--x', x * 50 + 'px');
 st.onpointerdown = (e) => { tch.id = e.pointerId; tch.o = e.clientX; tch.x = 0; st.setPointerCapture(e.pointerId); }; st.onpointermove = (e) => { if (e.pointerId === tch.id) { tch.x = clamp((e.clientX - tch.o) / 55, -1, 1); knob(tch.x); } }; st.onpointerup = st.onpointercancel = () => { tch.id = null; tch.x = 0; knob(0); };
-for (const [id, k] of [['tDrift', 'drift'], ['tBrake', 'brake']]) { $(id).onpointerdown = (e) => { e.preventDefault(); tch[k] = true; }; $(id).onpointerup = $(id).onpointercancel = $(id).onpointerleave = () => (tch[k] = false); } $('tItem').onpointerdown = (e) => { e.preventDefault(); fireMine(); }; $('ult').onpointerdown = (e) => { e.preventDefault(); ultraMine(); };
+for (const [id, k] of [['tDrift', 'drift'], ['tBrake', 'brake']]) { $(id).onpointerdown = (e) => { e.preventDefault(); tch[k] = true; }; $(id).onpointerup = $(id).onpointercancel = $(id).onpointerleave = () => (tch[k] = false); } $('tItem').onpointerdown = (e) => { e.preventDefault(); if (G.arms && !G.my?.p.item) { tch.fire = true; $('tItem').setPointerCapture?.(e.pointerId); } else fireMine(); }; $('tItem').onpointerup = $('tItem').onpointercancel = () => { tch.fire = false; }; $('ult').onpointerdown = (e) => { e.preventDefault(); ultraMine(); };
 // free look: drag on the picture (mouse or a finger clear of the controls), or the right stick of a gamepad
 const gz = director.gaze, looking = () => G.mode === 'race' && !cinema.kind && !G.done && !G.paused, vw = $('view'); let gid = null, gx0 = 0, gy0 = 0;
 vw.addEventListener('pointerdown', (e) => { if (!looking() || gid !== null) return; gid = e.pointerId; gx0 = e.clientX; gy0 = e.clientY; gz.on = true; vw.setPointerCapture(gid); });
@@ -379,9 +406,9 @@ vw.addEventListener('pointermove', (e) => { if (e.pointerId !== gid) return; con
 for (const n of ['pointerup', 'pointercancel']) vw.addEventListener(n, (e) => { if (e.pointerId === gid) { gid = null; gz.on = false; } });
 const skipIntro = () => { if (cinema.kind === 'intro' && alone()) { G.go = now() + COUNT * 1000; G.t = -COUNT; } };
 function readInput() {
-  let s = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0), gas = keys.has('u') || touch, brake = keys.has('d') || tch.brake, drift = keys.has('s') || tch.drift, look = keys.has('c'); if (tch.id !== null) s = tch.x;
-  const g = [...(navigator.getGamepads?.() || [])].find(Boolean); if (g) { const b = (i) => g.buttons[i]?.pressed, ax = g.axes[0] || 0; if (Math.abs(ax) > 0.12) s = ax; if (b(14)) s = -1; if (b(15)) s = 1; gas ||= b(0) || b(7); brake ||= b(1) || b(6); drift ||= b(5); if (b(4) && !padB[4]) ultraMine(); padB[4] = b(4); look ||= b(3); if (b(2) && !padB[2]) fireMine(); padB[2] = b(2); if (b(8) && !padB[8] && G.mode === 'race') G.cycleView(); padB[8] = b(8); const gx = g.axes[2] || 0, gy = g.axes[3] || 0; if (Math.hypot(gx, gy) > 0.18 && looking()) { gz.y = gx * 2.7; gz.p = clamp(gy * 0.7, -0.1, 0.9); gz.pad = gz.on = true; } else if (gz.pad) gz.pad = gz.on = false; }
-  Object.assign(inp, { steer: s, gas: gas && !brake, brake, drift, look });
+  let s = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0), gas = keys.has('u') || touch, brake = keys.has('d') || tch.brake, drift = keys.has('s') || tch.drift, look = keys.has('c'), shoot = keys.has('f') || !!tch.fire; if (tch.id !== null) s = tch.x;
+  const g = [...(navigator.getGamepads?.() || [])].find(Boolean); if (g) { const b = (i) => g.buttons[i]?.pressed, ax = g.axes[0] || 0; if (Math.abs(ax) > 0.12) s = ax; if (b(14)) s = -1; if (b(15)) s = 1; gas ||= b(0) || b(7); brake ||= b(1) || b(6); drift ||= b(5); if (b(4) && !padB[4]) ultraMine(); padB[4] = b(4); look ||= b(3); if (b(2) && G.arms && !G.my?.p.item) shoot = true; else if (b(2) && !padB[2]) fireMine(); padB[2] = b(2); if (b(8) && !padB[8] && G.mode === 'race') G.cycleView(); padB[8] = b(8); const gx = g.axes[2] || 0, gy = g.axes[3] || 0; if (Math.hypot(gx, gy) > 0.18 && looking()) { gz.y = gx * 2.7; gz.p = clamp(gy * 0.7, -0.1, 0.9); gz.pad = gz.on = true; } else if (gz.pad) gz.pad = gz.on = false; }
+  Object.assign(inp, { steer: s, gas: gas && !brake, brake, drift, look, shoot });
 }
 
 // ------------------------------------------------------------------ race flow
@@ -391,38 +418,51 @@ const flying = (pr) => !!pr.R && pr.s && !pr.fin && !pr.w; // mid-race, so leave
 G.waiting = () => (G.race && G.my?.fin && G.t * 1000 - G.my.fin < 30000 ? humans().filter(([, { pr }]) => pr.R === G.race.i && flying(pr)).map(([, { pr }]) => String(pr.n || 'Pilot').slice(0, 16)) : []);
 G.pilots = () => humans().map(([, { pr }]) => ({ n: String(pr.n || 'Pilot').slice(0, 16), c: clamp(pr.c | 0, 0, 7), pts: num(pr.pts) | 0, busy: !!pr.R }));
 G.watchable = () => { if (G.mode !== 'lobby') return null; for (const [, { pr }] of humans()) if (pr.race && pr.R === pr.race.i && COURSES[pr.race.c] && Array.isArray(pr.race.g) && flying(pr) && num(pr.race.e) > 2500 && num(pr.race.e) < 900000) return pr.race; return null; };
+const missionNow = () => settle(MISSIONS[G.misN], G.career.picks);
+G.pick = (key, v) => { G.career.picks[key] = v; saveCareer(); };
 function newRace(c = G.sel.c, solo = '') {
   const id = Math.floor(Math.random() * 1e9) + 1, R = rng(id), cup = solo === 'cup' && CUPS.find((q) => q.id === G.career.run.cup), go = now() + (COUNT + (G.calm || (solo === 'trial' && G.solo === 'trial' && G.race?.c === c) || (solo === 'story' && G.solo === 'story' && G.mis?.m.n === G.misN) ? 0 : INTRO)) * 1000;
-  if (solo === 'story') { const m = MISSIONS[G.misN], ids = (m.who || []).map((_, i) => 'b' + i); if (m.kind === 'race' || m.kind === 'boss') ids.push(G.net.id); else ids.unshift(G.net.id); return begin({ i: id, c, l: m.laps, k: m.skill > 0.97 ? 2 : m.skill > 0.9 ? 1 : 0, g: ids, o: G.net.id }, go, false, solo); }
+  if (solo === 'story') { const m = missionNow(), ids = (m.who || []).map((_, i) => 'b' + i); if (m.kind === 'race' || m.kind === 'boss') ids.push(G.net.id); else ids.unshift(G.net.id); return begin({ i: id, c, l: m.laps, k: m.skill > 0.97 ? 2 : m.skill > 0.9 ? 1 : 0, g: ids, o: G.net.id }, go, false, solo); }
+  if (solo === 'test') return begin({ i: id, c, l: 9, k: 1, g: [G.net.id, 'b0', 'b1', 'b2', 'b3', 'b4'], o: G.net.id }, now() + 1200, false, solo);
   if (cup || solo === 'trial') { const ids = cup ? [0, 1, 2, 3, 4].map((i) => 'b' + i) : []; ids.splice(cup ? Math.floor(R() * 4) + 2 : 0, 0, G.net.id); return begin({ i: id, c, l: cup ? (COURSES[c].kind === 'route' ? 1 : 2) : G.sel.l, k: cup ? cup.k : G.sel.k, g: ids, o: G.net.id }, go, false, solo); } // (in a cup you start somewhere in the pack)
   const ids = [G.net.id, ...humans().filter(([, q]) => !q.pr.w && !flying(q.pr)).map(([k]) => k)].slice(0, 10), nb = Math.min(G.sel.b, 12 - ids.length); for (let i = 0; i < nb; i++) ids.push('b' + i);
-  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } begin({ i: id, c, l: G.sel.l, k: G.sel.k, u: G.sel.u ? 1 : 0, g: ids, o: G.net.id }, go);
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } begin({ i: id, c, l: G.sel.l, k: G.sel.k, u: G.sel.u ? 1 : 0, w: G.sel.w ? 1 : 0, g: ids, o: G.net.id }, go);
 }
 function begin(race, go, watch, solo = '') {
   { const T = new Track(COURSES[race.c]); if (lacking(T)) { // pressed in the first moments, before every world's code has arrived
     if (G.awaits !== race.i) { G.awaits = race.i; needAll(T).then(() => { if (G.awaits !== race.i) return; G.awaits = 0; begin(race, race.o === G.net.id ? Math.max(go, now() + COUNT * 1000) : go, watch, solo); }); } return; } }
-  cinema.end(); G.ghost?.drop(); G.ghost = null; G.laps = []; G.news = []; G.solo = solo; G.mis = solo === 'story' ? new Mission(MISSIONS[G.misN], (G.fails ||= {})[MISSIONS[G.misN].id] || 0) : null; G.view = 'race'; $('hud').dataset.solo = solo; $('hud').classList.toggle('one', race.g.length === 1 && !!solo); radio(null); G.medal0 = medal(COURSES[race.c].id, G.best[COURSES[race.c].id]);  $('sheet').hidden = $('pause').hidden = $('help').hidden = $('set').hidden = $('gfx').hidden = $('snd').hidden = true; G.open('home'); clearEnts(); clearObjs();
+  cinema.end(); G.ghost?.drop(); G.ghost = null; G.laps = []; G.news = []; G.solo = solo; G.mis = solo === 'story' ? new Mission(missionNow(), (G.fails ||= {})[MISSIONS[G.misN].id] || 0) : null; G.view = 'race'; $('hud').dataset.solo = solo; $('hud').classList.toggle('one', race.g.length === 1 && !!solo); radio(null); G.medal0 = medal(COURSES[race.c].id, G.best[COURSES[race.c].id]);  $('sheet').hidden = $('pause').hidden = $('help').hidden = $('set').hidden = $('gfx').hidden = $('snd').hidden = true; G.open('home'); clearEnts(); clearObjs();
   G.T = new Track(COURSES[race.c]); G.worlds = []; G.mode = 'race'; G.race = race; setActive(0); G.buildQ = aheadOf(G.T); G.world.taken.fill(0);
   G.openHad = opened(); cinema.podDone = false; Object.assign(G, { mode: 'race', race, go, t: (now() - go) / 1000, my: null, evq: [], done: false, paused: false, cd: 9, acc: 0, sl: 0, rocket: 0, slow: 0, awarded: false, hyFade: 0, rear: false, calmTill: 12, calmP: 8, auth: race.o });
   G.seen.clear(); for (const [k, q] of humans()) G.seen.set(k, Math.max(0, ...(q.pr.ev || []).filter(() => q.pr.R === race.i).map((e) => num(e[0]))));
   const used = new Set([G.me.color, ...race.g.map((id) => G.net.peers.get(id)?.pr.c)]), free = COLORS.map((_, i) => i).filter((i) => !used.has(i));
   race.g.forEach((id, n) => {
     let e; if (id === G.net.id) { if (watch) return; e = G.my = ent(id, G.me.name, G.me.kind, G.me.color, false, G.me.skin); }
-    else if (/^b\d$/.test(id)) { const i = +id[1], turn = solo === 'cup' ? CUPS.findIndex((q) => q.id === G.career.run.cup) : race.i % 8, who = RIVALS[G.mis ? G.mis.m.who[i] : (i + turn) % 8]; e = ent(id, who.name, who.kind, free[(i + turn) % free.length] ?? i, true); e.who = who; e.lane = ((i * 0.37 + 0.2) % 1) * 2 - 1; e.sk = [0.9, 0.955, 1.0][race.k] * (1 - i * 0.004); if (G.mis) e.sk = G.mis.m.skill * (1 - i * 0.006); }
+    else if (/^b\d$/.test(id)) { const i = +id[1], turn = solo === 'cup' ? CUPS.findIndex((q) => q.id === G.career.run.cup) : race.i % 8, who = RIVALS[G.mis ? G.mis.m.who[i] : (i + turn) % 8]; e = ent(id, who.name, who.kind, free[(i + turn) % free.length] ?? i, true); if (G.mis?.m.echo) { e.name = 'Echo'; e.kind = e.p.kind = G.me.kind; e.color = G.me.color; } if (G.mis?.m.as) e.name = G.mis.m.as; e.who = who; e.lane = ((i * 0.37 + 0.2) % 1) * 2 - 1; e.sk = [0.9, 0.955, 1.0][race.k] * (1 - i * 0.004); if (G.mis) e.sk = G.mis.m.skill * (1 - i * 0.006); }
     else { const q = G.net.peers.get(id)?.pr || {}; e = ent(id, q.n, q.k, q.c, false, q.f); }
     e.p.ug = solo === 'trial' || G.noForms ? 0 : e.bot ? [0.45, 0.8, 1][race.k] : formOpen(G.career, e.kind) ? 1 : 0; // how fast its ultimate meter fills
     if (race.u) { e.p.ug = 0; e.p.ua = 0.01 + n * 0.7; e.p.ul = 1; e.p.pw = e.bot ? 6 + n * 1.3 : 3; } // an ultimate race: every ship is in its form from the grid to the flag
     if (G.mis) { const m = G.mis.m; if (e.bot) { e.p.ug = m.kind === 'boss' ? 1.1 : m.kind === 'chase' ? 0 : 0.7; e.p.ult = m.kind === 'boss' ? 0.55 : 0; } else if (e.p.ug) e.p.ult = m.charge || 0; }
     if (G.mis?.m.kind === 'chase' && e.bot) { place(e.p, G.T, G.mis.m.lead, 0); } else if (solo === 'trial') { place(e.p, G.T, -300, 0); e.lap = -1; } else place(e.p, G.T, -14 - n * 8, n % 2 ? 6.5 : -6.5); /* (alone against the clock you cross the line already at speed) */ G.ents.set(id, e);
   });
-  if (G.my && COURSES[race.c].kind === 'single' && !G.mis && !race.u) G.ghost = new Ghost(COURSES[race.c].id, solo === 'trial');
+  if (G.my && COURSES[race.c].kind === 'single' && !G.mis && !race.u && !race.w) G.ghost = new Ghost(COURSES[race.c].id, solo === 'trial');
   G.spec = !G.my; G.focus = G.my || [...G.ents.values()][0]; $('lobby').hidden = true; $('hud').hidden = false; $('touch').hidden = G.spec; $('rear').hidden = true; frameView(); director.cue('cut'); G.sound.drive = 0; G.sound.boot(); document.activeElement?.blur(); send(true);
-  if (G.mis?.m.kind === 'escape') { G.front = new Front(G.mis.m.front); post.warmWith(G.front.o, G.world.scene); }
+  arm(race);
+  if (G.mis?.m.kind === 'escape' || G.mis?.m.front) { G.front = new Front(G.mis.m.front); post.warmWith(G.front.o, G.world.scene); }
   cinema.start(); if (go - now() > (COUNT + 1) * 1000) { /* the fly-past has its own title */ } else if (G.spec) say(touch ? 'Watching the race' : 'Watching. Left or Right changes ship', 3000); else say(G.mis ? G.mis.m.name : COURSES[race.c].name, Math.max(600, Math.min(1800, go - now() - 3100))); // gone before the countdown numbers appear
 }
 function toLobby(view) {
-  G.wx?.end(); G.wx = null; G.ghost?.drop(); G.ghost = null; const solo = G.solo; G.solo = ''; if (!solo && G.race && G.sel.c === G.race.c && G.done) setSel({ c: (G.sel.c + 1) % COURSES.length }); cinema.end(); clearObjs(); radio(null); G.mis = null; if (solo) G.careerTab = solo === 'cup' ? 'cups' : solo === 'story' ? 'story' : G.careerTab; clearEnts(); Object.assign(G, { mode: 'lobby', race: null, my: null, focus: null, spec: false, rear: false });
+  G.arms?.dispose(); G.arms = null; tch.fire = false;   G.wx?.end(); G.wx = null; G.ghost?.drop(); G.ghost = null; const solo = G.solo; G.solo = ''; if (!solo && G.race && G.sel.c === G.race.c && G.done) setSel({ c: (G.sel.c + 1) % COURSES.length }); cinema.end(); clearObjs(); radio(null); G.mis = null; if (solo) G.careerTab = solo === 'cup' ? 'cups' : solo === 'story' ? 'story' : G.careerTab; clearEnts(); Object.assign(G, { mode: 'lobby', race: null, my: null, focus: null, spec: false, rear: false });
   $('sheet').hidden = $('pause').hidden = true; $('hud').hidden = true; $('lobby').hidden = false; $('dil').style.opacity = 0; $('rear').hidden = true; G.sound.rest(); showCourse(G.sel.c, solo === 'cup'); frameView(); lobbyShips(); drawLobby(G); send(true); if (view) G.open(view);
+}
+// Weapons, where a race or a mission has them (combat.js)
+function arm(race) {
+  G.arms?.dispose(); G.arms = null; tch.fire = false; $('hud').classList.toggle('armed', !!(race.w || G.mis?.m.foes || G.mis?.m.lamp)); if (!race.w && !G.mis?.m.foes) return; const at = (p) => p && p.distanceToSquared(cam.position) < 160000;
+  G.arms = new Combat({ mode: race.w ? 'battle' : 'story', foes: G.mis?.m.foes, first: 4, T: G.T, warm: true }, {
+    ents: () => G.ents.values(), me: () => G.my, focus: () => G.focus, mine: isMine, sec: () => G.sec, world: () => G.world, cue: (e, k, v) => cue(e, k, v), sound: (k, v) => G.sound.play(k, v), note: (k, v) => G.mis?.note(k, v), arrive: () => { say(G.mis.m.foe, 2200); G.sound.play('hush'); director.cue('hole'); }, colour: (e) => (e.p.ul > 0 ? FORMS[e.kind].c2 : COLORS[e.color]),
+    fire: (e, d, x, t) => fire(e, 'bolt', d, x, t), flash: (p, c, k, r, l) => at(p) && flash(p, c, k, r, l), ring: (p, c, a, b) => { if (at(p) && G.focus.ship) fx.ring(p, G.focus.ship.o.quaternion, c, a, b, 0.4, 1.8); },
+    burst: (p, c, n, dir, v, spread = 16) => { if (at(p)) fx.burst(p, c, Math.round(n * [0.5, 0.8, 1][post.q]), spread, 0.7, 0.5, P2.copy(dir || G.focus.fwd || cam.up).multiplyScalar((v || 0) * 0.9)); }, spark: (p, dir, c) => { if (at(p)) fx.spark(P1.copy(p).addScaledVector(dir, 3), P2.copy(dir).multiplyScalar(170), c, 0.9, 0.09, 2.6); } });
+  G.arms.draw(); post.warmWith(G.arms.g, G.world.scene); G.arms.o.warm = false; G.arms.settle(); if (G.arms.lm) G.arms.lm.visible = false;
 }
 const alone = () => ![...G.ents.values()].some((e) => !e.bot && e !== G.my && !e.gone);
 function pause(on) { G.paused = on && alone(); $('pause').hidden = !on; $('pNote').textContent = on ? (G.paused ? 'The race is paused.' : 'Other pilots are still racing, so the clock keeps running.') : ''; }
@@ -447,17 +487,18 @@ const opened = () => ({ forms: SHIPS.map((_, k) => formOpen(G.career, k)), ships
 G.startCup = (id, fresh, b) => { const c = CUPS.find((q) => q.id === id); if (!c || !cupOpen(G.career, CUPS.indexOf(c))) return; const r = G.career.run; if (fresh || r?.cup !== id) { G.career.run = { cup: id, i: 0, pts: { me: 0, b0: 0, b1: 0, b2: 0, b3: 0, b4: 0 } }; saveCareer(); } const t = course(c.tracks[G.career.run.i]); if (full.want) full.enter(); G.sound.boot(); if (b) whenReady(t, b, () => { if (G.mode === 'lobby') newRace(t, 'cup'); }); else newRace(t, 'cup'); };
 G.showForm = () => { const e = G.ents.get(G.net.id); if (G.mode !== 'lobby' || !e) return; e.p.ul = 1; G.sound.boot(); G.sound.play('ultra', 0.8); clearTimeout(G.formT); G.formT = setTimeout(() => { e.p.ul = 0; if (G.mode === 'lobby') G.sound.play('ultoff'); }, 4500); }; // in the lobby: what your ship turns into
 // ---- story: start a mission (its scene first, the world getting ready behind it), and what happens while it is flown
-G.misBrief = (m) => brief(m, (m.who || []).map((i) => RIVALS[i].name));
+G.misBrief = (q) => { const m = settle(q, G.career.picks); return brief(m, m.as || m.echo ? [m.as || 'Echo'] : (m.who || []).map((i) => RIVALS[i].name)); };
 G.lookAt = (c) => { if (G.mode === 'lobby' && G.shownC !== c) { showCourse(c, true); frameView(); } }; // the world behind the menu
 G.startMission = (n, b, talk = true) => { const m = MISSIONS[n]; if (!m || !storyOpen(G.career, n)) return; const c = course(m.at), from = G.mode; G.misN = n; if (full.want) full.enter(); G.sound.boot(); G.lookAt(c);
-  const fly = () => { const go = () => { if (G.mode === from) newRace(c, 'story'); }; if (b) whenReady(c, b, go); else go(); }; if (talk && m.before) playScene(G, m.before, fly); else fly(); };
+  const fly = () => { const go = () => { if (G.mode === from) newRace(c, 'story'); }; if (b) whenReady(c, b, go); else go(); }; const talkOf = settle(m, G.career.picks); if (talk && m.before) playScene(G, talkOf.before, fly); else fly(); };
 function missionTick(dt) {
   const M = G.mis, me = G.my; if (!M || !me || G.t <= 0) return; if (G.front) { G.front.update(G.T, me.p.sec, M.wall, dt, G.world.scene, M.gap < 900); if (M.gap < 120 && Math.random() < 0.5) { const F = G.front.F; G.T.pos(me.p.d - 8 - Math.random() * 14, me.p.sec, (Math.random() - 0.5) * 26, Math.random() * 7, P1, fr); P2.copy(fr.T).multiplyScalar(me.p.vs * 0.8 + 14); if (F.solid) fx.puff(P1, P2, F.c2, 5 + Math.random() * 5, 1, 0.6); else fx.spark(P1, P2, F.c2, 0.7, 0.6, 2.4); } }
-  if (me.fin) return; const foe = [...G.ents.values()].find((e) => e !== me), why = M.tick({ t: G.t, dt, d: me.p.d, L: G.T.L, total: G.race.l * G.T.L, foe: foe ? foe.p.d : 0 });
+  if (me.fin) return; if (M.won && !M.end) M.end = G.t + 0.9; if (M.end && G.t > M.end) { M.finish({ rank: 1, t: G.t, by: 9 }); me.fin = Math.round(G.t * 1000); say('Mission complete', 2600); G.sound.play('win'); G.sound.play('cheer', 1); return; }
+  const foe = [...G.ents.values()].find((e) => e !== me), why = M.tick({ t: G.t, dt, d: me.p.d, L: G.T.L, total: G.race.l * G.T.L, foe: foe ? foe.p.d : 0 });
   const R = M.m.radio || [], at = [3, 0]; if (M.said < R.length && (M.said === 0 ? G.t > at[0] : me.p.d > G.race.l * G.T.L * (0.25 + 0.3 * M.said))) { radio(R[M.said]); G.sound.play('radio'); M.said++; }
   if (why) { me.fin = Math.round(G.t * 1000); me.p.ul = 0; me.p.inv = 0; if (M.m.kind === 'escape') { me.p.spin = 1.05; me.p.vs *= 0.4; cue(me, 'spin'); } say(why, 2400); G.sound.play('done'); }
 }
-G.setRules = (v) => { G.trial = v === 2; store.set('trial', G.trial); if (v < 2 && +!!G.sel.u !== v) return G.setSel({ u: v }); drawLobby(G); G.sound.boot(); G.sound.play('click'); }; // 0 a race, 1 an ultimate race (shared with the grid, like laps and rivals), 2 a time trial
+G.setRules = (v) => { G.trial = v === 3; store.set('trial', G.trial); if (v < 3 && (+!!G.sel.u !== +(v === 1) || +!!G.sel.w !== +(v === 2))) return G.setSel({ u: +(v === 1), w: +(v === 2) }); drawLobby(G); G.sound.boot(); G.sound.play('click'); }; // 0 a race, 1 an ultimate race, 2 a battle (these are shared with the grid, like laps and rivals), 3 a time trial
 function finishCheck() {
   const me = G.my, wait = G.T.multi ? HYPER * 1000 + 1100 : 1400; // on a route, come out of light speed first
   if (me?.fin && !G.awarded && G.t * 1000 > me.fin + wait) { G.awarded = true; const l = ranking(); award(l, me); G.done = true; getNext(); $('sheet').hidden = false; drawResults(G, l, me); frameView(); send(true); }
@@ -487,13 +528,13 @@ function pull() { // read what every peer last published
   const hs = humans(); let sel = null;
   for (const [id, q] of hs) {
     const pr = q.pr; if (pr.sel && num(pr.sel.t) > (sel || G.sel).t) sel = pr.sel;
-    const r = pr.race; if (r && !pr.w && pr.R === r.i && Array.isArray(r.g) && r.g.length <= 16 && num(r.e, 9e9) < 2500 && r.i !== G.race?.i && r.i !== G.skip && COURSES[r.c] && !(G.mode === 'race' && G.solo) && !(G.mode === 'race' && !G.done && !G.spec && (G.t >= 0 || G.race.i < r.i))) begin({ i: r.i | 0, c: r.c | 0, l: clamp(r.l | 0, 1, 9), k: clamp(r.k | 0, 0, 2), u: r.u === 1 ? 1 : 0, g: r.g.map((v) => String(v).slice(0, 64)), o: String(r.o) }, q.at - r.e);
+    const r = pr.race; if (r && !pr.w && pr.R === r.i && Array.isArray(r.g) && r.g.length <= 16 && num(r.e, 9e9) < 2500 && r.i !== G.race?.i && r.i !== G.skip && COURSES[r.c] && !(G.mode === 'race' && G.solo) && !(G.mode === 'race' && !G.done && !G.spec && (G.t >= 0 || G.race.i < r.i))) begin({ i: r.i | 0, c: r.c | 0, l: clamp(r.l | 0, 1, 9), k: clamp(r.k | 0, 0, 2), u: r.u === 1 ? 1 : 0, w: r.w === 1 ? 1 : 0, g: r.g.map((v) => String(v).slice(0, 64)), o: String(r.o) }, q.at - r.e);
     if (G.mode !== 'race' || pr.R !== G.race.i) continue; if (q.used === q.at) continue; q.used = q.at;
     if (G.t < -0.2 && r?.i === G.race.i && G.go - q.at + num(r.e, -9e9) < 1500) G.go = Math.min(G.go, q.at - num(r.e, -9e9)); // the least delayed message sets the clock
     const e = G.ents.get(id); if (e && !e.bot) take(e, pr.s, q.at); if (id === G.auth && Array.isArray(pr.b)) for (const b of pr.b) { const o = Array.isArray(b) && G.ents.get(b[0]); if (o?.bot) take(o, b.slice(1), q.at); }
     let s = G.seen.get(id) || 0; for (const ev of pr.ev || []) if (Array.isArray(ev) && num(ev[0]) > s) { s = ev[0]; apply(ev); } G.seen.set(id, s);
   }
-  if (sel) { const c = G.sel.c; G.sel = { c: clamp(sel.c | 0, 0, COURSES.length - 1), b: clamp(sel.b | 0, 0, 7), k: clamp(sel.k | 0, 0, 2), u: sel.u === 1 ? 1 : 0, l: clamp(sel.l | 0, 1, 9), t: num(sel.t) }; if (G.mode === 'lobby') { if (c !== G.sel.c) showCourse(G.sel.c, true); drawLobby(G); } }
+  if (sel) { const c = G.sel.c; G.sel = { c: clamp(sel.c | 0, 0, COURSES.length - 1), b: clamp(sel.b | 0, 0, 7), k: clamp(sel.k | 0, 0, 2), u: sel.u === 1 ? 1 : 0, w: sel.w === 1 ? 1 : 0, l: clamp(sel.l | 0, 1, 9), t: num(sel.t) }; if (G.mode === 'lobby') { if (c !== G.sel.c) showCourse(G.sel.c, true); drawLobby(G); } }
   if (G.mode === 'race') { // who flies the rivals: the pilot who started, or the longest-present racer left
     const own = G.race.o, inR = hs.filter(([, q]) => q.pr.R === G.race.i && !q.pr.w && q.pr.s).map(([k, q]) => [k, num(q.pr.jt)]); if (G.my) inR.push([G.net.id, G.jt]);
     const was = G.auth; G.auth = inR.some(([k]) => k === own) ? own : inR.sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1))[0]?.[0] ?? G.net.id;
@@ -531,14 +572,15 @@ function simulate(dt) {
     G.acc -= DT; const t = G.t - G.acc;
     for (const e of all) {
       if (!isMine(e)) continue; const p = e.p, me = e === G.my, cb = (k, v) => cue(e, k, v), auto = !me || e.fin || G.auto; p.top = e.bot ? e.sk * (lead ? 1 + clamp((lead.p.d - p.d) / 1600, -0.07, 0.07) : 1) : (G.auto && G.autoTop) || 1;
-      const i = auto ? drive(p, T, t, me ? 0.2 : e.lane, me ? 1 : e.sk, e.fin ? null : e.who, G.race.k, all) : inp; if (e.fin) { p.top = 0.7; p.item = null; } step(p, i, DT, T, t, cb); if (!e.fin) interact(p, e.id, G.objs, all, DT, T, cb);
-      const lap = Math.floor(p.d / T.L); if (lap > e.lap) { const lt = t - e.lapT; let note = ''; if (e.lap >= 0 && t > 3) { e.best = Math.min(e.best || 9e9, lt * 1000); if (me) { const id = COURSES[G.race.c].id, ms = Math.round(lt * 1000), m = e.skip || G.race.u ? 0 : medal(id, ms), old = G.ghost?.g?.ms; G.laps.push(ms); note = G.solo === 'trial' ? fmtTime(ms) + (old ? `, ${ms < old ? '-' : '+'}${(Math.abs(ms - old) / 1000).toFixed(2)}` : '') : ''; if ((!G.auto || G.labKeep) && !e.skip && !G.race.u) { if (m > medal(id, G.best[id])) note = `${MEDALS[m]} lap` + (note ? `, ${fmtTime(ms)}` : ''); if (ms < (G.best[id] || 9e9)) { G.best[id] = ms; store.set('best', G.best); } G.ghost?.lap(ms, p.kind, T.L); } } if (me && lap < G.race.l) { G.sound.play(lap === G.race.l - 1 ? 'final' : 'lap'); G.sound.play('cheer', 1); say(note || (lap === G.race.l - 1 ? 'Final lap' : `Lap ${lap + 1}`), note ? 2000 : 1300); } } e.lap = lap; e.lapT = t; if (me) { e.skip = false; if (G.ghost) G.ghost.tape = []; } }
+      const i = auto ? drive(p, T, t, me ? (G.arms?.safe(e) ?? 0.2) : e.lane, me ? 1 : e.sk, e.fin ? null : e.who, G.race.k, all) : inp; if (e.fin) { p.top = 0.7; p.item = null; } step(p, i, DT, T, t, cb); if (!e.fin) interact(p, e.id, G.objs, all, DT, T, cb);
+      const lap = Math.floor(p.d / T.L); if (lap > e.lap) { const lt = t - e.lapT; let note = ''; if (e.lap >= 0 && t > 3) { e.best = Math.min(e.best || 9e9, lt * 1000); if (me) { const id = COURSES[G.race.c].id, ms = Math.round(lt * 1000), m = e.skip || G.race.u || G.race.w ? 0 : medal(id, ms), old = G.ghost?.g?.ms; G.laps.push(ms); note = G.solo === 'trial' ? fmtTime(ms) + (old ? `, ${ms < old ? '-' : '+'}${(Math.abs(ms - old) / 1000).toFixed(2)}` : '') : ''; if ((!G.auto || G.labKeep) && !e.skip && !G.race.u && !G.race.w) { if (m > medal(id, G.best[id])) note = `${MEDALS[m]} lap` + (note ? `, ${fmtTime(ms)}` : ''); if (ms < (G.best[id] || 9e9)) { G.best[id] = ms; store.set('best', G.best); } G.ghost?.lap(ms, p.kind, T.L); } } if (me && lap < G.race.l) { G.sound.play(lap === G.race.l - 1 ? 'final' : 'lap'); G.sound.play('cheer', 1); say(note || (lap === G.race.l - 1 ? 'Final lap' : `Lap ${lap + 1}`), note ? 2000 : 1300); } } e.lap = lap; e.lapT = t; if (me) { e.skip = false; if (G.ghost) G.ghost.tape = []; } }
       if (!e.fin && p.d >= G.race.l * T.L) { e.fin = Math.round(t * 1000); if (me) { const r = 1 + all.filter((q) => q !== e && q.fin && q.fin < e.fin).length; if (G.mis) { const o = Math.max(-1e9, ...all.filter((q) => q !== e).map((q) => (q.fin ? 1e9 : q.p.d))); G.mis.finish({ rank: r, t, by: o < -1e8 ? 9 : (p.d - o) / Math.max(60, p.vs) }); } say(G.mis ? (G.mis.stars ? 'Mission complete' : G.mis.failed) : G.solo === 'trial' ? 'Time' : r === 1 ? 'You win' : `Finished ${r}${[, 'st', 'nd', 'rd'][r] || 'th'}`, 2600); G.sound.play(r === 1 ? 'win' : 'done'); G.sound.play('cheer', 1); send(true); } }
     }
   }
   for (const e of all) { if (e.bot && isMine(e) && e.p.item && G.t > e.use && !e.fin) useItem(e, list); if (e.p.ul > 0 && e.p.pw <= 0 && isMine(e) && !e.fin && (e.bot || (G.auto && e === G.my)) && G.t > (e.pwT || 0) && wield(e.p, T, all, G.race.k)) { // rivals take turns with what touches a pilot: one every 7 s at most
       const near = e.bot && e.kind !== 5 && all.some((q) => !q.bot && !q.fin && q.p.sec === e.p.sec && Math.abs(q.p.d - e.p.d) < 200); if (near && G.t < G.calmP) e.pwT = G.calmP + Math.random() * 3; else { if (near) G.calmP = G.t + 7; e.pwT = G.t + 1.5 + Math.random() * 2; wieldPower(e); } }
     if (e.p.ult >= 1 && isMine(e) && !e.fin && (e.bot || (G.auto && e === G.my)) && G.t > (e.ulT || 0) && unleash(e.p, T, all, G.race.k)) transform(e.p, (k, v) => cue(e, k, v)); if (G.auto && e === G.my && e.p.item && G.t > e.use) useItem(e, list); if (!isMine(e)) glide(e, dt); }
+  if (G.arms) { if (G.t > 1.5) for (const e of all) if (isMine(e) && !e.fin && (e === G.my ? !G.mis?.m.hold && (G.auto ? G.arms.wants(e, 2) : inp.shoot || (touch && G.arms.wants(e, 1))) : (G.race.w ? G.t > 9 : G.mis?.m.wing) && G.arms.wants(e, G.race.k))) G.arms.trigger(e, dt); G.arms.update(dt); }
 }
 function glide(e, dt) { const g = e.tgt, p = e.p; if (!g) return; const a = Math.min((now() - g.at) / 1000 + 0.04, 0.6), d = g.d + (p.hyp > 0 ? 0 : g.vs * a), x = g.x + g.vx * Math.min(a, 0.25), k = 1 - Math.exp(-dt * 11); if (p.hyp <= 0) p.d += g.vs * dt; if (Math.abs(d - p.d) > 70) p.d = d; else p.d += (d - p.d) * k; p.x += (x - p.x) * k; p.h += (g.h - p.h) * k; p.steer = clamp((g.psi - p.psi) * 6, -1, 1); p.psi += (g.psi - p.psi) * k; p.vs = g.vs; p.vx = g.vx; p.yr = 0; p.ax += ((p.boost > 0 ? 70 : 0) - p.ax) * Math.min(1, dt * 8); for (let q = Math.min(dt, 0.1); q > 1e-4; q -= 1 / 60) attitude(p, Math.min(q, 1 / 60)); }
 
@@ -548,7 +590,7 @@ const ctx = { mode: 'lobby', T: null, e: null, t: 0, now: 0, calm: false, finish
 function frame() {
   requestAnimationFrame(frame); const n = now(), raw = (n - last) / 1000, dt = Math.min(raw, 0.05); last = n; if (raw < 0.5) G.fps += (1 / Math.max(raw, 0.001) - G.fps) * 0.06; if (!$('gfx').hidden && n - (G.gfxT || 0) > 500) { G.gfxT = n; drawGfx(G); } if (!G.world) return; pull(); let t = n / 1000;
   if (G.mode === 'race') {
-    if (G.slow > 0 && !G.paused) G.slow = Math.max(0, G.slow - raw); const ts = G.ts * (G.slow > 0 ? 0.42 : 1); // (a beat of slow motion as your ship transforms)
+    if (G.slow > 0 && !G.paused) G.slow = Math.max(0, G.slow - raw); G.stop = Math.max(0, (G.stop || 0) - raw); const ts = G.ts * (G.stop > 0 ? 0.06 : G.slow > 0 ? 0.42 : 1); // (a beat of slow motion as your ship transforms)
     if (G.paused || cinema.frozen || (raw > 0.3 && alone())) G.go += raw * 1000; else if (ts !== 1) G.go -= raw * 1000 * (ts - 1); // the lab can run the clock fast
     G.t = (n - G.go) / 1000; cinema.play(dt); t = cinema.clock ?? Math.max(0.001, G.t); readInput(); const p = G.focus.p;
     const c = Math.ceil(-G.t); if (c !== G.cd && c <= 3 && G.cd > 0) { G.cd = c; if (c > 0) { count(c); G.sound.play('beep'); } else { count('Go'); G.sound.play('go'); setTimeout(() => count(''), 700); if (G.my && G.rocket > 0) { G.my.p.boost = 1.1; G.my.p.vs = 40; say('Rocket start', 1100); G.sound.play('pad'); director.cue('rocket'); } } } if (c > 3 && $('count').textContent) count('');
@@ -580,15 +622,18 @@ function frame() {
   // a step left over, then put back: without that the road jerks along by up to a metre from one frame to the next.
   const over = G.mode === 'race' && G.t > 0 && cinema.clock === null ? Math.min(G.acc, DT) : 0; for (const e of G.ents.values()) { const p = e.p; e.held = 0; if (over && isMine(e) && p.warp <= 0 && p.hyp <= 0 && p.fall <= 0) { e.held = 1; e.d0 = p.d; e.x0 = p.x; e.h0 = p.h; p.d = Math.min(p.d + p.vs * over, p.gate); p.x += p.vx * over; p.h += p.vh * over; } }
   for (const e of G.ents.values()) if (!e.gone) poseShip(e, dt, n / 1000);
+  if (G.arms && G.mode === 'race') G.arms.draw();
   if (G.ghost?.show && G.mode === 'race' && G.my) G.ghost.pose(G.world.scene, G.T.loops[0], G.t - G.my.lapT, fr, M4, G.my.lap >= 0 && !G.my.fin && !cinema.kind);
   // camera
   const f = G.focus, fp = f?.p; Object.assign(ctx, { mode: G.mode, T: G.T, e: f, t: G.t, now: n / 1000, calm: G.calm, finished: G.mode === 'race' && !!G.done && !!f?.fin && fp.hyp <= 0, lookBack: G.mode === 'race' && inp.look && !G.spec && fp.hyp <= 0, aspect: innerWidth / innerHeight, lobbyR: G.lobbyR || 14 });
   { const hold = G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt; if (!cinema.camera(hold, n / 1000)) director.update(hold, ctx); else { const L = director.lens; L.flash = Math.max(0, L.flash - dt * 2.4); L.bloom *= 0.95; L.tint = 0; } }
+  { const l = G.arms?.lock, L = $('lock'), on = !!l && !cinema.kind && !G.done && G.mode === 'race' && !G.mis?.m.hold; if (on) { const q = l.p || l; G.T.pos(q.d + (l.p ? 0 : Math.max(0, G.focus.p.d - (G.arms.pd || 0))), G.sec, q.x, q.h + 0.4, P1); P1.project(cam); L.style.transform = `translate(${((P1.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - P1.y * 0.5) * innerHeight).toFixed(1)}px)`; } if (L.hidden === on) L.hidden = !on; }
   { const fill = G.world.fill; fill.position.copy(cam.position).addScaledVector(cam.up, 14); fill.target.position.copy(f?.pos || cam.position); }
   { // tell the road which ships are over it
     const U = G.world.shipU; if (U) { const n = U.uShP.value.length, l = nearS; l.length = 0; for (const e of G.ents.values()) if (e.pos && !e.gone && e.p.sec === G.sec && e.ship?.o.visible && !(e.p.hyp > 0)) l.push(e); if (l.length > n) l.sort((a, b) => cam.position.distanceToSquared(a.pos) - cam.position.distanceToSquared(b.pos));
       const sd = G.world.sunDir; U.uShO.value.set(sd.x, 0, sd.z).multiplyScalar(Math.min(1.2, 0.5 / Math.max(0.3, sd.y)));
       for (let i = 0; i < n; i++) { const e = l[i], P = U.uShP.value[i], F = U.uShF.value[i]; if (!e) { P.set(0, -1e5, 0, 0); continue; } const p = e.p, lit = p.fall > 0 ? 0 : G.mode === 'race' ? clamp(p.vs / 110, 0.1, 1) * 0.24 + (p.boost > 0 ? 1.1 : 0) : 0.08; P.set(e.pos.x, e.pos.y, e.pos.z, Math.max(0, p.h)); const c = Math.cos(p.psi), s = Math.sin(p.psi); P2.copy(e.fwd); F.set(P2.x * c + e.rt.x * s, P2.y * c + e.rt.y * s, P2.z * c + e.rt.z * s, p.fly ? 0 : 1 + e.kind + (e.ship.ultra.k > 0.5 ? 8 : 0)); cK.set(p.ul > 0 ? FORMS[e.kind].c : p.boost > 0 ? '#ffa04a' : '#58c8ff').multiplyScalar(p.ul > 0 ? lit + 1.1 : lit); U.uShC.value[i].set(cK.r, cK.g, cK.b); } } }
+  lampsTick(G.paused || cinema.frozen ? 0 : dt);
   if (G.wx) { const hold = G.paused || cinema.frozen; if (f?.fwd) P2.copy(f.fwd).multiplyScalar(fp.vs); else P2.set(0, 0, 0); const k = G.wx.update(G.mode === 'race' ? Math.max(0, G.t) : 0, hold ? 0 : dt, cam, P2, G.calm); if (G.wx.boom) { G.wx.boom = false; setTimeout(() => G.sound.play('thunder'), 250 + Math.random() * 900); } G.sound.air?.(k * (G.wx.K.air || 0)); } else G.sound.air?.(0);
   G.world.update(t, cam, f && fp.sec === G.sec ? { s: G.T.local(fp.d, fp.sec), x: fp.x, gateDist: G.mode === 'race' ? fp.gate - fp.d : 1e9 } : null);
   for (const e of G.ents.values()) if (e.held) { e.p.d = e.d0; e.p.x = e.x0; e.p.h = e.h0; }
@@ -597,7 +642,7 @@ function frame() {
   const hy = G.mode === 'race' && fp?.hyp > 0; if (hy) G.hyFade = 1; else G.hyFade = Math.max(0, G.hyFade - dt * 2.6);
   G.world.veil(hy); fx.hyper.material.depthTest = hy; // inside the tunnel the world is hidden and the ship flies in front of the streaks
   const hv = hy ? 1 : G.hyFade, hk = hy ? Math.max(clamp(1 - (HYPER - fp.hyp) / 0.5, 0, 1) * 0.6, clamp(1 - fp.hyp / 0.4, 0, 1)) : G.hyFade * G.hyFade;
-  fx.update(G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt, cam, { speed: G.mode === 'race' && fp ? fp.vs + (fp.boost > 0 ? 25 : 0) : 0, warp: warpA, hyper: hv, hyperK: hk, dir: f?.fwd, color: fp?.ul > 0 && G.mode === 'race' ? FORMS[f.kind].c2 : G.world.look.streak || '#dfeaff', q: post.q, px: (post.gl.domElement.height / 720) * post.s, mobile: innerWidth < 600 });
+  fx.update(G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt, cam, { speed: G.mode === 'race' && fp ? fp.vs + (fp.boost > 0 ? 25 : 0) : 0, warp: warpA, hyper: hv, hyperK: hk, dir: f?.fwd, color: fp?.ul > 0 && G.mode === 'race' ? FORMS[f.kind].c2 : G.world.look.streak || '#dfeaff', q: post.q, px: (post.h / 720) * post.s, mobile: innerWidth < 600 });
   // heads-up display
   if (G.mode === 'race') {
     hudT += dt; if (hudT > 0.06) { hudT = 0; const l = ranking(); if (!l.includes(G.focus)) G.focus = l[0]; drawHud(G, l, G.focus); mapDraw(G.T, l.filter((e) => !e.gone && e.p.sec === G.sec), G.focus); $('dil').style.opacity = fp.dil > 0 ? 1 : G.front && G.my && !G.my.fin ? clamp((80 - G.mis.gap) / 70, 0, 0.9) : 0; if (!$('sheet').hidden && G.view !== 'table') drawResults(G, l, G.my); }
@@ -635,11 +680,20 @@ const full = { can: !!(document.documentElement.requestFullscreen || document.do
 $('full').onclick = () => { if (!full.can) { $('fullNote').hidden = !$('fullNote').hidden; $('fullNote').scrollIntoView({ block: 'center' }); return; } full.want = !full.want; store.set('full', full.want); if (full.want) full.enter(); else full.leave(); full.draw(); }; full.draw();
 drawSound(G); const ready = async (b, then) => { const t = b.textContent, m = G.mode; if (G.busy) { b.textContent = 'Loading the track'; b.disabled = true; await settled(); b.textContent = t; b.disabled = false; if (G.mode !== m) return; } then(); };
 $('go').onclick = () => { if (full.want) full.enter(); G.sound.boot(); ready($('go'), launch); }; const launch = () => { if (G.trial) return newRace(G.sel.c, 'trial'); const w = G.watchable(); if (w) begin({ ...w, g: w.g.map(String) }, now() - w.e, true); else newRace(); };
-$('camBtn').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(G.solo === 'cup' || G.solo === 'story' ? 'career' : ''); }; $('again').onclick = () => { if (full.want) full.enter(); if (G.mis) { const m = G.mis.m; if (!G.mis.stars) { whenReady(G.race.c, $('again'), () => { if (G.mode === 'race' && G.done) { G.misN = m.n; newRace(G.race.c, 'story'); } }); return; } if (cinema.kind) { cinema.end(); cinema.podDone = true; } $('sheet').hidden = true; G.misSel = nextMission(G.career); const on = () => { G.skip = G.race?.i; toLobby('career'); }; if (m.after) playScene(G, m.after, on); else on(); return; } if (G.solo === 'cup' && G.view === 'race') { G.view = 'table'; if (cinema.kind === 'podium') { cinema.end(); cinema.podDone = true; } drawTable(G); frameView(); G.sound.play(G.cup.done && inThree(G.cup.place) ? 'win' : 'click'); return; } if (G.solo === 'cup' && G.cup.done) { toLobby('career'); return; } const solo = G.solo, c = nextCourse(), go = () => { if (G.mode === 'race' && G.done) { if (solo) newRace(c, solo); else { setSel({ c }); newRace(c); } } }; whenReady(c, $('again'), go); };
+$('camBtn').onclick = () => G.cycleView(); $('menu').onclick = () => pause(true); $('resume').onclick = () => pause(false); $('leave').onclick = () => { G.skip = G.race?.i; toLobby(); }; $('back').onclick = () => { G.skip = G.race?.i; toLobby(G.solo === 'cup' || G.solo === 'story' ? 'career' : ''); }; $('again').onclick = () => { if (full.want) full.enter(); if (G.mis) { const m = G.mis.m; if (!G.mis.stars) { whenReady(G.race.c, $('again'), () => { if (G.mode === 'race' && G.done) { G.misN = m.n; newRace(G.race.c, 'story'); } }); return; } if (cinema.kind) { cinema.end(); cinema.podDone = true; } $('sheet').hidden = true; G.misSel = nextMission(G.career); const on = () => { G.skip = G.race?.i; toLobby('career'); }; if (m.after) playScene(G, settle(MISSIONS[m.n], G.career.picks).after, on); else on(); return; } if (G.solo === 'cup' && G.view === 'race') { G.view = 'table'; if (cinema.kind === 'podium') { cinema.end(); cinema.podDone = true; } drawTable(G); frameView(); G.sound.play(G.cup.done && inThree(G.cup.place) ? 'win' : 'click'); return; } if (G.solo === 'cup' && G.cup.done) { toLobby('career'); return; } const solo = G.solo, c = nextCourse(), go = () => { if (G.mode === 'race' && G.done) { if (solo) newRace(c, solo); else { setSel({ c }); newRace(c); } } }; whenReady(c, $('again'), go); };
 $('replay').onclick = () => { cinema.replay(); frameView(); }; $('filmX').onclick = () => { if (cinema.kind === 'photo') cinema.photo(false); else if (cinema.kind === 'replay') cinema.end(); frameView(); }; $('photo').onclick = $('photo2').onclick = $('filmPhoto').onclick = () => cinema.photo(true); $('card').onclick = () => skipIntro();
 for (const id of ['setBtn', 'set2']) $(id).onclick = () => { $('set').hidden = false; drawLobby(G); drawSound(G); $('setX').focus({ preventScroll: true }); }; $('setX').onclick = () => { $('set').hidden = true; $('fullNote').hidden = true; };
 for (const id of ['gfxBtn']) $(id).onclick = () => { $('gfx').hidden = false; drawGfx(G); $('gfxX').focus({ preventScroll: true }); }; $('gfxX').onclick = () => { $('gfx').hidden = true; };
 $('fresh').onclick = () => location.reload();
+// The speed test: twenty seconds of a race the game flies by itself, and what it took to draw
+$('testGo').onclick = () => { if (G.mode !== 'lobby' || G.testing) return; G.testing = true; $('gfx').hidden = true; G.sound.boot(); const c = course('earth'), was = G.auto, sel = { ...G.sel };
+  whenReady(c, $('testGo'), () => { if (G.mode !== 'lobby') { G.testing = false; return; } G.auto = true; newRace(c, 'test'); say('Speed test', 1500); const T = [], n0 = { t: 0 };
+    const look = () => { if (G.solo !== 'test') return done(false); const t = now(); if (n0.t && G.t > 1 && !G.paused) { const d = t - n0.t; if (d < 400) T.push(d); } n0.t = t; if (G.t > 21) return done(true); requestAnimationFrame(look); };
+    const done = (ok) => { G.testing = false; G.auto = was; if (!ok) return; T.sort((a, b) => a - b); const avg = T.reduce((a, b) => a + b, 0) / T.length, worst = T.slice(-Math.max(1, Math.round(T.length / 100))), low = worst.reduce((a, b) => a + b, 0) / worst.length, own = post.own(), gl = post.gl.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), ua = navigator.userAgent;
+      G.testOut = `${Math.round(1000 / avg)} frames a second, ${Math.round(1000 / low)} in the slowest moments\nOne picture takes ${own.toFixed(1)} ms to draw\n${['Low', 'Medium', 'High'][post.q]}${G.pic === 'auto' ? ' (Auto)' : ''}, drawn at ${post.w} × ${post.h}, shown at ${post.gl.domElement.width} × ${post.gl.domElement.height}\n${x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'Unknown graphics chip'}\n${(ua.match(/\(([^)]*)\)/) || [, ''])[1]}, ${(ua.match(/(Edg|OPR|Firefox|CriOS|FxiOS|SamsungBrowser|Chrome|Version)\/[\d]+/) || ['browser'])[0].replace('Version', 'Safari')}`;
+      toLobby(); G.sel = { ...sel }; showCourse(G.sel.c, true); drawLobby(G); $('gfx').hidden = false; drawGfx(G); $('testCopy').focus({ preventScroll: true }); };
+    requestAnimationFrame(look); }); };
+$('testCopy').onclick = async () => { const b = $('testCopy'); try { await navigator.clipboard.writeText('Slingshot speed test\n' + G.testOut); b.textContent = 'Copied'; } catch { const r = document.createRange(); r.selectNodeContents($('testOut')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Press copy'; } setTimeout(() => { b.textContent = 'Copy result'; }, 2000); };
 $('helpBtn').onclick = $('help2').onclick = () => { $('help').hidden = false; $('helpX').focus({ preventScroll: true }); $('help').firstElementChild.scrollTop = 0; }; $('helpX').onclick = () => { $('help').hidden = true; };
 $('pilot').value = G.me.name; $('pilot').oninput = (e) => { G.me.name = e.target.value.trim().slice(0, 16) || 'Pilot'; store.set('name', G.me.name); drawLobby(G); send(true); };
 const clean = (s) => s.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), goGrid = (g) => { G.net.switch(g || 'open'); try { history.replaceState(null, '', g && g !== 'open' ? '#' + g : location.pathname + location.search); } catch { /* embedded pages may not allow it */ } $('code').value = ''; G.pts = 0; drawLobby(G); };
@@ -652,7 +706,7 @@ cinema = new Cinema(G, director, fx, post, { alone, frameView, pause });
 
 // ------------------------------------------------------------------ lab hooks: start races, move ships, free the camera (used by tools/ and tests)
 G.lab = {
-  start({ course = 0, laps, bots = 5, skill = 1, ultimate = 0, auto = true, skip = true, solo = '' } = {}) { const c = typeof course === 'string' ? Math.max(0, COURSES.findIndex((q) => q.id === course)) : course; if (G.mode === 'race') toLobby(); setSel({ c, b: bots, k: skill, u: ultimate ? 1 : 0, l: laps ?? COURSES[c].laps }); G.auto = auto; newRace(c, solo); if (skip) G.go = now() - 50; return G.lab.state(); },
+  start({ course = 0, laps, bots = 5, skill = 1, ultimate = 0, battle = 0, auto = true, skip = true, solo = '' } = {}) { const c = typeof course === 'string' ? Math.max(0, COURSES.findIndex((q) => q.id === course)) : course; if (G.mode === 'race') toLobby(); setSel({ c, b: bots, k: skill, u: ultimate ? 1 : 0, w: battle ? 1 : 0, l: laps ?? COURSES[c].laps }); G.auto = auto; newRace(c, solo); if (skip) G.go = now() - 50; return G.lab.state(); },
   goto(to, x = 0) { const T = G.T, e = G.my || G.focus, sec = typeof to === 'object' ? (to.sector ?? e.p.sec) : e.p.sec, u = typeof to === 'object' ? to.u : to, lapBase = Math.floor(Math.max(0, e.p.d) / T.L) * T.L; place(e.p, T, lapBase + T.S[sec] + u * T.loops[sec].L, x, sec); e.p.vs = 100; e.lap = Math.floor(e.p.d / T.L); director.cue('cut'); return G.lab.state(); },
   mission(id) { const n = typeof id === 'number' ? id : MISSIONS.findIndex((m) => m.id === id); if (G.mode === 'race') toLobby(); G.auto = true; for (let i = 0; i < n; i++) G.career.story[MISSIONS[i].id] ||= 1; G.misN = n; newRace(course(MISSIONS[n].at), 'story'); G.go = now() - 50; return MISSIONS[n].name; },
   cup(id, fresh = true) { if (G.mode === 'race') toLobby(); G.auto = true; G.startCup(id, fresh); G.go = now() - 50; }, unlock(on) { for (const c of CUPS) { if (on) G.career.cups[c.id] = 1; else delete G.career.cups[c.id]; } saveCareer(); drawLobby(G); },

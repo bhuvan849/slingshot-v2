@@ -18,4 +18,4 @@ export const FORMS = [
   { id: 'archangel', name: 'Archangel', time: 15, top: 1.18, all: 1.17, acc: 1.45, turn: 1.25, grip: 1.2, glide: 1, c: '#c9b8ff', c2: '#ffffff', hint: 'Glides over gaps and jumps', power: 'Stillness', cd: 6.5, does: 'Slows time for the ships just ahead' },
 ];
 // What fills the meter (1 is full). A clean, busy minute of racing fills it about once.
-export const GAIN = { turbo: [0, 0.045, 0.07, 0.1], draft: 0.035, pass: 0.04, sling: 0.05, clean: 0.03, ring: 0.03, pad: 0.012, hit: 0.06, time: 0.0035 };
+export const GAIN = { turbo: [0, 0.045, 0.07, 0.1], draft: 0.035, pass: 0.04, near: 0.02, sling: 0.05, clean: 0.03, ring: 0.03, pad: 0.012, hit: 0.06, time: 0.0035 };

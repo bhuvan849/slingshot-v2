@@ -141,6 +141,7 @@ const padGeo = new THREE.CircleGeometry(0.42, 16).rotateX(PI / 2);
 // The light a ship picks up as it passes things: the rail on each side, a frame or arch overhead (a bar of light that
 // runs from nose to tail), its own engines on its tail, and the engines of the ship in front. Worked out from where
 // those things are (main.js), in the ship's own axes, so it costs a few multiplications instead of real lamps.
+let darkT = null; export const dark = () => { if (!darkT) { darkT = new THREE.DataTexture(new Uint8Array(4), 1, 1); darkT.needsUpdate = true; } return darkT; };
 const PROBE = `uniform vec3 uPL,uPR,uPT,uPB,uPN;uniform float uPZ;
 vec3 shipLight(vec3 n,vec3 p){float t=(p.z-uPZ)/2.1;return uPL*pow(max(.25-n.x*.75,0.),1.5)*(.6+.4*smoothstep(1.,-3.,p.x))+uPR*pow(max(.25+n.x*.75,0.),1.5)*(.6+.4*smoothstep(-1.,3.,p.x))+uPT*(.12+max(n.y,0.))*exp(-t*t)+uPB*smoothstep(.4,3.4,p.z)*(.35+.65*max(n.z,0.)+.25*abs(n.x))+uPN*smoothstep(.5,-3.5,p.z)*(.3+.7*max(-n.z,0.));}
 `;
@@ -153,11 +154,11 @@ function paintMat(color, u) {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp, vSn;attribute vec4 aH;uniform float uBrake;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position; vSn = normal; if (aH.z > .5) { float c = cos(uBrake), s = sin(uBrake); vec2 q = position.yz - aH.xy; transformed.yz = aH.xy + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vSp, vSn;uniform mat3 uInv;uniform float uRun;uniform vec3 uRail,uTrim;uniform sampler2D uDec;uniform vec3 uDecAt;uniform float uBack,uDmg,uFin;float pjn, pwear, pburn;
+varying vec3 vSp, vSn;uniform mat3 uInv;uniform float uRun;uniform vec3 uRail,uTrim;uniform sampler2D uDec;uniform vec3 uDecAt;uniform float uBack,uDmg,uFin;uniform sampler2D tStrip;uniform vec4 uStA;float pjn, pwear, pburn;
 ${NOISE}${PROBE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // the finish (career.js): 1 matt, 2 chrome, 3 aurora (its colour turns with the angle you see it from), 4 gold
-        if (uFin > 3.5) diffuseColor.rgb = mix(vec3(1., .6, .13), diffuseColor.rgb, .06); else if (uFin > 2.5) { float ang = dot(normalize(vNormal), normalize(vViewPosition)); diffuseColor.rgb = mix(diffuseColor.rgb, .5 + .5 * cos(6.283 * (vec3(0., .33, .67) + ang * 1.1 + vSp.z * .09)), .8); } else if (uFin > 1.5) diffuseColor.rgb = mix(vec3(.93), diffuseColor.rgb, .42); else if (uFin > .5) diffuseColor.rgb *= .8;
+        if (uFin > 4.5) diffuseColor.rgb = mix(vec3(.012, .01, .02), diffuseColor.rgb, .06); else if (uFin > 3.5) diffuseColor.rgb = mix(vec3(1., .6, .13), diffuseColor.rgb, .06); else if (uFin > 2.5) { float ang = dot(normalize(vNormal), normalize(vViewPosition)); diffuseColor.rgb = mix(diffuseColor.rgb, .5 + .5 * cos(6.283 * (vec3(0., .33, .67) + ang * 1.1 + vSp.z * .09)), .8); } else if (uFin > 1.5) diffuseColor.rgb = mix(vec3(.93), diffuseColor.rgb, .42); else if (uFin > .5) diffuseColor.rgb *= .8;
         { vec3 bare = diffuseColor.rgb; float fz = fwidth(vSp.z) + .002, fx = fwidth(vSp.x) + .002, ax = abs(vSp.x);
           float st = smoothstep(.15 + fx, .15 - fx, ax) * step(-3., vSp.z) + smoothstep(.1 + fz, .1 - fz, abs(vSp.z - ax * .55 - .15)) * step(.7, ax);
           diffuseColor.rgb = mix(diffuseColor.rgb, uTrim, clamp(st, 0., 1.) * .92);
@@ -186,10 +187,13 @@ ${NOISE}${PROBE}`)
         { vec3 vd = normalize(vViewPosition), rl = uInv * inverseTransformDirection(reflect(-vd, normalize(normal)), viewMatrix); float F = .16 + .84 * pow(1. - clamp(dot(vd, normalize(normal)), 0., 1.), 3.);
           float sx = max(abs(rl.x), .04), side = exp(-pow((rl.y / sx - .1) / .055, 2.)) * smoothstep(.2, .6, abs(rl.x)) * 2.2 + smoothstep(.12, 0., abs(rl.y)) * abs(rl.x) * .25;
           float up = max(rl.y, .02), z = rl.z / up * 11. + uRun, bar = pow(.5 + .5 * cos(z * .2992), 26.) * smoothstep(.12, .5, rl.y) * smoothstep(1.7, .7, abs(rl.x) / up);
-          outgoingLight += uRail * (side * F * .9 + smoothstep(0., -.7, rl.y) * .05) + mix(uRail, vec3(1.), .6) * bar * (F * .9 + .12); outgoingLight += (diffuseColor.rgb * .75 + F * .1) * shipLight(normalize(vSn), vSp); }
+          outgoingLight += uRail * (side * F * .9 + smoothstep(0., -.7, rl.y) * .05) + mix(uRail, vec3(1.), .6) * bar * (F * .9 + .12);
+          { float hx = clamp(rl.x / up, -4., 4.), hz = clamp(rl.z / up, -14., 14.); vec3 sg = texture2D(tStrip, vec2((uStA.x - hz * 7.) * uStA.y, (uStA.z + hx * 7.) * uStA.w + .5)).rgb; outgoingLight += sg * sg * smoothstep(.03, .3, rl.y) * (F * 3.2 + .35); } // signs, lamps and hoops along the road (lights.js), seen in the hull as they go by
+          outgoingLight += (diffuseColor.rgb * .75 + F * .1) * shipLight(normalize(vSn), vSp);
+          if (uFin > 4.5) { float hv = smoothstep(.07, .0, abs(ns(vSp * 1.9) - .5)); outgoingLight += mix(vec3(.5, .22, 1.5), vec3(1., .95, 1.6), F) * (F * .35 + hv * .5); } }
         #include <opaque_fragment>`);
   };
-  m.userData.turn = 0; m.customProgramCacheKey = () => 'shipPaint4'; return m;
+  m.userData.turn = 0; m.customProgramCacheKey = () => 'shipPaint6'; return m;
 }
 // the number and lettering, as a stencil: the paint shader lays it on in the trim colour
 function decal(text) {
@@ -216,7 +220,7 @@ const shineMat = (u) => new THREE.ShaderMaterial({ uniforms: u, side: THREE.Doub
 export function createShip(kind, color, finish = 0) {
   const H = hull(kind), o = new THREE.Group(), body = new THREE.Group(); o.add(body);
   const livery = new THREE.Color(color), lum = livery.r * 0.3 + livery.g * 0.6 + livery.b * 0.1, pu = { uFin: { value: finish }, uInv: { value: new THREE.Matrix3() }, uRun: { value: 0 }, uRail: { value: new THREE.Color('#8fd8ff') }, uTrim: { value: new THREE.Color(lum > 0.5 ? '#15181f' : '#f2f4f6') }, uDec: { value: decal(String((parseInt(color.slice(1), 16) * 7 + kind * 31) % 90 + 10)) }, uDecAt: { value: new THREE.Vector3(...(H.decal || [1.85, 1.35, 1.5])) }, uBack: { value: H.engines[0][2] }, uBrake: { value: 0 }, uDmg: { value: 0 } };
-  const lp = { uPL: { value: new THREE.Color(0) }, uPR: { value: new THREE.Color(0) }, uPT: { value: new THREE.Color(0) }, uPB: { value: new THREE.Color(0) }, uPN: { value: new THREE.Color(0) }, uPZ: { value: 99 } }; Object.assign(pu, lp);
+  const lp = { uPL: { value: new THREE.Color(0) }, uPR: { value: new THREE.Color(0) }, uPT: { value: new THREE.Color(0) }, uPB: { value: new THREE.Color(0) }, uPN: { value: new THREE.Color(0) }, uPZ: { value: 99 }, tStrip: { value: dark() }, uStA: { value: new THREE.Vector4(0, 0, 0, 0) } }; Object.assign(pu, lp);
   const paint = paintMat(color, pu);
   const glass = new THREE.MeshPhysicalMaterial({ color: '#070c16', metalness: 0.3, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2 });
   glass.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp,vSn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSp = position; vSn = normal;'); Object.assign(sh.uniforms, lp); sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += .16 * shipLight(normalize(vSn), vSp);\n#include <opaque_fragment>').replace('#include <common>', '#include <common>\nvarying vec3 vSp,vSn;' + PROBE).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n{ float w = fwidth(vSp.y) + .004, fr = smoothstep(.03 + w, .015, abs(fract(vSp.z * 1.15 + .2) - .5)) * smoothstep(.02, .0, fwidth(vSp.z) - .01); // the canopy's frame, and the instruments' light under it\n totalEmissiveRadiance += vec3(.25, .85, 1.) * smoothstep(.3, .0, abs(vSp.x)) * exp(-pow((vSp.z + 1.35) * 4., 2.)) * .55 + vec3(1., .55, .2) * exp(-pow((vSp.z + .55) * 7., 2.)) * step(.5, fract(vSp.x * 14.)) * .35; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12), fr); }`); }; glass.userData.turn = 0; glass.customProgramCacheKey = () => 'shipGlass';

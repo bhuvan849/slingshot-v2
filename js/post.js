@@ -1,7 +1,8 @@
-// Renderer set-up and the picture chain. Three steps, no more:
+// Renderer set-up and the picture chain. Four steps, no more:
 //   1 the scene, into a float buffer (multisampled on the upper tiers)
 //   2 glow: a chain of ever smaller half-size copies, blurred down and back up, and on High the sun's shafts
 //   3 one last pass that does everything else at once: speed blur, colour fringing, glow, vignette, exposure, film curve
+//   4 where the picture is drawn smaller than the screen: enlarged along its edges, not across them, and sharpened
 // It also holds the quality tiers (0 low, 1 medium, 2 high) and keeps the frame rate up by itself: first by drawing
 // fewer pixels, then by dropping a tier.
 import * as THREE from 'three';
@@ -14,7 +15,7 @@ const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,
 const mat = (uniforms, fragmentShader, p = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...p });
 const deep = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o }), buffer = (o) => lean.of(deep(o));
 // the most pixels each tier may draw, in millions: a big or very dense screen is drawn a little under its own resolution
-const BUDGET = [0.75, 1.0, 2.6], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
+const BUDGET = [0.62, 0.86, 2.2], SCREEN = [1.5, 2.3, 3.7], SAMPLES = [0, 2, 4], LEVELS = [3, 4, 6]; // (below High the glow starts at a quarter of the picture's size, not half: the same light for a third of the work)
 
 export class Post {
   constructor(canvas, cam, touch) {
@@ -52,7 +53,7 @@ export class Post {
     this.rays = mat({ t: { value: null }, uSun: { value: new THREE.Vector2() }, uK: { value: 0 } }, `uniform sampler2D t;uniform vec2 uSun;uniform float uK;varying vec2 vUv;
       void main(){vec2 d=(uSun-vUv)/20.;float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);vec2 p=vUv+d*j;vec3 c=vec3(0.);float w=1.;for(int i=0;i<18;i++){c+=min(texture2D(t,p).rgb,vec3(3.))*w;w*=.93;p+=d;}
         gl_FragColor=vec4(c*uK*.075*smoothstep(1.1,.1,length((vUv-uSun)*vec2(1.5,1.))),1.);}`);
-    // Contact shadow (High and Ultra): how shut in each spot is by what stands close to it, found from the depth of the
+    // Contact shadow (Medium on a computer, High and Ultra): how shut in each spot is by what stands close to it, found from the depth of the
     // picture alone. A few samples on a spiral within two metres of the spot, at half size, then smoothed.
     this.aoM = mat({ tD: { value: null }, uP: { value: new THREE.Vector4() }, uR: { value: new THREE.Vector2() }, uPx: { value: this.texel }, uS: { value: this.part }, uE: { value: this.edge } }, `uniform sampler2D tD;uniform vec4 uP;uniform vec2 uR,uPx,uS,uE;varying vec2 vUv;
       float zAt(vec2 u){return uP.x/(uP.y-texture2D(tD,min(u,uE)*uS).r);} // metres in front of the eye
@@ -60,8 +61,8 @@ export class Post {
       void main(){vec3 p=at(vUv);float z=-p.z;if(z>240.){gl_FragColor=vec4(1.,min(z,2000.),0.,1.);return;}
         vec3 a=at(vUv+vec2(uPx.x,0.))-p,b=p-at(vUv-vec2(uPx.x,0.)),c=at(vUv+vec2(0.,uPx.y))-p,d=p-at(vUv-vec2(0.,uPx.y));vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
         float an=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2832,o=0.;vec2 r=min(uR/z,vec2(.09));
-        for(int i=0;i<9;i++){float k=(float(i)+.5)/9.;vec2 u=vUv+vec2(cos(an),sin(an))*r*sqrt(k);an+=2.39996;vec3 v=at(u)-p;float l2=dot(v,v),h=dot(v,n)-.012*z*.1-.03;o+=max(h,0.)/(l2+.12)*smoothstep(11.,2.5,l2);}
-        gl_FragColor=vec4(clamp(1.-o*.42*smoothstep(240.,120.,z),0.,1.),z,0.,1.);}`);
+        for(int i=0;i<N;i++){float k=(float(i)+.5)/float(N);vec2 u=vUv+vec2(cos(an),sin(an))*r*sqrt(k);an+=2.39996;vec3 v=at(u)-p;float l2=dot(v,v),h=dot(v,n)-.012*z*.1-.03;o+=max(h,0.)/(l2+.12)*smoothstep(11.,2.5,l2);}
+        gl_FragColor=vec4(clamp(1.-o*(3.78/float(N))*smoothstep(240.,120.,z),0.,1.),z,0.,1.);}`, { defines: { N: 9 } });
     this.aoB = mat({ t: { value: null }, uPx: { value: this.texel } }, `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;void main(){vec2 c=texture2D(t,vUv).rg;float s=0.,w=0.;for(int y=-2;y<2;y++)for(int x=-2;x<2;x++){vec2 q=texture2D(t,vUv+(vec2(x,y)+.5)*uPx).rg;float k=max(0.,1.-abs(q.g-c.g)/(.05*c.g+.2));s+=q.r*k;w+=k;}gl_FragColor=vec4(w>.01?s/w:c.r,0.,0.,1.);}`);
     this.copy = mat({ t: { value: null }, toneMappingExposure: { value: 1 } }, `uniform sampler2D t;varying vec2 vUv;
       #include <tonemapping_pars_fragment>
@@ -117,24 +118,42 @@ export class Post {
         vec2 v=vUv-.5;c*=1.-uVig*smoothstep(.2,1.05,dot(v,v)*2.6);c+=vec3(1.,.98,.95)*uFlash*3.;
         c=ACESFilmicToneMapping(c);c=mix(pow(c,vec3(.41666))*1.055-.055,c*12.92,vec3(lessThanEqual(c,vec3(.0031308))));
         gl_FragColor=vec4(c+(j-.5)/255.,1.);}`, { defines: { TAPS: 8, RAYS: 1 } });
+    // Enlarging: find which way the edge at this spot runs from the twelve pixels round it, and blend along that way with a
+    // kernel that is long along the edge and short across it. Flat places need none of that and take one look.
+    this.big = mat({ t: { value: null }, uZ: { value: new THREE.Vector4(1, 1, 1, 1) }, uSh: { value: 0.35 } }, `precision highp sampler2D;uniform sampler2D t;uniform vec4 uZ;uniform float uSh;varying vec2 vUv;
+      vec3 P(ivec2 q){return texelFetch(t,clamp(q,ivec2(0),ivec2(uZ.xy)-1),0).rgb;}float L(vec3 c){return c.g+.5*(c.r+c.b);}
+      vec3 A;float W;void K(vec2 o,vec2 d,vec2 l,float lob,vec3 c){vec2 v=vec2(dot(o,d),dot(o,vec2(-d.y,d.x)))*l;float r=min(dot(v,v),1./lob);float a=.4*r-1.,b=lob*r-1.;float w=(1.5625*a*a-.5625)*b*b;A+=c*w;W+=w;}
+      void main(){vec2 p=vUv*uZ.xy-.5,f=fract(p);ivec2 i=ivec2(floor(p));vec3 F=P(i),G=P(i+ivec2(1,0)),J=P(i+ivec2(0,1)),M=P(i+ivec2(1,1));float lf=L(F),lg=L(G),lj=L(J),lm=L(M);
+        float hi=max(max(lf,lg),max(lj,lm)),lo=min(min(lf,lg),min(lj,lm));vec3 flatC=mix(mix(F,G,f.x),mix(J,M,f.x),f.y);
+        vec3 B=P(i+ivec2(0,-1)),C=P(i+ivec2(1,-1)),E=P(i+ivec2(-1,0)),H=P(i+ivec2(2,0)),I=P(i+ivec2(-1,1)),N=P(i+ivec2(2,1)),O=P(i+ivec2(0,2)),Q=P(i+ivec2(1,2));
+        if(hi-lo<.03){gl_FragColor=vec4(flatC,1.);return;}
+        float lb=L(B),lc=L(C),le=L(E),lh=L(H),li=L(I),ln=L(N),lo2=L(O),lq=L(Q);
+        vec2 g=vec2(mix(mix(lg-le,lh-lf,f.x),mix(lm-li,ln-lj,f.x),f.y),mix(mix(lj-lb,lm-lc,f.x),mix(lo2-lf,lq-lg,f.x),f.y));float gl=length(g);vec2 d=gl>1e-3?g/gl:vec2(1.,0.);
+        float e=clamp(gl/(hi-lo+.06)*.62,0.,1.);e*=e;float st=1./max(abs(d.x),abs(d.y));vec2 l=vec2(1.+(st-1.)*e,1.-.5*e);float lob=.5+(.21-.5)*e;A=vec3(0.);W=0.;
+        K(vec2(0.,-1.)-f,d,l,lob,B);K(vec2(1.,-1.)-f,d,l,lob,C);K(vec2(-1.,0.)-f,d,l,lob,E);K(-f,d,l,lob,F);K(vec2(1.,0.)-f,d,l,lob,G);K(vec2(2.,0.)-f,d,l,lob,H);
+        K(vec2(-1.,1.)-f,d,l,lob,I);K(vec2(0.,1.)-f,d,l,lob,J);K(vec2(1.,1.)-f,d,l,lob,M);K(vec2(2.,1.)-f,d,l,lob,N);K(vec2(0.,2.)-f,d,l,lob,O);K(vec2(1.,2.)-f,d,l,lob,Q);
+        vec3 c=A/W;vec3 ring=(B+C+E+H+I+N+O+Q)*.125,mn=min(min(F,G),min(J,M)),mx=max(max(F,G),max(J,M));c=clamp(c+(c-ring)*uSh*(1.-.5*e),mn-(mx-mn)*.12*uSh,mx+(mx-mn)*.12*uSh);gl_FragColor=vec4(c,1.);}`);
+    this.flat = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }); // the finished picture before it is enlarged
     this.build();
   }
+  // Is the picture drawn smaller than the screen this frame?
+  get small() { return !this.sharp && (this.s < 0.999 || this.w < this.gl.domElement.width * 0.97); }
   build() {
     this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.aoA?.dispose(); this.aoC?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
-    this.rt = buffer({ depthBuffer: true, samples: SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: this.q > 1 }); // (only High looks at the depth afterwards)
-    if (this.q > 1) { this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = deep({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = deep(); } else this.aoA = this.aoC = null;
+    this.rt = buffer({ depthBuffer: true, samples: SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: this.q > 1 || (this.q === 1 && !this.touch) }); // (only the contact shadow looks at the depth afterwards; on a phone that would cost too much below High)
+    if (this.q > 1 || (this.q === 1 && !this.touch)) { const n = this.q > 1 ? 9 : 6; if (this.aoM.defines.N !== n) { this.aoM.defines.N = n; this.aoM.needsUpdate = true; } this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = deep({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = deep(); } else this.aoA = this.aoC = null;
     this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 0 ? buffer() : null;
     this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 0 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
   }
   size() {
     const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
-    this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.w = a; this.h = b;
+    const own = Math.min(devicePixelRatio || 1, 2), out = this.sharp || this.ultra ? this.ratio : Math.max(this.ratio, Math.min(own, Math.sqrt((SCREEN[this.q] * 1e6) / (w * h)))); this.gl.setPixelRatio(out); this.gl.setSize(w, h, false); let a = Math.min(this.gl.domElement.width, Math.floor(w * this.ratio)), b = Math.min(this.gl.domElement.height, Math.floor(h * this.ratio)); this.rt.setSize(a, b); this.flat.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.w = a; this.h = b;
     if (this.q < 2) { a >>= 1; b >>= 1; } this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
   // Draw the picture into part of its buffer: fewer pixels at once, with nothing to rebuild and no hitch. The last pass
   // stretches it back over the screen and lifts the fine detail to make up for it.
-  ease(k) { this.s = k; const w = this.rt.width, h = this.rt.height, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k)), v = this.rt; v.viewport.set(0, 0, a, b); v.scissor.set(0, 0, a, b); v.scissorTest = a < w || b < h; this.part.set(a / w, b / h); this.edge.set(1 - 0.5 / a, 1 - 0.5 / b); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.sw = a; this.sh = b; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1.5, (Math.min(devicePixelRatio || 1, 2) / (this.ratio * k) - 1) * 2)); }
+  ease(k) { this.s = k; const w = this.rt.width, h = this.rt.height, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k)), v = this.rt; v.viewport.set(0, 0, a, b); v.scissor.set(0, 0, a, b); v.scissorTest = a < w || b < h; this.part.set(a / w, b / h); this.edge.set(1 - 0.5 / a, 1 - 0.5 / b); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.sw = a; this.sh = b; const o = this.gl.domElement.width / a; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1, (o - 1) * 0.9)); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.9, (Math.min(devicePixelRatio || 1, 2) * innerWidth) / a - 0.9)); this.big.uniforms.uZ.value.set(a, b, w, h); }
   setScene(scene) { this.scene = scene; }
   reset() { this.s = this.top = 1; this.late = this.calm = this.held = this.rest = 0; this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; this.build(); this.onTier(q); }
@@ -151,7 +170,7 @@ export class Post {
     try { gl.setRenderTarget(this.primeTarget()); mats = gl.compile(world.scene, this.cam); for (const m of warmDepths(gl, this.cam, world.scene)) mats.add(m); } catch { mats = new Set(); }
     try { // the first time: also what every world needs, all asked for at once so that it is compiled side by side
       for (const o of more) for (const m of gl.compile(o, this.cam, world.scene)) mats.add(m);
-      if (!this.warmed) { this.warmed = true; for (const m of warmSky(gl)) mats.add(m); for (const m of [this.first, this.down, this.up, this.rays, this.aoM, this.aoB, this.copy, this.fin]) { if ((m === this.rays && !this.rayRT) || ((m === this.aoM || m === this.aoB) && !this.aoA)) continue; gl.setRenderTarget(m === this.fin || m === this.copy ? null : this.primeTarget()); const q = new THREE.Mesh(this.quad._mesh.geometry, m); gl.compile(q, this.cam); mats.add(m); } }
+      if (!this.warmed) { this.warmed = true; for (const m of warmSky(gl)) mats.add(m); for (const m of [this.first, this.down, this.up, this.rays, this.aoM, this.aoB, this.copy, this.fin, this.big]) { if ((m === this.rays && !this.rayRT) || ((m === this.aoM || m === this.aoB) && !this.aoA)) continue; const q = new THREE.Mesh(this.quad._mesh.geometry, m); if (m === this.fin) { gl.setRenderTarget(null); gl.compile(q, this.cam); } gl.setRenderTarget(m === this.big || m === this.copy ? null : this.primeTarget()); gl.compile(q, this.cam); mats.add(m); } }
     } catch (e) { console.warn('warm: ' + e); }
     gl.setRenderTarget(cur);
     const all = mats.size; return new Promise((done) => {
@@ -194,7 +213,7 @@ export class Post {
   pass(m, to) { this.quad.material = m; this.gl.setRenderTarget(to); if (to) this.drop('FRAMEBUFFER', 'COLOR_ATTACHMENT0'); this.quad.render(this.gl); }
   // world: the active World; lens: CameraDirector.lens; inset: { cam, rect: [x, y, w, h] in CSS px from the top-left } or null
   render(world, lens, expo, inset) {
-    const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear; (this.view ||= []).splice(0, 3, world, lens, expo); this.ease(this.sharp ? 1 : this.s); world.pxK = this.s;
+    const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear; (this.view ||= []).splice(0, 3, world, lens, expo); this.ease(this.sharp ? 1 : this.s); world.pxK = (this.s * this.h) / gl.domElement.height;
     // One shadow pass, shared by the mirrors and the main view. On a phone it is made every second frame: there the ships' own
     // shadows are drawn another way (main.js), so nothing in it moves.
     gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || (world.frame & 1) === 1); // (not in the frames that redraw a sea's mirror)
@@ -214,7 +233,7 @@ export class Post {
       if (ray) { this.rays.uniforms.t.value = lv[1][0].texture; this.rays.uniforms.uSun.value.set(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5); this.rays.uniforms.uK.value = 1; this.pass(this.rays, this.rayRT); u.tRays.value = this.rayRT.texture; }
     }
     u.uRays.value = ray; u.t.value = this.rt.texture; u.tGlow.value = low.texture; u.uGlow.value = 0.17 * (world.look.glowK ?? 1) * (1 + (lens.bloom || 0)); u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat * (world.look.sat ?? 1.06); u.uFlash.value = lens.flash; u.uTint.value = lens.tint;
-    u.uFocus.value.set(lens.fx, lens.fy); if (lens.heat) u.uHeat.value.copy(lens.heat); u.uT.value = world.u.uT.value % 100; u.uAspect.value = this.w / this.h; u.toneMappingExposure.value = gl.toneMappingExposure = expo ?? 0.85; this.pass(this.fin, null); gl.autoClear = auto;
+    u.uFocus.value.set(lens.fx, lens.fy); if (lens.heat) u.uHeat.value.copy(lens.heat); u.uT.value = world.u.uT.value % 100; u.uAspect.value = this.w / this.h; u.toneMappingExposure.value = gl.toneMappingExposure = expo ?? 0.85; if (this.small) { const F = this.flat; F.viewport.set(0, 0, this.sw, this.sh); F.scissor.set(0, 0, this.sw, this.sh); F.scissorTest = this.sw < F.width || this.sh < F.height; this.pass(this.fin, F); this.big.uniforms.t.value = F.texture; this.pass(this.big, null); } else this.pass(this.fin, null); gl.autoClear = auto;
     if (inset && this.q > 0) { // rear view: a small picture of its own, put over the big one. (Into a buffer first: drawn straight to the screen, every surface in the world would need a second program just for this.)
       const [x, y, w, h] = inset.rect, H = innerHeight, r = (this.rearRT ||= buffer({ depthBuffer: true, samples: 2, resolveDepthBuffer: false })), W2 = Math.max(2, Math.round((w * this.w) / innerWidth)), H2 = Math.max(2, Math.round((h * this.w) / innerWidth)); if (r.width !== W2 || r.height !== H2) r.setSize(W2, H2);
       inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); world.glance?.(inset.cam); gl.setRenderTarget(r); gl.render(world.scene, inset.cam); this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
@@ -225,7 +244,8 @@ export class Post {
   // used up it drops a tier. A display or battery saver that holds the page at 30 frames a second looks just like a
   // slow graphics card, so if fewer pixels do not help, the sharpness is given back and left alone.
   watch(raw) {
-    if (!this.auto || document.hidden || raw > 0.2 || this.capped) return; if (this.steady(raw)) return; if (this.wait > 0) { this.wait -= raw; return; }
+    if (document.hidden || raw > 0.2 || this.capped || this.sharp) return; const mid = this.steady(raw); if (!this.auto || mid) return; // (a level the player chose never changes, but every level may draw a heavy moment a little smaller)
+    if (this.wait > 0) { this.wait -= raw; return; }
     this.sum += raw; if (++this.n < 40) return; const ms = (this.sum / this.n) * 1000; this.sum = this.n = 0;
     if (ms < 19) { this.slow1 = 0; this.tries = 0; this.last = 0; if (ms < 17.4 && this.k < 1 && ++this.good > 14 && !this.upOnce) { this.upOnce = true; this.good = 0; this.k = Math.min(1, this.k + 0.14); this.size(); this.wait = 0.4; } return; }
     this.good = 0; if (++this.slow1 < (ms > 24 ? 1 : 2)) return; this.slow1 = 0;

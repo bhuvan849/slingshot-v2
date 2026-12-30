@@ -3,6 +3,7 @@
 import { grain } from './lights.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { clamp, lerp, smooth, noise2 } from '../util.js';
 import { cutGrid, lodOf } from './batch.js';
 
@@ -66,17 +67,23 @@ vec3 skyBox(vec2 p,float i){return texture2D(tSky,vec2((p.x+i*${SKY_N.toFixed(1)
 // Ground seen close up: two sizes of the same fine tile, gone by the distance where a pixel covers more than it.
 const GRAIN = `
   { float gd = length(vWp - cameraPosition); grK = 1. - smoothstep(45., 150., gd); if (grK > .01) { vec4 g1 = texture2D(tGrain, vWp.xz * .31), g2 = texture2D(tGrain, vWp.zx * .067 + .37); grA.xy = (g1.xy - .5) * 1.1 + (g2.yx - .5) * 1.3; float gl = mix(1., (.45 + 1.1 * g1.b) * (.55 + .9 * g2.b), .75 * grK); diffuseColor.rgb *= gl; } }`;
+// The same for walls, rocks, trunks and machines: streaks and scuffs in the thing's own axes, so they stay put on what moves.
+const WEAR = `
+  { float wd = 1. - smoothstep(25., 85., length(vWp - cameraPosition)); if (wd > .01) { vec3 wa = abs(cross(dFdx(vOp), dFdy(vOp))); vec2 wq = wa.y > max(wa.x, wa.z) ? vOp.xz : wa.x > wa.z ? vOp.zy : vOp.xy; vec4 w1 = texture2D(tGrain, wq * .43), w2 = texture2D(tGrain, wq * vec2(.13, .061) + .21); diffuseColor.rgb *= 1. + ((w1.b - .5) * .55 + (w2.b - .5) * .7) * wd; } }`;
+// Light that comes and goes beside the road: a burning trail, a shock wave, a ship breaking up (main.js places them)
+export const LAMPS = 'uniform vec4 uLmP[4];uniform vec3 uLmC[4];vec3 lamps(vec3 p){vec3 c=vec3(0.);for(int i=0;i<4;i++){vec3 d=p-uLmP[i].xyz;float a=max(0.,1.-dot(d,d)*uLmP[i].w);c+=uLmC[i]*a*a;}return c;}\n';
+export const lampSet = () => ({ uLmP: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 1)) }, uLmC: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) } });
 export function surface(w, mat, o = {}) {
-  const fine = w.q > 0 && /^(terrain|mars-terrace)/.test(o.key || '') ? grain() : null, uniforms = { ...w.u, ...(fine ? { tGrain: { value: fine } } : {}), ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
+  const land = /^(terrain|mars-terrace)/.test(o.key || ''), fine = w.q > 0 && land ? grain() : null, worn = w.q > 0 && !land && !mat.transparent && !/^(deck|under|kerb|water|fringe|dress-(flag|drone))/.test(o.key || '') ? grain() : null, uniforms = { ...w.u, ...(fine || worn ? { tGrain: { value: fine || worn } } : {}), ...(w.lampU && (fine || worn) ? w.lampU : {}), ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK;\n' : ''}${o.fpars || ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK;\n' : worn ? 'uniform sampler2D tGrain;\n' : ''}${fine || worn ? LAMPS : ''}${o.fpars || ''}`)
       .replace('#include <lights_fragment_maps>', SKYLIT)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : worn ? WEAR : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Small local variation breaks up uniform highlights across rocks, ice,
         // metal and terrain while keeping each material's authored roughness.
@@ -85,14 +92,14 @@ export function surface(w, mat, o = {}) {
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${o.metal || ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}${fine ? '\nif (grK > .01) normal = normalize(normal + (viewMatrix * vec4(grA.x, 0., grA.y, 0.)).xyz * grK);' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}`)
-      .replace('#include <opaque_fragment>', `${o.final || ''}
+      .replace('#include <opaque_fragment>', `${o.final || ''}${fine || worn ? '\noutgoingLight += lamps(vWp) * (diffuseColor.rgb * 1.6 + .02);' : ''}
         { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); ${o.rim === false ? '' : 'outgoingLight += uRimL * rim;'} }
         { outgoingLight = max(outgoingLight, vec3(0.)); float sfMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); if (sfMax > 10.) outgoingLight *= 10. / sfMax; } // keep extreme glints controlled before bloom
         #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', FOG + NUDGE());
   };
   const tier = w.q; mat.userData.turn = o.turn ?? (/^deck/.test(o.key) ? 1 : /^under/.test(o.key) ? 7 : /^(terrain|mars-terrace)/.test(o.key) ? 8 : /^water/.test(o.key) ? 9 : 4); mat.userData.batch = true; // (the tier is in the key: some snippets are written differently for each one)
-  mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier + (dull ? 'd' : '');
+  mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier + (dull ? 'd' : '') + (worn ? 'w' : '');
   return mat;
 }
 // Wind for plants: merge into a surface() option object. Bends each instance more the higher a vertex is above its
@@ -370,11 +377,18 @@ export const merged = (parts) => mergeGeometries(parts.map((p) => (p.index ? p.t
 // A flat mirror: renders the scene reflected in a plane into a texture. The deck uses one that follows the ship,
 // water and ice use fixed ones. Sampled in the main pass with uReflM * worldPosition.
 const _n = new V(), _vd = new V(), _view = new V(), _look = new V(), _tgt = new V(), _rot = new THREE.Matrix4(), _plane = new THREE.Plane(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
+// What the mirror sees is smoothed once before the road looks it up: a wet road smears a reflection downwards, and small
+// bright things (windows, lamps) would otherwise break up into specks. Each look counts for less the brighter it is.
+let softQ = null; const softMat = () => (softQ ||= new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: null }, uPx: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;vec4 S(vec2 o,float w){vec3 c=min(texture2D(t,vUv+o*uPx).rgb,vec3(30.));w/=1.+max(c.r,max(c.g,c.b))*.45;return vec4(c*w,w);}
+    void main(){vec4 s=S(vec2(0.),1.)+S(vec2(.7,-1.2),.8)+S(vec2(-.7,1.2),.8)+S(vec2(-.9,-2.8),.55)+S(vec2(.9,2.8),.55)+S(vec2(.5,-4.6),.3)+S(vec2(-.5,4.6),.3);gl_FragColor=vec4(s.rgb/s.w,1.);}` })));
+export const softWarm = () => softMat()._mesh;
 export class Mirror {
-  constructor(w = 768, h = 432) {
+  constructor(w = 768, h = 432, soft = false) {
+    this.soft = soft ? lean.of(new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false })) : null;
     this.rt = lean.of(new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
     this.cam = new THREE.PerspectiveCamera(); this.cam.layers.enable(3); this.m = new THREE.Matrix4(); this.point = new V(); this.normal = new V(0, 1, 0); this.ok = false;
-    this.u = { tRefl: { value: this.rt.texture }, uReflM: { value: this.m }, uReflP: { value: this.point }, uReflN: { value: this.normal }, uReflOn: { value: 0 } };
+    this.u = { tRefl: { value: (this.soft || this.rt).texture }, uReflM: { value: this.m }, uReflP: { value: this.point }, uReflN: { value: this.normal }, uReflOn: { value: 0 }, uReflB: { value: new THREE.Vector4(0, 0, 1, 1) } };
   }
   // Only spots below the mirror's own horizon ever look into it, each at its own place on the screen (left and right
   // swapped). So the rest, about half the picture, is not drawn. `slack` is how far over that line to go on (as the sine
@@ -385,7 +399,7 @@ export class Mirror {
     let x0 = 1, x1 = -1, y0 = 1, y1 = -1; const put = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }, Q = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
     for (let i = 0; i < 4; i++) { const a = Q[i], b = Q[(i + 1) % 4], u = L(a[0], a[1]), v = L(b[0], b[1]); if (u < 0) put(a[0], a[1]); if (u < 0 !== v < 0) { const k = u / (u - v); put(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k); } }
     const t = this.rt, W = t.width, H = t.height; if (x0 > x1) { x0 = x1 = y0 = y1 = 0; } const l = Math.max(0, Math.floor((0.5 - x1 / 2 - 0.05) * W)), r = Math.min(W, Math.ceil((0.5 - x0 / 2 + 0.05) * W)), b = Math.max(0, Math.floor((0.5 + y0 / 2 - 0.07) * H)), h = Math.min(H, Math.ceil((0.5 + y1 / 2 + 0.07) * H));
-    t.scissor.set(l, b, r - l, h - b); t.scissorTest = r - l < W || h - b < H;
+    t.scissor.set(l, b, r - l, h - b); t.scissorTest = r - l < W || h - b < H; this.u.uReflB.value.set(l > 0 ? (l + 2) / W : 0, b > 0 ? (b + 2) / H : 0, r < W ? (r - 2) / W : 1, h < H ? (h - 2) / H : 1); // what is drawn of it, for the surfaces that look into it
   }
   render(gl, scene, camera, hide = [], slack = 0.22) {
     const n = _n.copy(this.normal).normalize(), p = this.point, v = this.cam;
@@ -401,28 +415,28 @@ export class Mirror {
     const e = v.projectionMatrix.elements; _q.set((Math.sign(_clip.x) + e[8]) / e[0], (Math.sign(_clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); _clip.multiplyScalar(2 / _clip.dot(_q));
     e[2] = _clip.x; e[6] = _clip.y; e[10] = _clip.z + 1 - 0.003; e[14] = _clip.w;
     const was = hide.map((o) => o.visible); for (const o of hide) o.visible = false;
-    const cur = gl.getRenderTarget(); this.crop(n, camera, slack ?? Math.max(0.1, Math.min(0.55, (4 - Math.abs(_vd.subVectors(camera.position, p).dot(n))) / 7 + 0.05))); gl.setRenderTarget(this.rt); if (!gl.autoClear) gl.clear(); gl.render(scene, v); { const c = gl.getContext(); c.invalidateFramebuffer(c.FRAMEBUFFER, [c.DEPTH_ATTACHMENT]); } gl.setRenderTarget(cur);
+    const cur = gl.getRenderTarget(); this.crop(n, camera, slack ?? Math.max(0.1, Math.min(0.55, (4 - Math.abs(_vd.subVectors(camera.position, p).dot(n))) / 7 + 0.05))); gl.setRenderTarget(this.rt); if (!gl.autoClear) gl.clear(); gl.render(scene, v); { const c = gl.getContext(); c.invalidateFramebuffer(c.FRAMEBUFFER, [c.DEPTH_ATTACHMENT]); } if (this.soft) { const q = softMat(), b = this.soft, a = gl.autoClear; b.scissor.copy(this.rt.scissor); b.scissorTest = this.rt.scissorTest; q.material.uniforms.t.value = this.rt.texture; q.material.uniforms.uPx.value.set(1 / b.width, (b.height > 400 ? 1.6 : 1) / b.height); gl.autoClear = false; gl.setRenderTarget(b); q.render(gl); gl.autoClear = a; } gl.setRenderTarget(cur);
     hide.forEach((o, i) => (o.visible = was[i])); // as they were: something culled for distance stays culled
   }
-  dispose() { this.rt.dispose(); }
+  dispose() { this.rt.dispose(); this.soft?.dispose(); }
 }
 // shader snippet for a `final` hook: blends the mirror into a surface. k = strength, wob = distortion in world units
 // reflTap: one sample of the mirror, with very bright things (the sun's disc, lamps) pressed down to about three
 // times white. Without that, the blur below spreads a forty-times-white sun into a flat white blot with a hard edge.
-export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform vec3 uReflP,uReflN;uniform float uReflOn;float rfV=0.;vec3 reflTap(vec2 uv){vec3 c=clamp(texture2D(tRefl,clamp(uv,0.,1.)).rgb,0.,40.);float m=max(c.r,max(c.g,c.b));return m>1.5?c*((1.5+(m-1.5)/(1.+(m-1.5)*.6))/m):c;}';
+export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform vec3 uReflP,uReflN;uniform vec4 uReflB;uniform float uReflOn;float rfV=0.;vec3 reflTap(vec2 uv){vec3 c=clamp(texture2D(tRefl,clamp(uv,0.,1.)).rgb,0.,40.);float m=max(c.r,max(c.g,c.b));return m>1.5?c*((1.5+(m-1.5)/(1.+(m-1.5)*.6))/m):c;}';
 const glslNum = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? v.toFixed(1) : String(v)) : v); // 1 -> "1.0": a bare 1 is an int in GLSL
 // tall: how much longer than wide the blur is. Wet ground draws lights out into upright streaks; still water does not.
 // Afterwards rfV says how much of this point the mirror covered.
-export const reflectGlsl = (k, wob, blur = 0.004, tall = 1) => `
+export const reflectGlsl = (k, wob, blur = 0.004, tall = 1, still = false) => `
   if (uReflOn > .5) {
     float dev = abs(dot(vWp - uReflP, uReflN)), al = dot(normalize(vWn), uReflN);
-    float valid = smoothstep(4., .6, dev) * smoothstep(.8, .97, al);
+    float valid = smoothstep(${still ? '7., .3' : '4., .6'}, dev) * smoothstep(${still ? '.7, .995' : '.8, .97'}, al); // (on a curled road it thins out slowly, so that no edge shows)
     vec4 rq = uReflM * vec4(vWp + ${wob}, 1.);
     if (valid > .001 && rq.w > .001) { // outside the mirror's view the lookup is meaningless (and must never reach the bloom)
       vec3 vd = normalize(cameraPosition - vWp); float fr = pow(1. - clamp(dot(vd, normalize(vWn)), 0., 1.), 4.);
-      vec2 ruv = rq.xy / rq.w; float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);
+      vec2 ruv = rq.xy / rq.w; ${still ? 'float ew = mix(.04, .34, smoothstep(.15, 2.2, dev)); vec2 e0 = (ruv - uReflB.xy) / ew, e1 = (uReflB.zw - ruv) / ew; e0 = clamp(e0, 0., 1.); e1 = clamp(e1, 0., 1.); float edge = e0.x * e1.x * e0.y * e1.y; edge *= edge * (3. - 2. * edge);' : 'float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);'}
       vec2 rb = vec2(${blur.toFixed(4)}, ${(blur * tall).toFixed(4)}) * (.6 + 2.4 * (1. - fr)); // rougher (more spread) where you look straight down, sharp at a glancing angle
-      float rj = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * .6 - .3; // a different offset at each pixel turns a few taps into a smooth streak instead of separate copies
+      float rj = ${still ? '0.' : 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * .6 - .3'}; // a different offset at each pixel turns a few taps into a smooth streak instead of separate copies
       vec3 rc = (reflTap(ruv + vec2(rb.x * rj, 0.)) * 1.5 + reflTap(ruv + vec2(rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(-rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv + vec2(0., rb.y * (1. + rj * .5))) * .6 + reflTap(ruv - vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv - vec2(0., rb.y * (1. + rj * .5))) * .6) / 6.7;
       rc = clamp(rc, 0., 40.);
       rfV = valid * edge; outgoingLight = mix(outgoingLight, outgoingLight * .5 + rc, clamp(rfV * (${glslNum(k)}) * mix(.3, 1., fr), 0., 1.));

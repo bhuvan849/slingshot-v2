@@ -59,6 +59,9 @@ export class CameraDirector {
       case 'hyper': L.flash = 1; S(0.35); break; // the flash hides the cut into the tunnel
       case 'arrive': this.reveal = 1; K(0.7); L.flash = 1; this.snap = true; break;
       case 'roll': S(0.12); break;
+      case 'zap': S(0.3); this.hitT = Math.max(this.hitT, 0.25); break;
+      case 'near': this.shove = clamp(-v * 0.16, -0.75, 0.75); K(0.45); S(0.12); break; // skimming past a rival: the camera is sucked towards it
+      case 'mach': K(1); Z(1); S(0.3); L.bloom = Math.max(L.bloom, 0.3); break;
       case 'cut': this.snap = true; break;
       default:
     }
@@ -112,10 +115,10 @@ export class CameraDirector {
 
     // ---- where it sits. Thrust makes the ship pull away and braking lets it swell back; the difference between the
     // speed and its slow average is that pull. A boost adds a short snap on top.
-    const pull = clamp((p.vs - s.vs) * 0.055, -2, 2.6), kick = this.kick * 1.5;
-    const back = (s.vb + (nose ? 0 : rush * 0.7 + pull + kick + s.fly * 2 - (p.dil > 0 ? 1.5 : 0) - hyIn * 2)) * (tall && !nose ? 1.22 : 1) + rv * 14 - orbit * 1.5;
+    const pull = clamp((p.vs - s.vs) * 0.07, -2.2, 3.1), kick = this.kick * 1.5;
+    const back = (s.vb + (nose ? 0 : rush * 0.35 + Math.max(0, sp - 1) * 0.5 + pull + kick + s.fly * 2 - (p.dil > 0 ? 1.5 : 0) - hyIn * 2)) * (tall && !nose ? 1.22 : 1) + rv * 14 - orbit * 1.5;
     s.back = snap ? back : ease(s.back, back, 9, dt);
-    const up = s.vu + (nose ? 0 : s.fly * 0.7 + s.air * 1.3 - smooth(0, 0.4, this.burn) * 0.6 - rush * 0.35) - this.dip * (nose ? 0.25 : 0.75) + rv * 8;
+    const up = s.vu + (nose ? 0 : s.fly * 0.7 + s.air * 1.3 - smooth(0, 0.4, this.burn) * 0.6 - rush * 0.55 - Math.max(0, sp - 1) * 0.35) - this.dip * (nose ? 0.25 : 0.75) + rv * 8;
     // ---- panning. The camera swings round the ship like a crane on a heavy arm: to the outside of the bend that is
     // coming, so you look across the ship at the apex; further round in a drift, to show its flank; and out to one side
     // under a long jump, to show the drop. The swing has weight (a critically damped spring), so it eases in and out.
@@ -135,10 +138,10 @@ export class CameraDirector {
     UP.copy(fr.U).addScaledVector(fr2.U, 0.35).normalize(); s.up.lerp(UP, snap ? 1 : 1 - Math.exp(-dt * 11)).normalize();
 
     // ---- lean: into the turn, a little more in a drift
-    const lean = calm ? 0 : clamp(-s.steer * 0.05 - s.drift * 0.055 - clamp(s.bend * 9, -0.05, 0.05), -0.13, 0.13); s.roll = snap ? lean : ease(s.roll, lean, 5, dt);
+    const lean = calm ? 0 : clamp(-s.steer * 0.062 - s.drift * 0.065 - clamp(s.bend * 11, -0.07, 0.07), -0.17, 0.17); s.roll = snap ? lean : ease(s.roll, lean, 5, dt);
 
     // ---- lens width: the strongest cue for speed there is. It opens fast and closes slowly.
-    const calmK = calm ? 0.35 : 1, wide = (rush * 13 + Math.max(0, sp - 1) * 12 + boost * 9 + this.punch * 5) * calmK * vw.gain + (p.warp > 0 ? 12 : 0) + hyIn * 34 * calmK + rv * 8 - (p.dil > 0 ? 6 : 0) + s.air * 3;
+    const calmK = calm ? 0.35 : 1, wide = (rush * 15 + Math.max(0, sp - 1) * 17 + boost * 9 + this.punch * 6) * calmK * vw.gain + (p.warp > 0 ? 12 : 0) + hyIn * 34 * calmK + rv * 8 - (p.dil > 0 ? 6 : 0) + s.air * 3;
     let fov = s.vf + wide; if (c.aspect < 1.1) fov = Math.max(fov, Math.min(92, 2 * Math.atan(Math.tan((25 + wide * 0.35) * 0.01745) / c.aspect) * 57.3)); else if (c.aspect > 2) fov -= (Math.min(c.aspect, 2.6) - 2) * 14; // an upright phone needs a taller view to keep the road's width; a very wide one needs less
     s.fov = snap ? fov : ease(s.fov, fov, fov > s.fov ? (hyIn > 0 ? 4 : 7) : 2.4, dt);
 
@@ -165,7 +168,8 @@ export class CameraDirector {
     if (this.show > 0 && !nose && !calm) { // it is still your ship to fly: the swing is wide but the road ahead never leaves the picture
       const k = Math.sin(Math.min(1, (1.15 - this.show) / 1.15) ** 0.7 * Math.PI) ** 1.2, a = 0.85 * k * this.showDir * (tall ? 0.55 : 1), r = s.back * (1 + 0.12 * k); T.pos(p.d, sec, s.x, Math.max(0, s.h), P0, fr3);
       CL.copy(P0).addScaledVector(fr3.T, -Math.cos(a) * r).addScaledVector(fr3.R, Math.sin(a) * r).addScaledVector(fr3.U, up * (1 - 0.35 * k)); CP.lerp(CL, k); LOOK.lerp(P1.copy(P0).addScaledVector(fr3.T, 4.5).addScaledVector(fr3.U, 1), k * 0.95); }
-    const wide1 = tall ? 0.7 : 1; if (tr) CP.addScaledVector(fr.R, wob(t, 1) * tr * 0.9 * wide1).addScaledVector(fr.U, wob(t, 5) * tr * 0.7);
+    const wide1 = tall ? 0.7 : 1; if (!calm && p.ground && !nose) CP.addScaledVector(fr.U, Math.sin(p.d * 0.4488) * 0.016 * rush); // the joints of the road, felt more than seen
+    if (tr) CP.addScaledVector(fr.R, wob(t, 1) * tr * 0.9 * wide1).addScaledVector(fr.U, wob(t, 5) * tr * 0.7);
     this.aim(CP, LOOK, s.up, s.roll + (this.hitT > 0 && !calm ? Math.sin(t * 26) * 0.05 * this.hitT : 0) + wob(t, 9) * tr * 0.035, s.fov, dt, snap ? 0 : 16);
 
     // ---- lens

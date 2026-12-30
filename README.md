@@ -12,12 +12,16 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
 - Controls: arrow keys or WASD, Shift to drift, Space to use an item, V to change the camera, C to look back,
   drag on the picture to look around.
   "How to fly" in the game has the rest. On a phone, use the on-screen controls.
-- Story: the Long Race, 29 missions in six chapters from Earth to the edge of space. Races, escapes, chases, runs against
+- Story: the Long Race, 43 missions in nine chapters, from Earth to the edge of space and back, with choices that are remembered. Races, escapes, chases, runs against
   the clock and eight bosses. Beating a boss wins its ship and its ultimate form. Scenes and radio calls can be skipped.
 - Ultimate forms: every ship has one. Drift, draft and pass to fill the ring beside your speed, then press F (or tap the ring).
   While the form is on, press again for its power: fire, a ram, drones, a gravity well, a tidal wave, a blink, a shock wave or slowed time.
   In an ultimate race, chosen under Rules, every ship keeps its form from start to finish.
   Time trials are flown without them, and a lap flown partly in a form wins no medal.
+- Graphics: Low, Medium, High, Ultra or Auto, under Settings. Every level except Ultra draws a little smaller than the screen and enlarges
+  the picture along its edges; heavy moments are drawn smaller still, so the race stays smooth. The speed test there shows how a device keeps up.
+- Battles (under Rules) and the second half of the story have shooting: hold J, Q or Space. The lamp aims itself and runs hot; six points of armour
+  come back with time. The Hush, their great ones and the hauler are in js/combat.js.
 - Weather comes and goes during a race: rain, storms, dust, snow, meteors, an eclipse. It never changes how a ship handles.
 - Cups (in the Story panel): six cups, each a run of races against the same five rivals. Finish one in the top three to win a ship and open
   the next. Three ships are there from the start.

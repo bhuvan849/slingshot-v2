@@ -8,6 +8,7 @@ import * as kit from './kit.js';
 import { LOOKS } from './looks.js';
 import { buildTrack } from './trackmesh.js';
 import { occupancy, dress } from './dressing.js';
+import { fringe } from './fringe.js';
 import { events } from './events.js';
 import { gather, depths } from './batch.js';
 import { herd } from './herd.js';
@@ -41,6 +42,7 @@ export class World {
     this.viewProj = new THREE.Matrix4(); this.frustum = new THREE.Frustum(); this.bounds = new THREE.Sphere();
     this.u = { uT: { value: 0 }, tSky: { value: null }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
       c.lerp(new THREE.Color(0.35 * m, 0.55 * m, m), 0.5).multiplyScalar(0.075 / m); } // the thin light along every silhouette takes the colour of this world's horizon
+    this.lampU = kit.lampSet(); // passing lights near the road (kit.js, LAMPS)
     this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
     this.scene.fog = new THREE.FogExp2('#090a14', l.fog);
     // key light with one shadow map that follows the camera's ship
@@ -56,7 +58,7 @@ export class World {
     loc.build(this, kit); // sky, far bodies, land, scenery
     this.scene.traverse((o) => { o.userData.loc = 1; }); // what the location put there, as opposed to the circuit's own parts (for tools/audit.mjs)
     const taken = occupancy(this); buildTrack(this, { ...opt, arch: loc.arch });
-    if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
+    if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); fringe(this, taken); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
     if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= []; if (!opt.loose) herd(this); if (q > 0 && this.stripU) this.stripU.value = lightStrip(this); depths(this); this.backdrop(); this.scene.environment = noSky(); this.scene.environmentIntensity = this.look.envK ?? 0.8;
   }
   // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
@@ -129,7 +131,7 @@ export class World {
   glance(cam) { if (!this.herds) return; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const h of this.herds) h.look(cam, this.frustum, 5, this.q); }
   prerender(gl, cam) {
     this.u.uPx.value = (gl.domElement.height / 720) * (this.pxK || 1); if (this.q < 1 || this.veiled) return; this.frame++;
-    const far = this.q > 1 ? 750 : 420, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) if (c.m.visible && c.c.distanceTo(cam.position) - c.b > far) { c.m.visible = false; off.push(c.m); }
+    const far = this.q > 1 ? 750 : 420, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) { if (!c.m.visible) continue; const d = c.c.distanceTo(cam.position); if (d - c.b > far || c.b < d * 0.02) { c.m.visible = false; off.push(c.m); } } // (too far, or too small to make out in a reflection)
     // trackside dressing: near things show in the deck, none of it in the sea
     const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : 90);
     const low = (this.low ||= []); low.length = 0; for (const l of this.lods) if (!l.on && l.m.visible && (this.q < 2 || l.c.distanceTo(cam.position) - l.b > 60)) { l.m.geometry = l.lo; low.push(l); } // reflections are small and blurred: the coarse shapes do
@@ -143,7 +145,7 @@ export class World {
     for (const o of this.scene.children) { if (o.isLight || o.userData.keep) continue; if (on) { o.userData.was = o.visible; o.visible = false; } else if ('was' in o.userData) { o.visible = o.userData.was; delete o.userData.was; } }
   }
   // Ultra: reflections half as sharp again
-  fine(on) { if (this.q < 2) return; const k = on ? 1.5 : 1; this.deckMirror?.rt.setSize(1024 * k, 576 * k); for (const m of this.mirrors) m.mir.rt.setSize(896 * k, 504 * k); }
+  fine(on) { if (this.q < 2) return; const k = on ? 1.5 : 1; this.deckMirror?.rt.setSize(1024 * k, 576 * k); this.deckMirror?.soft?.setSize(1024 * k, 576 * k); for (const m of this.mirrors) m.mir.rt.setSize(896 * k, 504 * k); }
   // change quality while running: mirrors and shadows switch on or off
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
