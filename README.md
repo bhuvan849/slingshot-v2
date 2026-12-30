@@ -15,6 +15,7 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
 - Story: the Long Race, 29 missions in six chapters from Earth to the edge of space. Races, escapes, chases, runs against
   the clock and eight bosses. Beating a boss wins its ship and its ultimate form. Scenes and radio calls can be skipped.
 - Ultimate forms: every ship has one. Drift, draft and pass to fill the ring beside your speed, then press F (or tap the ring).
+  In an ultimate race, chosen under Rules, every ship keeps its form from start to finish.
   Time trials are flown without them, and a lap flown partly in a form wins no medal.
 - Weather comes and goes during a race: rain, storms, dust, snow, meteors, an eclipse. It never changes how a ship handles.
 - Cups (in the Story panel): six cups, each a run of races against the same five rivals. Finish one in the top three to win a ship and open

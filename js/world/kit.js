@@ -1,5 +1,6 @@
 // Shared builders for every location: materials with procedural detail, sky, far bodies, terrain, scattering,
 // water and mirrors, simple generated shapes. A location module (world/loc/<id>.js) composes these into a place.
+import { grain } from './lights.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth, noise2 } from '../util.js';
@@ -62,24 +63,27 @@ vec3 skyBox(vec2 p,float i){return texture2D(tSky,vec2((p.x+i*${SKY_N.toFixed(1)
 //   color:    may change diffuseColor.rgb          rough:  roughnessFactor      metal: metalnessFactor
 //   emissive: totalEmissiveRadiance                normal: normal (view space)  final: outgoingLight
 //   vert:     may move `transformed` (object space) before the world position is taken
+// Ground seen close up: two sizes of the same fine tile, gone by the distance where a pixel covers more than it.
+const GRAIN = `
+  { float gd = length(vWp - cameraPosition); grK = 1. - smoothstep(45., 150., gd); if (grK > .01) { vec4 g1 = texture2D(tGrain, vWp.xz * .31), g2 = texture2D(tGrain, vWp.zx * .067 + .37); grA.xy = (g1.xy - .5) * 1.1 + (g2.yx - .5) * 1.3; float gl = mix(1., (.45 + 1.1 * g1.b) * (.55 + .9 * g2.b), .75 * grK); diffuseColor.rgb *= gl; } }`;
 export function surface(w, mat, o = {}) {
-  const uniforms = { ...w.u, ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
+  const fine = w.q > 0 && /^(terrain|mars-terrace)/.test(o.key || '') ? grain() : null, uniforms = { ...w.u, ...(fine ? { tGrain: { value: fine } } : {}), ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${o.fpars || ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH; uniform vec3 uRimL;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK;\n' : ''}${o.fpars || ''}`)
       .replace('#include <lights_fragment_maps>', SKYLIT)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Small local variation breaks up uniform highlights across rocks, ice,
         // metal and terrain while keeping each material's authored roughness.
         roughnessFactor = clamp(roughnessFactor * (0.94 + 0.12 * hs(vOp * 1.2)), 0.035, 1.0);
         ${o.rough || ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${o.metal || ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}${fine ? '\nif (grK > .01) normal = normalize(normal + (viewMatrix * vec4(grA.x, 0., grA.y, 0.)).xyz * grK);' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}`)
       .replace('#include <opaque_fragment>', `${o.final || ''}
         { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); ${o.rim === false ? '' : 'outgoingLight += uRimL * rim;'} }

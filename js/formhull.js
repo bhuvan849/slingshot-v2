@@ -93,6 +93,8 @@ const SHAPES = [
 const cache = [];
 const shape = (k) => (cache[k] ||= SHAPES[k]().map((l) => { const g = mergeGeometries(l); g.boundingSphere = new THREE.Sphere(new V(0, 0, 1), 15); return g; }));
 
+export const formSolid = (k) => shape(k)[0];
+
 // how a piece moves: shared by both shaders. Each overshoots a little, then seats
 const MOVE = `attribute vec4 aA,aB,aC;uniform float uK,uT;
 float fK(){float k=clamp((uK-aC.w)/.5,0.,1.);k=k*k*(3.-2.*k);return k+sin(k*3.14159)*.1;}

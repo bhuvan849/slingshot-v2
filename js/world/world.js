@@ -2,6 +2,7 @@
 // The game shows the world that the camera's ship is in.
 import * as THREE from 'three';
 import { rng, clamp, smooth } from '../util.js';
+import { lightStrip } from './lights.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import * as kit from './kit.js';
 import { LOOKS } from './looks.js';
@@ -56,7 +57,7 @@ export class World {
     this.scene.traverse((o) => { o.userData.loc = 1; }); // what the location put there, as opposed to the circuit's own parts (for tools/audit.mjs)
     const taken = occupancy(this); buildTrack(this, { ...opt, arch: loc.arch });
     if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
-    if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= []; if (!opt.loose) herd(this); depths(this); this.backdrop(); this.scene.environment = noSky(); this.scene.environmentIntensity = this.look.envK ?? 0.8;
+    if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= []; if (!opt.loose) herd(this); if (q > 0 && this.stripU) this.stripU.value = lightStrip(this); depths(this); this.backdrop(); this.scene.environment = noSky(); this.scene.environmentIntensity = this.look.envK ?? 0.8;
   }
   // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
   place(o, s, x, h) { const fr = this.fr; this.loop.pos(s, x, h, o.position, fr); this.m4.makeBasis(fr.R, fr.U, fr.T.clone().negate()); o.quaternion.setFromRotationMatrix(this.m4); return o; }
@@ -147,6 +148,7 @@ export class World {
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
   dispose() {
+    this.stripU?.value?.dispose();
     for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
     this.gone = true; this.env?.dispose(); this.table?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
   }

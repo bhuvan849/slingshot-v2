@@ -123,8 +123,8 @@ export class Post {
     this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.aoA?.dispose(); this.aoC?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
     this.rt = buffer({ depthBuffer: true, samples: SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: this.q > 1 }); // (only High looks at the depth afterwards)
     if (this.q > 1) { this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.aoA = deep({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = deep(); } else this.aoA = this.aoC = null;
-    this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 1 ? buffer() : null;
-    this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 1 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
+    this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 0 ? buffer() : null;
+    this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 0 ? 1 : 0 }; this.fin.needsUpdate = true; this.size();
   }
   size() {
     const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph

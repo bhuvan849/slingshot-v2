@@ -1,5 +1,6 @@
 // Everything that belongs to the circuit itself: the deck, its rails and underside, boost pads, jump ramps, the
 // light-speed gate, free-flight rings and markers, item crystals, gravity wells, rifts, hazards, supports, arches.
+import { shipShapes, CELL_W, CELL_L } from '../shade.js';
 import * as THREE from 'three';
 import { clamp, mod, smooth } from '../util.js';
 import { hazardOn, hazardX, riftOpen, FLY_W, FLY_H } from '../physics.js';
@@ -49,10 +50,12 @@ export function buildTrack(w, opt) {
   // the ships nearest the camera, for the shadow under each and the light of its engines on the road (main.js fills these)
   const nS = w.q > 1 ? 6 : w.q > 0 ? 4 : 2; w.shipU = { uShP: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, -1e5, 0, 0)) }, uShF: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, 0, 1, 0)) }, uShC: { value: Array.from({ length: nS }, () => new V()) }, uShO: { value: new V() } };
   w.grime = new THREE.Vector2(pud, dst); const uni = { ...w.shipU, uGrime: { value: w.grime }, uDustC: { value: C(dstC || '#888') }, uA: { value: C(l.track) }, uB: { value: C(l.edge) }, uG: { value: hdr(l.glow, 2.2) }, uLen: { value: lp.L }, uFin: { value: opt.finish ? 1 : 0 }, uReflK: { value: Math.min(1.1, (l.deckMirror ?? 0.55) * 1.5) }, uRail: { value: l.railShine ?? 1 }, uGlint: { value: Math.min(0.8, (l.deckGlint ?? 2.4) * 0.36) }, ...(w.deckMirror ? w.deckMirror.u : noMirror) };
+  // Medium: each ship's shadow in the shape of the ship (High draws it with the sun's shadow map). Medium and High: what the signs and lamps throw on the road (lights.js)
+  const shaped = w.q === 1; if (shaped) { uni.tShip = { value: shipShapes() }; uni.uShW = { value: uni.tShip.value.userData.w }; } if (w.q > 0) { w.stripU = { value: null }; uni.tStrip = w.stripU; uni.uStripK = { value: l.stripK ?? 1 }; }
   // physical material so the sun's glare can be held back (specularIntensity) while the mirror stays strong
   const deckMat = surface(w, new THREE.MeshPhysicalMaterial({ color: l.track, roughness: l.deckRough ?? 0.32, metalness: l.deckMetal ?? 0.2, specularIntensity: l.deckSpec ?? 0.45 }), {
     uniforms: uni, key: 'deck', rim: false, vpars: 'attribute vec3 aE;attribute vec4 aT;varying vec3 vE;varying vec4 vT;', vert: 'vE = aE; vT = aT;',
-    fpars: 'varying vec3 vE;varying vec4 vT;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint,uRail;float dkSeam,dkGlow,dkRough,dkPud,dkDust;vec2 dkCell;uniform vec2 uGrime;uniform vec3 uDustC,uShO;uniform vec4 uShP[' + nS + '],uShF[' + nS + '];uniform vec3 uShC[' + nS + '];' + REFLECT_PARS,
+    fpars: 'varying vec3 vE;varying vec4 vT;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint,uRail;float dkSeam,dkGlow,dkRough,dkPud,dkDust;vec2 dkCell;uniform vec2 uGrime;uniform vec3 uDustC,uShO;uniform vec4 uShP[' + nS + '],uShF[' + nS + '];uniform vec3 uShC[' + nS + '];' + (shaped ? 'uniform sampler2D tShip;uniform float uShW;' : '') + (w.q > 0 ? 'uniform sampler2D tStrip;uniform float uStripK;' : '') + REFLECT_PARS,
     color: `
       float dkx = vE.x, dkw = vE.y, dks = vU.y, dka = abs(dkx), dfw = fwidth(dkx) + .001, dfs = fwidth(dks) + .001;
       dkCell = vec2(floor(dks / 14.), floor((dkx + dkw) / (dkw * .3334)));
@@ -95,7 +98,8 @@ export function buildTrack(w, opt) {
       float fz = mix(.35, 1., pow(1. - clamp(dot(-normalize(vWp - cameraPosition), rN), 0., 1.), 3.));
       outgoingLight += uG * (strip + top + body + scan) * has * fz * uRail * .55 * (1. - rfV * .85) * exp(-go * .012) * (1. - .6 * dkSeam); }
     // each ship close by: a soft shadow under the hull, and its engines' light thrown on the road behind it
-    for (int i = 0; i < ${nS}; i++) { vec3 d = vWp - uShP[i].xyz; if (dot(d, d) > 420.) continue; vec3 F = uShF[i].xyz; float h = max(uShP[i].w, 0.), sp = 1. + h * .22; vec3 e = d + uShO * (h + .8); float al = dot(e, F) / (4.3 * sp), ac = length(cross(F, e)) / (3.3 * sp); float sh = exp(-(al * al + ac * ac)) * .72 * exp(-h * .3) * step(.001, abs(uShF[i].w)); outgoingLight *= 1. - sh;
+    ${w.q > 0 ? '{ vec3 dkL = texture2D(tStrip, vec2(vU.y / uLen, vE.x / vE.y * .5 + .5)).rgb; dkL *= dkL * 2. * uStripK; outgoingLight += dkL * (diffuseColor.rgb * 5. + .16 + .12 * (1. - dkRough)); }' : ''}
+    for (int i = 0; i < ${nS}; i++) { vec3 d = vWp - uShP[i].xyz; if (dot(d, d) > 420.) continue; vec3 F = uShF[i].xyz; float h = max(uShP[i].w, 0.), sp = 1. + h * .22; vec3 e = d + uShO * (h + .8); float al = dot(e, F) / (4.3 * sp), ac = length(cross(F, e)) / (3.3 * sp); float sh = exp(-(al * al + ac * ac)) * ${shaped ? '.3' : '.72'} * exp(-h * .3) * step(.001, abs(uShF[i].w));${shaped ? ` { float kd = abs(uShF[i].w) - 1.; if (kd > -.5) { vec2 q = vec2(dot(e, cross(F, normalize(vWn))) / ${CELL_W}., -dot(e, F) / ${CELL_L}.) / (1. + h * .06) + .5; if (q.x > .02 && q.x < .98 && q.y > .02 && q.y < .98) { float fm = step(7.5, kd); sh = max(sh, .74 * exp(-h * .16) * smoothstep(.1, .9, textureLod(tShip, vec2((kd - fm * 8. + q.x) / 8. * uShW, (fm + q.y) * .5), clamp(1. + h * .55, 1., 3.6)).r)); } } }` : ''} outgoingLight *= 1. - sh;
       float bk = dot(d, F) + 5., sd2 = length(cross(F, d)); float pool = exp(-(bk * bk / 26. + sd2 * sd2 / 9.)) * exp(-h * .25); outgoingLight += uShC[i] * pool * (.12 + .5 * diffuseColor.rgb + .35 * (1. - dkRough)); }`,
   });
   const deck = lapRibbon(S, lp, (o) => [-o.w, 0], (o) => [o.w, 0], (o) => o.surf, 12, deckMat); deck.receiveShadow = true; flat(deck); w.deck = deck;
@@ -210,6 +214,7 @@ export function buildTrack(w, opt) {
     let c = 0; if (cols.length) scatter(w, new THREE.CylinderGeometry(1.1, 2.2, 1, 8), std(w, C(l.track).multiplyScalar(0.55), { roughness: 0.5, metalness: 0.6 }), cols.length, (o) => { const [p, g0, h] = cols[c++]; o.position.set(p.x, g0 + h / 2, p.z); o.scale.set(1.5, h, 1.5); return true; }, { cast: true });
   }
   const arch = opt.arch || defaultArch;
+  (w.glows ||= []).push(...lp.arches.map((s) => ({ s, side: 0, c: l.accent, k: 0.55, r: 9 })), { s: 0, side: 0, c: l.glow, k: 0.6, r: 12 });
   for (const s of lp.arches) { const g = new THREE.Group(); w.place(g, s, 0, 0); S.add(g); arch(w, g, lp.sample(s).w, kit, s); }
 }
 
@@ -263,7 +268,7 @@ export function runsOf(lp, n = 3, len = 210) {
 }
 function hoops(w) {
   const lp = w.loop, l = w.look; if (l.hoops === false) return; const starts = runsOf(lp, l.hoops ?? 3), list = []; w.runs = starts.map((s) => [s, 210]);
-  for (const s of starts) for (let d = 0; d <= 210; d += 21) list.push({ s: s + d }); if (!list.length) return;
+  for (const s of starts) for (let d = 0; d <= 210; d += 21) { list.push({ s: s + d }); (w.glows ||= []).push({ s: s + d, side: 0, c: l.glow, k: 0.28, r: 3.4 }); } if (!list.length) return;
   // one frame in the unit of half its width: raked legs, a broken corner, a flat top. It leans with the road's bank.
   const pts = [[1, -0.06], [1.05, 0.34], [0.84, 0.6], [0, 0.66], [-0.84, 0.6], [-1.05, 0.34], [-1, -0.06]], bar = (wd, dp, off) => {
     const parts = []; for (let i = 0; i < pts.length - 1; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0); parts.push(new THREE.BoxGeometry(L + wd * 0.7, wd, dp).translate(0, off, 0).rotateZ(a).translate((x0 + x1) / 2, (y0 + y1) / 2, 0)); }

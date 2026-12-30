@@ -33,6 +33,7 @@
 <link rel="modulepreload" href="js/fx.js">
 <link rel="modulepreload" href="js/ghost.js">
 <link rel="modulepreload" href="js/net.js">
+<link rel="modulepreload" href="js/shade.js">
 <link rel="modulepreload" href="js/shapes.js">
 <link rel="modulepreload" href="js/story.js">
 <link rel="modulepreload" href="js/physics.js">
@@ -47,6 +48,7 @@
 <link rel="modulepreload" href="js/world/dressing.js">
 <link rel="modulepreload" href="js/world/events.js">
 <link rel="modulepreload" href="js/world/kit.js">
+<link rel="modulepreload" href="js/world/lights.js">
 <link rel="modulepreload" href="js/world/looks.js">
 <link rel="modulepreload" href="js/world/weather.js">
 <link rel="modulepreload" href="js/world/trackmesh.js">
@@ -97,7 +99,7 @@
       <div id="stats"></div>
     </section>
     <section id="pane-race" hidden>
-      <div class="opt"><h3>Race type</h3><div class="seg" id="kindSeg"></div><p id="trialNote" hidden>You against the clock: no rivals and no items. On a single world your best lap flies beside you as a ghost.</p></div>
+      <div class="opt"><h3>Race type</h3><div class="seg" id="kindSeg"></div><p id="trialNote" hidden>You against the clock: no rivals and no items. On a single world your best lap flies beside you as a ghost.</p><p id="ultNote" hidden>Every ship flies in its ultimate form from start to finish, even one you have not won yet. Laps here win no medals.</p></div>
       <div class="opt"><h3>Laps</h3><div class="seg" id="laps"></div></div>
       <div class="opt vs"><h3>Rival ships</h3><div class="seg" id="bots"></div></div>
       <div class="opt vs"><h3>Rival skill</h3><div class="seg" id="skill"></div></div>
@@ -163,7 +165,7 @@
   <h3>Story, cups and medals</h3>
   <p>Story is the Long Race: 29 missions from Earth to the edge of space. Beat a boss to win its ship and its ultimate form. A cup is a run of races against the same five rivals. Finish it in the top three to win a ship and open the next cup. Every track has a bronze, a silver and a gold lap time; medals earn new paint. Choose Time trial under Rules to fly alone, with your best lap beside you as a ghost.</p>
   <h3>Ultimate forms</h3>
-  <p>Drift, draft and pass to fill the ring. When it is full your ship can open into its ultimate form for a few seconds. Every ship has its own. Time trials are flown without it, and a lap flown partly in a form wins no medal.</p>
+  <p>Drift, draft and pass to fill the ring. When it is full your ship can open into its ultimate form for up to 15 seconds. Every ship has its own. In an ultimate race (under Rules) every ship keeps its form the whole way. Time trials are flown without it, and a lap flown partly in a form wins no medal.</p>
   <ul id="formList"></ul>
   <h3>Items</h3><ul id="itemList"></ul>
   <div class="row"><button id="helpX" class="big">Got it</button></div>

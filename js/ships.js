@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, tube, ball, plate, fin, mirrorX, both, join } from './shapes.js';
-import { createForm } from './formhull.js';
+import { createForm, formSolid } from './formhull.js';
 
 export const COLORS = ['#ff4b2e', '#19b8d6', '#ffc531', '#f4efe4', '#3ddc84', '#ff5fa2', '#7c6bff', '#ff8a1f'];
 const hdr = (c, k) => new THREE.Color(c).multiplyScalar(k), PI = Math.PI, BOOST = new THREE.Color('#ffb04a'), COOL = new THREE.Color('#58c8ff');
@@ -272,6 +272,8 @@ export function ghostHull(kind) {
     fragmentShader: 'uniform float uT;varying vec3 vN,vE,vO;varying float vF;void main(){if(vF<.01)discard;float f=pow(1.-abs(dot(normalize(vN),normalize(vE))),1.6),s=.75+.25*sin(vO.z*9.-uT*14.);gl_FragColor=vec4(mix(vec3(.05,.42,.72),vec3(.75,1.5,1.9),f)*s,(.3+.65*f)*vF);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
   m.userData.keep = true; m.frustumCulled = false; m.renderOrder = 5; return m;
 }
+// the triangles of a ship, for its shadow on the road (shade.js). f: with its ultimate form open
+export const outline = (kind, f) => { const H = hull(kind); return [H.paint, H.dark, ...(f ? [formSolid(kind)] : [])].map((g) => g.attributes.position.array); };
 // a hull seen from above as a white shape, for the ship buttons
 export function silhouette(kind) {
   const H = hull(kind), c = document.createElement('canvas'); c.width = 92; c.height = 104; const x = c.getContext('2d'), k = 12.4, P = (a, i) => [46 + a[i] * k, 54 + a[i + 2] * k]; x.fillStyle = x.strokeStyle = '#fff'; x.lineWidth = 0.6;

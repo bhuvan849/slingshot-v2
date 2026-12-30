@@ -56,7 +56,7 @@ export const newShip = (kind = 0) => ({
   sec: 0, gate: Infinity, hyp: 0, // sector, race distance of its light-speed gate, seconds of light speed left
   boost: 0, over: 0, shield: 0, spin: 0, dil: 0, inv: 0, got: 0, scr: 0, bumpT: 0, rollCd: 0, // timers (seconds)
   charge: 0, drift: 0, draft: 0, air: 0, fall: 0, warp: 0, wa: 0, wb: 0, roll: 0, dk: false,
-  ult: 0, ug: 1, ul: 0, uk: 0, // ultimate form: the meter (1 is full), how fast it fills (0: not for this ship), seconds left of the form, ships passed in it
+  ult: 0, ug: 1, ul: 0, uk: 0, ua: 0, // ultimate form: the meter (1 is full), how fast it fills (0: not for this ship), seconds left of the form, ships passed in it, and above 0 in an ultimate race (always in its form; counts up)
   item: null, safe: 0, sling: 0, top: 1, lift: 1, ground: true, fly: false, falls: 0,
 });
 const TIMERS = ['boost', 'shield', 'spin', 'dil', 'inv', 'got', 'scr', 'bumpT', 'rollCd'];
@@ -79,7 +79,7 @@ export function transform(p, cb) {
   p.ult = 0; p.uk = 0; p.ul = FORMS[p.kind].time; p.spin = 0; p.dil = 0; if (p.vs < 90) p.vs = Math.max(p.vs, 60); cb('ultra'); return true;
 }
 export function hit(p, cb) {
-  { const U = form(p); if (U && (U.tank || U.ghost || p.ul > U.time - 1.2)) { if (p.bumpT <= 0) { p.bumpT = 0.6; cb('block'); } return false; } }
+  { const U = form(p); if (U && (U.tank || U.ghost || (!p.ua && p.ul > U.time - 1.2))) { if (p.bumpT <= 0) { p.bumpT = 0.6; cb('block'); } return false; } }
   if (p.inv > 0 || p.warp > 0 || p.fall > 0 || p.hyp > 0) return false;
   if (p.shield > 0) { p.shield = 0; p.inv = 0.8; cb('block'); return false; }
   p.spin = 1.05; p.inv = 2.6; p.vs *= 0.42; p.vx *= 0.3; p.boost = 0; p.over = 0; p.drift = 0; p.charge = 0; gain(p, GAIN.hit, cb); cb('spin'); return true;
@@ -117,8 +117,9 @@ export function step(p, inp, dt, T, t, cb) {
   const K = SHIPS[p.kind];
   for (const k of TIMERS) if (p[k] > 0) p[k] = Math.max(0, p[k] - dt);
   if (p.hyp > 0) { p.hyp -= dt; p.pit *= 0.97; p.rol *= 0.97; if (p.hyp <= 0) arrive(p, T, cb); return; } // in transit: nothing else happens
-  if (p.ul > 0) { const w = FORMS[p.kind].wave, was = p.ul; p.ul = Math.max(0, p.ul - dt); if (w && p.ul > 0 && Math.ceil((was - 0.4) / w) > Math.ceil((p.ul - 0.4) / w)) cb('wave'); if (!p.ul) cb('ultoff'); } else gain(p, GAIN.time * dt, cb);
-  const U = form(p); if (U?.burn) p.boost = Math.max(p.boost, 0.15);
+  if (p.ua) { const was = p.ua, w = 6; p.ul = 1; p.ua += dt; if (FORMS[p.kind].wave && Math.floor(p.ua / w) > Math.floor(was / w)) cb('wave'); if (p.uk && Math.floor(p.ua / 4) > Math.floor(was / 4)) p.uk--; } // an ultimate race: it never runs out
+  else if (p.ul > 0) { const w = FORMS[p.kind].wave, was = p.ul; p.ul = Math.max(0, p.ul - dt); if (w && p.ul > 0 && Math.ceil((was - 0.4) / w) > Math.ceil((p.ul - 0.4) / w)) cb('wave'); if (!p.ul) cb('ultoff'); } else gain(p, GAIN.time * dt, cb);
+  const U = form(p); if (U?.burn && !p.ua) p.boost = Math.max(p.boost, 0.15);
   if (p.dil > 0) dt *= 0.55;
   const lp = T.loops[p.sec], F = lp.phys, L = lp.L, d0 = p.d;
   if (p.warp > 0) {
@@ -167,7 +168,7 @@ export function step(p, inp, dt, T, t, cb) {
 
   // ---- engine
   if (p.over > 0) p.over = Math.max(0, p.over - dt * 0.5);
-  const bo = p.boost > 0, top = K.top * F.top * p.top * (bo ? 1.34 + 0.1 * p.over : 1) * (1 + 0.09 * p.draft) * (U ? U.top * (1 + (U.feed || 0) * p.uk) : 1), A = K.acc * (bo ? 2.5 : 1) * (U ? U.acc : 1) * (g || fly ? 1 : 0.7);
+  const bo = p.boost > 0, top = K.top * F.top * p.top * (bo ? 1.34 + 0.1 * p.over : 1) * (1 + 0.09 * p.draft) * (U ? (p.ua ? U.all : U.top) * (1 + (U.feed || 0) * p.uk) : 1), A = K.acc * (bo ? 2.5 : 1) * (U ? U.acc : 1) * (g || fly ? 1 : 0.7);
   p.thr += ((inp.gas ? 1 : 0) - p.thr) * Math.min(1, dt * (inp.gas ? 9 : 7)); // the engine spools up and down
   let a = p.spin > 0 ? -vF * 0.5 : p.thr * A * (1 - (vF * vF) / (top * top)) - (1 - p.thr) * vF * 0.3;
   if (inp.brake && (g || fly) && vF > 0) a -= 75;
@@ -269,7 +270,7 @@ export function interact(p, mine, objs, others, dt, T, cb) {
   const heavy = (q) => SHIPS[q.kind].mass * (form(q)?.mass || 1), ma = heavy(p), U = form(p);
   for (const e of others) {
     const b = e.p; if (b === p || b.sec !== p.sec || b.warp > 0 || b.fall > 0 || b.hyp > 0) continue; const dq = b.d - p.d, dx = b.x - p.x, dh = b.h - p.h;
-    if (dq <= 0 && dq + (p.vs - b.vs) * dt > 0) { gain(p, GAIN.pass, cb); if (U?.feed && p.uk < 6) { p.uk++; p.ul = Math.min(U.time, p.ul + 0.5); cb('feed', p.uk); } } // past it, this very step
+    if (dq <= 0 && dq + (p.vs - b.vs) * dt > 0) { gain(p, GAIN.pass, cb); if (U?.feed && p.uk < (p.ua ? 3 : 6)) { p.uk++; p.ul = Math.min(U.time, p.ul + 1); cb('feed', p.uk); } } // past it, this very step
     if (dq > 6 && dq < 50 && Math.abs(dx) < 3.6 && Math.abs(dh) < 5 && p.vs > 60) { p.draft = Math.min(1, p.draft + dt * 3); gain(p, GAIN.draft * dt, cb); }
     if (Math.abs(dq) >= HULL_L || Math.abs(dx) >= HULL_W || Math.abs(dh) >= 3) continue;
     if (U?.ghost || form(b)?.ghost) continue;
