@@ -127,7 +127,7 @@ export class World {
   // The rear-view window looks the other way: put what it sees into the lists for one picture (the next update puts them back).
   glance(cam) { if (!this.herds) return; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const h of this.herds) h.look(cam, this.frustum, 5, this.q); }
   prerender(gl, cam) {
-    this.u.uPx.value = gl.domElement.height / 720; if (this.q < 1 || this.veiled) return; this.frame++;
+    this.u.uPx.value = (gl.domElement.height / 720) * (this.pxK || 1); if (this.q < 1 || this.veiled) return; this.frame++;
     const far = this.q > 1 ? 750 : 420, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) if (c.m.visible && c.c.distanceTo(cam.position) - c.b > far) { c.m.visible = false; off.push(c.m); }
     // trackside dressing: near things show in the deck, none of it in the sea
     const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : 90);
@@ -141,6 +141,8 @@ export class World {
     if (!!this.veiled === on) return; this.veiled = on;
     for (const o of this.scene.children) { if (o.isLight || o.userData.keep) continue; if (on) { o.userData.was = o.visible; o.visible = false; } else if ('was' in o.userData) { o.visible = o.userData.was; delete o.userData.was; } }
   }
+  // Ultra: reflections half as sharp again
+  fine(on) { if (this.q < 2) return; const k = on ? 1.5 : 1; this.deckMirror?.rt.setSize(1024 * k, 576 * k); for (const m of this.mirrors) m.mir.rt.setSize(896 * k, 504 * k); }
   // change quality while running: mirrors and shadows switch on or off
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }

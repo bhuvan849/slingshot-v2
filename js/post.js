@@ -37,8 +37,9 @@ export class Post {
     this.texel = new THREE.Vector2();
     // step down: four overlapping bilinear taps and the middle. The first one also keeps only what is bright, and
     // weighs each tap by how dark it is, so one stray hot pixel cannot flicker the whole glow.
-    this.first = mat({ t: { value: null }, uPx: { value: this.texel } }, `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;
-      vec3 tap(vec2 o){vec3 c=min(texture2D(t,vUv+o*uPx).rgb,vec3(24.));float l=max(c.r,max(c.g,c.b));float s=clamp(l-.7,0.,.6);s=s*s/1.2;c*=max(s,l-1.)/max(l,1e-4);return c;}
+    this.part = new THREE.Vector2(1, 1); this.edge = new THREE.Vector2(1, 1); this.s = 1; this.top = 1; // how much of its buffer the picture fills
+    this.first = mat({ t: { value: null }, uPx: { value: this.texel }, uS: { value: this.part }, uE: { value: this.edge } }, `uniform sampler2D t;uniform vec2 uPx,uS,uE;varying vec2 vUv;
+      vec3 tap(vec2 o){vec3 c=min(texture2D(t,min(vUv+o*uPx,uE)*uS).rgb,vec3(24.));float l=max(c.r,max(c.g,c.b));float s=clamp(l-.7,0.,.6);s=s*s/1.2;c*=max(s,l-1.)/max(l,1e-4);return c;}
       void main(){vec4 s=vec4(0.);for(int i=0;i<4;i++){vec3 c=tap(vec2(i<2?-1.:1.,(i==0||i==2)?-1.:1.));float w=1./(1.+max(c.r,max(c.g,c.b)));s+=vec4(c*w,w);}gl_FragColor=vec4(s.rgb/s.w,1.);}`);
     this.down = mat({ t: { value: null }, uPx: { value: this.texel } }, `uniform sampler2D t;uniform vec2 uPx;varying vec2 vUv;
       void main(){vec3 c=texture2D(t,vUv).rgb*4.;c+=texture2D(t,vUv+uPx*vec2(-1.)).rgb+texture2D(t,vUv+uPx*vec2(1.)).rgb+texture2D(t,vUv+uPx*vec2(1.,-1.)).rgb+texture2D(t,vUv+uPx*vec2(-1.,1.)).rgb;gl_FragColor=vec4(c/8.,1.);}`);
@@ -53,8 +54,8 @@ export class Post {
         gl_FragColor=vec4(c*uK*.075*smoothstep(1.1,.1,length((vUv-uSun)*vec2(1.5,1.))),1.);}`);
     // Contact shadow (High and Ultra): how shut in each spot is by what stands close to it, found from the depth of the
     // picture alone. A few samples on a spiral within two metres of the spot, at half size, then smoothed.
-    this.aoM = mat({ tD: { value: null }, uP: { value: new THREE.Vector4() }, uR: { value: new THREE.Vector2() }, uPx: { value: this.texel } }, `uniform sampler2D tD;uniform vec4 uP;uniform vec2 uR,uPx;varying vec2 vUv;
-      float zAt(vec2 u){return uP.x/(uP.y-texture2D(tD,u).r);} // metres in front of the eye
+    this.aoM = mat({ tD: { value: null }, uP: { value: new THREE.Vector4() }, uR: { value: new THREE.Vector2() }, uPx: { value: this.texel }, uS: { value: this.part }, uE: { value: this.edge } }, `uniform sampler2D tD;uniform vec4 uP;uniform vec2 uR,uPx,uS,uE;varying vec2 vUv;
+      float zAt(vec2 u){return uP.x/(uP.y-texture2D(tD,min(u,uE)*uS).r);} // metres in front of the eye
       vec3 at(vec2 u){u=(floor(u/uPx)+.5)*uPx;float z=zAt(u);return vec3((u*2.-1.)*uP.zw*z,-z);}
       void main(){vec3 p=at(vUv);float z=-p.z;if(z>240.){gl_FragColor=vec4(1.,min(z,2000.),0.,1.);return;}
         vec3 a=at(vUv+vec2(uPx.x,0.))-p,b=p-at(vUv-vec2(uPx.x,0.)),c=at(vUv+vec2(0.,uPx.y))-p,d=p-at(vUv-vec2(0.,uPx.y));vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
@@ -65,8 +66,9 @@ export class Post {
     this.copy = mat({ t: { value: null }, toneMappingExposure: { value: 1 } }, `uniform sampler2D t;varying vec2 vUv;
       #include <tonemapping_pars_fragment>
       void main(){gl_FragColor=linearToOutputTexel(vec4(ACESFilmicToneMapping(texture2D(t,vUv).rgb),1.));}`);
-    this.fin = mat({ tAO: { value: null }, uAO: { value: 0 }, uPx: { value: new THREE.Vector2() }, uWet: { value: 0 }, uWetC: { value: new THREE.Vector4() }, uAA: { value: 1 }, uSharp: { value: 0 }, t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() } }, `
-      uniform vec4 uHeat,uWetC;uniform sampler2D tAO;uniform float uAO,uWet,uAA,uSharp;uniform vec2 uPx;uniform sampler2D t,tGlow,tRays;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
+    this.fin = mat({ tAO: { value: null }, uAO: { value: 0 }, uPx: { value: new THREE.Vector2() }, uWet: { value: 0 }, uWetC: { value: new THREE.Vector4() }, uAA: { value: 1 }, uSharp: { value: 0 }, t: { value: null }, tGlow: { value: null }, tRays: { value: null }, uGlow: { value: 0.1 }, uRays: { value: 0 }, uBlur: { value: 0 }, uCA: { value: 0.1 }, uVig: { value: 0.25 }, uSat: { value: 1 }, uFlash: { value: 0 }, uTint: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 }, toneMappingExposure: { value: 1 }, uT: { value: 0 }, uHeat: { value: new THREE.Vector4() }, uS: { value: this.part }, uE: { value: this.edge } }, `
+      uniform vec4 uHeat,uWetC;uniform sampler2D tAO;uniform float uAO,uWet,uAA,uSharp;uniform vec2 uPx,uS,uE;uniform sampler2D t,tGlow,tRays;uniform float uGlow,uRays,uBlur,uCA,uVig,uSat,uFlash,uTint,uAspect,uT;uniform vec2 uFocus;varying vec2 vUv;
+      vec4 tx(vec2 u){return texture2D(t,clamp(u,vec2(0.),uE)*uS);} // (the picture may fill only part of its buffer: see ease())
       #include <tonemapping_pars_fragment>
       float hsh(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
       float vno(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y);}
@@ -89,18 +91,18 @@ export class Post {
         float amt=uBlur*.115*smoothstep(.16,.95,r)*keep;vec2 f=d*uCA*.016*smoothstep(.25,1.,r);vec3 c;
         #if TAPS > 1
         // (inside a quarter of the height from the centre f is nothing, so one look does for all three colours)
-        if(amt>.0006&&r<=.25){c=vec3(0.);for(int i=0;i<TAPS;i++)c+=min(texture2D(t,at-d*amt*(float(i)+j)/float(TAPS)).rgb,vec3(12.));c/=float(TAPS);}
-        else if(amt>.0006){c=vec3(0.);for(int i=0;i<TAPS;i++){float k=(float(i)+j)/float(TAPS);vec2 uv=at-d*amt*k;c+=min(vec3(texture2D(t,uv-f).r,texture2D(t,uv).g,texture2D(t,uv+f).b),vec3(12.));}c/=float(TAPS);}
-        else if(r<=.25)c=texture2D(t,at).rgb;
-        else c=vec3(texture2D(t,at-f).r,texture2D(t,at).g,texture2D(t,at+f).b);
+        if(amt>.0006&&r<=.25){c=vec3(0.);for(int i=0;i<TAPS;i++)c+=min(tx(at-d*amt*(float(i)+j)/float(TAPS)).rgb,vec3(12.));c/=float(TAPS);}
+        else if(amt>.0006){c=vec3(0.);for(int i=0;i<TAPS;i++){float k=(float(i)+j)/float(TAPS);vec2 uv=at-d*amt*k;c+=min(vec3(tx(uv-f).r,tx(uv).g,tx(uv+f).b),vec3(12.));}c/=float(TAPS);}
+        else if(r<=.25)c=tx(at).rgb;
+        else c=vec3(tx(at-f).r,tx(at).g,tx(at+f).b);
         #else
-        c=texture2D(t,vUv).rgb;
+        c=tx(vUv).rgb;
         #endif
         // thin bright lines, far rails above all, crawl from one frame to the next. Where neighbours differ sharply the
         // spot is averaged along the edge, weighing each by how dark it is, so one hot pixel cannot sparkle.
-        if(uAA>.5&&amt<.004){vec3 n1=texture2D(t,at+uPx*vec2(-1.,-1.)).rgb,n2=texture2D(t,at+uPx*vec2(1.,-1.)).rgb,n3=texture2D(t,at+uPx*vec2(-1.,1.)).rgb,n4=texture2D(t,at+uPx).rgb;const vec3 W=vec3(.3,.59,.11);
+        if(uAA>.5&&amt<.004){vec3 n1=tx(at+uPx*vec2(-1.,-1.)).rgb,n2=tx(at+uPx*vec2(1.,-1.)).rgb,n3=tx(at+uPx*vec2(-1.,1.)).rgb,n4=tx(at+uPx).rgb;const vec3 W=vec3(.3,.59,.11);
           float l1=dot(n1,W),l2=dot(n2,W),l3=dot(n3,W),l4=dot(n4,W),l0=dot(c,W);l1/=1.+l1;l2/=1.+l2;l3/=1.+l3;l4/=1.+l4;l0/=1.+l0;float lo=min(l0,min(min(l1,l2),min(l3,l4))),hi=max(l0,max(max(l1,l2),max(l3,l4)));
-          if(hi-lo>max(.045,hi*.11)){vec2 g=vec2((l3+l4)-(l1+l2),(l1+l3)-(l2+l4));g=clamp(g/(min(abs(g.x),abs(g.y))+max((l1+l2+l3+l4)*.03,.008)),-4.,4.)*uPx;vec3 a1=texture2D(t,at+g*.17).rgb,a2=texture2D(t,at-g*.17).rgb,b1=texture2D(t,at+g*.5).rgb,b2=texture2D(t,at-g*.5).rgb;
+          if(hi-lo>max(.045,hi*.11)){vec2 g=vec2((l3+l4)-(l1+l2),(l1+l3)-(l2+l4));g=clamp(g/(min(abs(g.x),abs(g.y))+max((l1+l2+l3+l4)*.03,.008)),-4.,4.)*uPx;vec3 a1=tx(at+g*.17).rgb,a2=tx(at-g*.17).rgb,b1=tx(at+g*.5).rgb,b2=tx(at-g*.5).rgb;
             float w1=1./(1.+dot(a1,W)),w2=1./(1.+dot(a2,W)),w3=1./(1.+dot(b1,W)),w4=1./(1.+dot(b2,W));vec3 A=(a1*w1+a2*w2)/(w1+w2),B=(a1*w1+a2*w2+b1*w3+b2*w4)/(w1+w2+w3+w4);float lb=dot(B,W);lb/=1.+lb;c=mix(c,lb<lo||lb>hi?A:B,smoothstep(.004,.002,amt));}
           else if(uSharp>.01)c*=1.+clamp((l0-(l1+l2+l3+l4)*.25)*uSharp/max(l0,.06),-.25,.25);} // drawn at less than the screen's own sharpness: fine detail is lifted to make up for it (edges are left to the lines above)
         #if RAYS > 0
@@ -126,12 +128,15 @@ export class Post {
   }
   size() {
     const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? 8.3 : BUDGET[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
-    this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.w = a; this.h = b; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1.5, (Math.min(devicePixelRatio || 1, 2) / this.ratio - 1) * 2));
+    this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); let a = this.gl.domElement.width, b = this.gl.domElement.height; this.rt.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.w = a; this.h = b;
     if (this.q < 2) { a >>= 1; b >>= 1; } this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
+  // Draw the picture into part of its buffer: fewer pixels at once, with nothing to rebuild and no hitch. The last pass
+  // stretches it back over the screen and lifts the fine detail to make up for it.
+  ease(k) { this.s = k; const w = this.rt.width, h = this.rt.height, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k)), v = this.rt; v.viewport.set(0, 0, a, b); v.scissor.set(0, 0, a, b); v.scissorTest = a < w || b < h; this.part.set(a / w, b / h); this.edge.set(1 - 0.5 / a, 1 - 0.5 / b); this.fin.uniforms.uPx.value.set(1 / a, 1 / b); this.sw = a; this.sh = b; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1.5, (Math.min(devicePixelRatio || 1, 2) / (this.ratio * k) - 1) * 2)); }
   setScene(scene) { this.scene = scene; }
-  reset() { this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
+  reset() { this.s = this.top = 1; this.late = this.calm = this.held = this.rest = 0; this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; this.build(); this.onTier(q); }
   // The player's Graphics preset. 'auto' starts from what suits the device (high on a computer, medium on a phone) and
   // adapts; a chosen level (3 ultra: high at the screen's own sharpness, 2 high, 1 medium, 0 low) is kept and never changes by itself. Worlds are built for a level
@@ -189,17 +194,17 @@ export class Post {
   pass(m, to) { this.quad.material = m; this.gl.setRenderTarget(to); if (to) this.drop('FRAMEBUFFER', 'COLOR_ATTACHMENT0'); this.quad.render(this.gl); }
   // world: the active World; lens: CameraDirector.lens; inset: { cam, rect: [x, y, w, h] in CSS px from the top-left } or null
   render(world, lens, expo, inset) {
-    const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear; (this.view ||= []).splice(0, 3, world, lens, expo);
+    const gl = this.gl, u = this.fin.uniforms, lv = this.lv, n = lv.length, cam = this.cam, auto = gl.autoClear; (this.view ||= []).splice(0, 3, world, lens, expo); this.ease(this.sharp ? 1 : this.s); world.pxK = this.s;
     // One shadow pass, shared by the mirrors and the main view. On a phone it is made every second frame: there the ships' own
     // shadows are drawn another way (main.js), so nothing in it moves.
     gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || (world.frame & 1) === 1); // (not in the frames that redraw a sea's mirror)
     world.scene.matrixWorldAutoUpdate = false; world.scene.updateMatrixWorld(); // where everything is: once for the frame, not again for every mirror and shadow
     world.prerender(gl, cam); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); if (this.rt.samples > 0) this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
     const pp = cam.projectionMatrix.elements, ao = this.aoA && !world.veiled ? 1 : 0; if (ao) { // depth d in 0..1 back to metres: z = a / (b - d)
-      const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.w, 1 / this.h); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = ao * 0.85; u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
+      const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.sw, 1 / this.sh); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = ao * 0.85; u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
     // glow
     const px = this.texel, src = (m, b) => { m.uniforms.t.value = b.texture; px.set(1 / b.width, 1 / b.height); };
-    src(this.first, this.rt); this.pass(this.first, lv[0][0]);
+    src(this.first, this.rt); px.set(1 / this.sw, 1 / this.sh); this.pass(this.first, lv[0][0]);
     for (let i = 1; i < n; i++) { src(this.down, lv[i - 1][0]); this.pass(this.down, lv[i][0]); }
     let low = lv[n - 1][0]; for (let i = n - 2; i >= 0; i--) { src(this.up, low); this.up.uniforms.tSame.value = lv[i][0].texture; this.pass(this.up, lv[i][1]); low = lv[i][1]; }
     // shafts, when the sun is in or near the picture
@@ -220,14 +225,26 @@ export class Post {
   // used up it drops a tier. A display or battery saver that holds the page at 30 frames a second looks just like a
   // slow graphics card, so if fewer pixels do not help, the sharpness is given back and left alone.
   watch(raw) {
-    if (!this.auto || document.hidden || raw > 0.2 || this.capped) return; if (this.wait > 0) { this.wait -= raw; return; }
+    if (!this.auto || document.hidden || raw > 0.2 || this.capped) return; if (this.steady(raw)) return; if (this.wait > 0) { this.wait -= raw; return; }
     this.sum += raw; if (++this.n < 40) return; const ms = (this.sum / this.n) * 1000; this.sum = this.n = 0;
     if (ms < 19) { this.slow1 = 0; this.tries = 0; this.last = 0; if (ms < 17.4 && this.k < 1 && ++this.good > 14 && !this.upOnce) { this.upOnce = true; this.good = 0; this.k = Math.min(1, this.k + 0.14); this.size(); this.wait = 0.4; } return; }
     this.good = 0; if (++this.slow1 < (ms > 24 ? 1 : 2)) return; this.slow1 = 0;
     if (this.own() < 16) { this.wait = 8; this.last = 0; return; } // the picture is quick enough: something else holds the rate down, and a plainer picture would not help
-    if (Math.abs(ms - 33.4) < 1.2 && this.last && Math.abs(ms - this.last) < 1.2 && ++this.tries >= 2) { this.capped = true; this.k = 1; this.size(); return; }
+    if (Math.abs(ms - 33.4) < 1.2 && this.last && Math.abs(ms - this.last) < 1.2 && ++this.tries >= 2) { this.capped = true; this.k = 1; this.s = this.top = 1; this.size(); return; }
     this.last = ms; this.wait = 0.5;
     if (this.k > 0.72) { this.k = Math.max(0.7, this.k * Math.max(0.78, Math.sqrt(16 / ms))); this.size(); } else if (this.q > 0) { this.lowered = true; this.k = 0.86; this.setTier(this.q - 1); } else if (this.k > 0.56) { this.k = 0.55; this.size(); }
+  }
+  // The quick half of Auto. A heavy moment (a pack of ships in their ultimate forms, a storm) is met within a few frames by
+  // drawing the picture a little smaller, down to 0.72 of its width, and sharpness comes back as soon as there is time
+  // for it. Only what stays slow at that size is left to the slow half above, which changes the level for good.
+  // True while this half is dealing with it.
+  steady(raw) {
+    if (this.rest > 0) { this.rest -= raw; if (this.rest > 0) return this.s < 1; }
+    const slow = raw > 0.0195; this.late = this.late * 0.86 + (slow ? 0.14 : 0); this.calm = slow ? Math.max(0, this.calm - 12) : this.calm + 1;
+    if (this.late > 0.42 && this.s > 0.72) { if (this.since < 90) this.top = Math.max(0.72, this.s - 0.05); this.s = Math.max(0.72, this.s * 0.9); this.late = 0.1; this.calm = 0; this.rest = 0.12; this.since = 999; this.sum = this.n = 0; return true; }
+    if (this.s <= 0.721 && this.late > 0.42) { if (this.own() < 14) { this.s = 1; this.top = 1; this.rest = 10; this.late = 0; if (++this.held > 1) this.capped = true; return true; } return false; } // (quick to draw, yet slow to come: something else is holding the frames back)
+    this.since = (this.since ?? 999) + 1; if (this.calm > 80 && this.s < this.top) { this.s = Math.min(this.top, this.s + 0.045); this.calm = 45; this.since = 0; } if (this.calm > 900) { this.top = Math.min(1, this.top + 0.05); this.calm = 80; }
+    return this.s < 1 && this.late > 0.1;
   }
   slow1 = 0;
   // How long the picture on screen really takes to draw, in milliseconds: drawn twice more and waited for, the better of the two. A battery saver

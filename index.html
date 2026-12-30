@@ -26,9 +26,15 @@
 <link rel="modulepreload" href="js/career.js">
 <link rel="modulepreload" href="js/cinema.js">
 <link rel="modulepreload" href="js/courses.js">
+<link rel="modulepreload" href="js/faces.js">
+<link rel="modulepreload" href="js/forms.js">
+<link rel="modulepreload" href="js/formhull.js">
+<link rel="modulepreload" href="js/front.js">
 <link rel="modulepreload" href="js/fx.js">
 <link rel="modulepreload" href="js/ghost.js">
 <link rel="modulepreload" href="js/net.js">
+<link rel="modulepreload" href="js/shapes.js">
+<link rel="modulepreload" href="js/story.js">
 <link rel="modulepreload" href="js/physics.js">
 <link rel="modulepreload" href="js/post.js">
 <link rel="modulepreload" href="js/ships.js">
@@ -42,6 +48,7 @@
 <link rel="modulepreload" href="js/world/events.js">
 <link rel="modulepreload" href="js/world/kit.js">
 <link rel="modulepreload" href="js/world/looks.js">
+<link rel="modulepreload" href="js/world/weather.js">
 <link rel="modulepreload" href="js/world/trackmesh.js">
 <link rel="modulepreload" href="js/world/world.js">
 </head>
@@ -56,7 +63,7 @@
   <button id="fresh" class="ghost" hidden>New version ready. Load it</button>
   <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><p id="cBest"></p></section>
   <nav id="picks" aria-label="Set up the race">
-    <button data-open="career"><b>Career</b><span id="vCareer"></span></button>
+    <button data-open="career"><b>Story</b><span id="vCareer"></span></button>
     <button data-open="track"><b>Track</b><span id="vTrack"></span></button>
     <button data-open="ship"><b>Ship</b><span id="vShip"></span></button>
     <button data-open="race"><b>Rules</b><span id="vRace"></span></button>
@@ -66,15 +73,25 @@
     <header><h2 id="pTitle"></h2><button id="pDone" class="big">Done</button></header>
     <section id="pane-track" hidden><p id="tInfo"></p><h3 id="rtL">Routes</h3><div id="routes" class="rack" role="group" aria-labelledby="rtL"></div><h3 id="wdL">Single worlds</h3><div id="worlds" class="rack" role="group" aria-labelledby="wdL"></div></section>
     <section id="pane-career" hidden>
+      <div class="seg" id="careerSeg" role="group" aria-label="Story or cups"></div>
+      <div id="storyBox">
+        <div id="chapters" role="group" aria-label="Chapters"></div>
+        <p id="chLine"></p>
+        <div id="missions" role="group" aria-label="Missions"></div>
+        <div class="row"><p id="mBrief"></p><button id="misGo" class="big">Fly mission</button></div>
+      </div>
+      <div id="cupBox">
       <p id="mCount"></p>
       <div id="cups" role="group" aria-label="Cups"></div>
       <ol id="cupTracks"></ol>
       <p id="cupNote"></p>
       <div class="row"><button id="cupGo" class="big">Start cup</button><button id="cupNew" class="ghost">Start over</button></div>
+      </div>
     </section>
     <section id="pane-ship" hidden>
       <div id="shipHead"><b id="shipName"></b><span id="shipNote"></span></div>
       <div id="ships" role="group" aria-label="Ship"></div>
+      <button id="formBtn" type="button"><i></i><span></span><em>See it</em></button>
       <div id="colors" role="group" aria-label="Ship colour"></div>
       <div class="opt"><h3>Paint</h3><div class="seg" id="skins" role="group" aria-label="Paint"></div><p id="skinNote" role="status"></p></div>
       <div id="stats"></div>
@@ -97,7 +114,7 @@
 <div id="hud" hidden>
   <div id="rank"><b>1</b><span>of 6</span></div>
   <ol id="board"></ol>
-  <div id="lap"><div class="plate"><b>Lap 1 of 3</b><span id="clock">0:00.00</span></div><div id="prog"><i></i></div><div id="split"><b id="splitB"></b><span id="splitT"></span></div><div id="route"></div></div>
+  <div id="lap"><div class="plate"><b>Lap 1 of 3</b><span id="clock">0:00.00</span></div><div id="prog"><i></i></div><div id="split"><b id="splitB"></b><span id="splitT"></span></div><div id="route"></div><div id="goal" hidden></div></div>
   <div id="rear" hidden><span>Behind you</span></div>
   <div id="tools"><button id="camBtn" aria-label="Change camera"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM15 11l6-4v10l-6-4z" fill="currentColor"/></svg></button><button id="menu" aria-label="Race menu"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor"/></svg></button></div>
   <canvas id="map" width="320" height="320"></canvas>
@@ -106,7 +123,9 @@
     <b>0</b><span>km/h</span>
   </div>
   <div id="drift"><i></i><i></i><i></i></div>
+  <button id="ult" type="button" aria-label="Ultimate form" hidden><i></i><kbd>F</kbd></button>
   <div id="item"><svg viewBox="0 0 48 48"></svg><p></p></div>
+  <div id="radio" role="status"><i id="raPic"></i><p><b id="raName"></b><span id="raText"></span></p></div>
   <div id="msg" role="status"></div>
   <div id="count"></div>
   <div id="touch"><div id="stick"><i></i></div><button id="tDrift">Drift</button><button id="tItem"><svg viewBox="0 0 48 48"></svg><span>Use</span></button><button id="tBrake">Brake</button></div>
@@ -116,6 +135,8 @@
 <div id="film" aria-hidden="true"><i></i><i></i></div>
 <button id="card"><span id="cardPlace"></span><b id="cardName"></b><span id="cardLaps"></span><small id="cardSkip">Tap or press Space to skip</small></button>
 <div id="filmBar"><b id="filmTag">Replay</b><label id="lensL">Lens <input id="lensR" type="range" min="14" max="90" value="44"></label><div class="seg" id="looks" role="group" aria-label="Look"></div><button id="snap" class="big">Save photo</button><button id="filmPhoto" class="ghost">Photo mode</button><button id="filmX" class="ghost">Close</button></div>
+
+<div id="scene" hidden><div id="scBox"><div id="scPic"></div><div id="scTalk"><h2 id="scName"></h2><p id="scText"></p><div class="row"><button id="scNext" class="big" type="button">Next</button><button id="scSkip" class="ghost" type="button">Skip</button></div></div></div></div>
 
 <div id="sheet" class="over" hidden><div><h2 id="rTitle">Results</h2><p id="rSub"></p><ul id="rNews" hidden></ul><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Main menu</button></div></div></div>
 <div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="set2" class="ghost">Settings</button><button id="photo" class="ghost">Photo mode</button><button id="leave" class="ghost">Leave race</button></div></div></div>
@@ -134,13 +155,16 @@
   <h2>How to fly</h2>
   <table><tbody>
     <tr><th>Steer</th><td>Left and Right, or A and D</td></tr><tr><th>Thrust</th><td>Up or W. Press it in the last second of the countdown for a rocket start</td></tr><tr><th>Brake</th><td>Down or S. In the air it dives you back to the deck</td></tr>
-    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Camera</th><td>V changes the view. Drag on the picture (mouse or finger) to look around, hold C to look back</td></tr><tr><th>Photo mode</th><td>From the race menu or a replay. Drag to look round, scroll or pinch to move</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
+    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more</td></tr><tr><th>Ultimate</th><td>F or E, when the ring beside the speed is full</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Camera</th><td>V changes the view. Drag on the picture (mouse or finger) to look around, hold C to look back</td></tr><tr><th>Photo mode</th><td>From the race menu or a replay. Drag to look round, scroll or pinch to move</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
   <h3>Physics worth knowing</h3>
   <p>Your ship has weight. Brake into a bend and the nose digs in and turns harder; ask for too much and it slides. Heavy ships shove light ones, and a tap on the tail turns a rival round. Banked bends and half-pipe walls give you grip: carry speed through them. Skim the deck beside a small moon and its gravity slings you faster, but that side has no rail. Tuck in behind a ship to ride its wake. Land with the nose straight for a small kick. Violet rifts open and close on a timer and skip part of the lap.</p>
   <h3>Open space and light speed</h3>
   <p>Where the deck ends you are in free flight: follow the line of light, fly through the rings for a boost, dodge the asteroids. Shift does a barrel roll to the side. On a route, each circuit ends at a gate that takes you to the next world at light speed.</p>
-  <h3>Career, medals and ghosts</h3>
-  <p>A cup is a run of races against the same five rivals. Finish it in the top three to win a ship and open the next cup. Every track has a bronze, a silver and a gold lap time; medals earn new paint. Choose Time trial under Rules to fly alone, with your best lap beside you as a ghost.</p>
+  <h3>Story, cups and medals</h3>
+  <p>Story is the Long Race: 29 missions from Earth to the edge of space. Beat a boss to win its ship and its ultimate form. A cup is a run of races against the same five rivals. Finish it in the top three to win a ship and open the next cup. Every track has a bronze, a silver and a gold lap time; medals earn new paint. Choose Time trial under Rules to fly alone, with your best lap beside you as a ghost.</p>
+  <h3>Ultimate forms</h3>
+  <p>Drift, draft and pass to fill the ring. When it is full your ship can open into its ultimate form for a few seconds. Every ship has its own. Time trials are flown without it, and a lap flown partly in a form wins no medal.</p>
+  <ul id="formList"></ul>
   <h3>Items</h3><ul id="itemList"></ul>
   <div class="row"><button id="helpX" class="big">Got it</button></div>
 </div></div>

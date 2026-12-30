@@ -12,12 +12,17 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
 - Controls: arrow keys or WASD, Shift to drift, Space to use an item, V to change the camera, C to look back,
   drag on the picture to look around.
   "How to fly" in the game has the rest. On a phone, use the on-screen controls.
-- Career: six cups, each a run of races against the same five rivals. Finish one in the top three to win a ship and open
+- Story: the Long Race, 29 missions in six chapters from Earth to the edge of space. Races, escapes, chases, runs against
+  the clock and eight bosses. Beating a boss wins its ship and its ultimate form. Scenes and radio calls can be skipped.
+- Ultimate forms: every ship has one. Drift, draft and pass to fill the ring beside your speed, then press F (or tap the ring).
+  Time trials are flown without them, and a lap flown partly in a form wins no medal.
+- Weather comes and goes during a race: rain, storms, dust, snow, meteors, an eclipse. It never changes how a ship handles.
+- Cups (in the Story panel): six cups, each a run of races against the same five rivals. Finish one in the top three to win a ship and open
   the next. Three ships are there from the start.
 - Every track has a bronze, a silver and a gold lap time. Medals earn new paint: matt, chrome, aurora.
 - Time trial (under Rules) is you against the clock, with your best lap beside you as a ghost. Progress, lap times and
   ghosts are kept in your own browser.
-- The menu shows your ship, the track and Start. Career, Track, Ship and Rules each open a panel of their own; Friends is at
+- The menu shows your ship, the track and Start. Story, Track, Ship and Rules each open a panel of their own; Friends is at
   the top. Everything else is in Settings, which is also in the race menu: graphics, sound, full screen, camera view and Motion
   (Reduced turns off shake, blur and most of the lens movement).
 - Graphics has five presets: Auto, Low, Medium, High and Ultra. Auto tests the device once, picks a level to suit and

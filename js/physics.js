@@ -7,6 +7,7 @@
 // Fixed step, no randomness, no clocks: the same inputs always give the same result.
 import { clamp, lerp, mod } from './util.js';
 import { FLY_H } from './track.js';
+import { FORMS, GAIN } from './forms.js';
 
 export const HOVER = 1.1; // ride height
 export const WARP = 1.3; // seconds inside a wormhole
@@ -55,6 +56,7 @@ export const newShip = (kind = 0) => ({
   sec: 0, gate: Infinity, hyp: 0, // sector, race distance of its light-speed gate, seconds of light speed left
   boost: 0, over: 0, shield: 0, spin: 0, dil: 0, inv: 0, got: 0, scr: 0, bumpT: 0, rollCd: 0, // timers (seconds)
   charge: 0, drift: 0, draft: 0, air: 0, fall: 0, warp: 0, wa: 0, wb: 0, roll: 0, dk: false,
+  ult: 0, ug: 1, ul: 0, uk: 0, // ultimate form: the meter (1 is full), how fast it fills (0: not for this ship), seconds left of the form, ships passed in it
   item: null, safe: 0, sling: 0, top: 1, lift: 1, ground: true, fly: false, falls: 0,
 });
 const TIMERS = ['boost', 'shield', 'spin', 'dil', 'inv', 'got', 'scr', 'bumpT', 'rollCd'];
@@ -69,10 +71,18 @@ export const riftOpen = (q, t) => mod(t, 7) < 4.2;
 const crossed = (a, b, s, L) => Math.floor((b - s) / L) > Math.floor((a - s) / L);
 const near = (d, s, L) => mod(d - s + L / 2, L) - L / 2; // signed distance along the loop
 
+// The ultimate form in use, if any; filling the meter; and letting go of it.
+export const form = (p) => (p.ul > 0 ? FORMS[p.kind] : null);
+export function gain(p, v, cb) { if (p.ul > 0 || p.ult >= 1 || !p.ug) return; p.ult = Math.min(1, p.ult + v * p.ug); if (p.ult >= 1) cb?.('ready'); }
+export function transform(p, cb) {
+  if (p.ult < 1 || p.ul > 0 || p.warp > 0 || p.fall > 0 || p.hyp > 0) return false;
+  p.ult = 0; p.uk = 0; p.ul = FORMS[p.kind].time; p.spin = 0; p.dil = 0; if (p.vs < 90) p.vs = Math.max(p.vs, 60); cb('ultra'); return true;
+}
 export function hit(p, cb) {
+  { const U = form(p); if (U && (U.tank || U.ghost || p.ul > U.time - 1.2)) { if (p.bumpT <= 0) { p.bumpT = 0.6; cb('block'); } return false; } }
   if (p.inv > 0 || p.warp > 0 || p.fall > 0 || p.hyp > 0) return false;
   if (p.shield > 0) { p.shield = 0; p.inv = 0.8; cb('block'); return false; }
-  p.spin = 1.05; p.inv = 2.6; p.vs *= 0.42; p.vx *= 0.3; p.boost = 0; p.over = 0; p.drift = 0; p.charge = 0; cb('spin'); return true;
+  p.spin = 1.05; p.inv = 2.6; p.vs *= 0.42; p.vx *= 0.3; p.boost = 0; p.over = 0; p.drift = 0; p.charge = 0; gain(p, GAIN.hit, cb); cb('spin'); return true;
 }
 // A wormhole or rift carries the ship `len` metres on, but never through a light-speed gate.
 export function enterWarp(p, len, cb) {
@@ -107,6 +117,8 @@ export function step(p, inp, dt, T, t, cb) {
   const K = SHIPS[p.kind];
   for (const k of TIMERS) if (p[k] > 0) p[k] = Math.max(0, p[k] - dt);
   if (p.hyp > 0) { p.hyp -= dt; p.pit *= 0.97; p.rol *= 0.97; if (p.hyp <= 0) arrive(p, T, cb); return; } // in transit: nothing else happens
+  if (p.ul > 0) { const w = FORMS[p.kind].wave, was = p.ul; p.ul = Math.max(0, p.ul - dt); if (w && p.ul > 0 && Math.ceil((was - 0.4) / w) > Math.ceil((p.ul - 0.4) / w)) cb('wave'); if (!p.ul) cb('ultoff'); } else gain(p, GAIN.time * dt, cb);
+  const U = form(p); if (U?.burn) p.boost = Math.max(p.boost, 0.15);
   if (p.dil > 0) dt *= 0.55;
   const lp = T.loops[p.sec], F = lp.phys, L = lp.L, d0 = p.d;
   if (p.warp > 0) {
@@ -138,7 +150,7 @@ export function step(p, inp, dt, T, t, cb) {
     if (inp.drift && !p.drift && g && Math.abs(st) > 0.25 && vF > 55 && p.spin <= 0) { p.drift = Math.sign(st); p.charge = 0; cb('drift', p.drift); }
     if (p.drift && (!inp.drift || vF < 42 || p.spin > 0)) {
       const tier = p.charge > 1.9 ? 3 : p.charge > 1.15 ? 2 : p.charge > 0.5 ? 1 : 0;
-      if (tier && p.spin <= 0) { addBoost(p, [0, 0.5, 0.9, 1.4][tier] * K.boost); cb('turbo', tier); }
+      if (tier && p.spin <= 0) { addBoost(p, [0, 0.5, 0.9, 1.4][tier] * K.boost); gain(p, GAIN.turbo[tier], cb); cb('turbo', tier); }
       p.drift = 0; p.charge = 0;
     }
     if (p.drift && g) p.charge = Math.min(2.4, p.charge + dt * (DR.base + Math.abs(vL) / 26));
@@ -147,7 +159,7 @@ export function step(p, inp, dt, T, t, cb) {
   // how fast the surface under the ship turns, and how far the ship is from the centre of the bend
   const xh = o.cs > 1e-6 ? Math.sin(th) / o.cs : p.x, sdot = p.vs / Math.max(0.55, 1 - xh * o.kh), om = (o.kh * Math.cos(th) + o.kv * Math.sin(th)) * sdot;
   const load = g ? clamp(1 - p.ax * 0.0021, 0.92, 1.16) : 1; // weight on the nose: lift off or brake into a bend and it turns in harder
-  const turn = turnRate(K, vF) * load * (g ? 1 : fly ? 0.9 : 0.6) * (p.drift ? DR.turn : 1);
+  const turn = turnRate(K, vF) * load * (g ? 1 : fly ? 0.9 : 0.6) * (p.drift ? DR.turn : 1) * (U ? U.turn : 1);
   const follow = fly ? 0.8 : ASSIST; // in free flight the nose follows the flight path more
   p.yr += (p.steer * turn + p.drift * DR.swing - p.psi * (Math.abs(st) < 0.1 ? 4 : p.drift ? DR.hold : HOLD) - p.yr) * Math.min(1, (dt * YAW) / Math.sqrt(K.mass));
   p.psi += (p.yr - om * (1 - follow)) * dt;
@@ -155,13 +167,14 @@ export function step(p, inp, dt, T, t, cb) {
 
   // ---- engine
   if (p.over > 0) p.over = Math.max(0, p.over - dt * 0.5);
-  const bo = p.boost > 0, top = K.top * F.top * p.top * (bo ? 1.34 + 0.1 * p.over : 1) * (1 + 0.09 * p.draft), A = K.acc * (bo ? 2.5 : 1) * (g || fly ? 1 : 0.7);
+  const bo = p.boost > 0, top = K.top * F.top * p.top * (bo ? 1.34 + 0.1 * p.over : 1) * (1 + 0.09 * p.draft) * (U ? U.top * (1 + (U.feed || 0) * p.uk) : 1), A = K.acc * (bo ? 2.5 : 1) * (U ? U.acc : 1) * (g || fly ? 1 : 0.7);
   p.thr += ((inp.gas ? 1 : 0) - p.thr) * Math.min(1, dt * (inp.gas ? 9 : 7)); // the engine spools up and down
   let a = p.spin > 0 ? -vF * 0.5 : p.thr * A * (1 - (vF * vF) / (top * top)) - (1 - p.thr) * vF * 0.3;
   if (inp.brake && (g || fly) && vF > 0) a -= 75;
   p.ax += (clamp(a, -110, 110) - p.ax) * Math.min(1, dt * 12);
   // ---- grip: the ship's sideways speed is pulled back to its nose, up to what traction allows
   let gr = K.grip * F.grip * (p.drift ? DR.grip : 1) * (g || fly ? 1 : 0.12) * (fly ? 0.6 : 1), lat = K.lat * F.grip * (p.drift ? DR.lat : 1) * trac * (inp.brake && g ? 0.9 : 1); // hard braking uses up some of the grip
+  if (U) { gr *= Math.sqrt(U.grip); lat *= U.grip; }
   for (const zn of lp.hazards) if (zn.t === 'ice' && g) { const q = near(s0, zn.s, L); if (q > 0 && q < zn.len && Math.abs(p.x - zn.x) < zn.hw) { gr *= 0.25; lat *= 0.4; } }
   const sl = (vL * gr) / lat; p.slide = g ? clamp(Math.abs(sl) - 1.8, 0, 2) : 0; // past the peak: sliding, and scrubbing speed off
   vL -= gripAt(sl) * lat * dt; if (!p.drift) a -= p.slide * 9; vF += a * dt;
@@ -176,7 +189,7 @@ export function step(p, inp, dt, T, t, cb) {
   for (const q of lp.wells) {
     const k = Math.abs(near(s0, q.s, L)) / (q.len / 2); if (k >= 1) continue;
     const f = (1 - k * k) * (1 - k * k); p.vx += q.side * q.str * f * dt * 0.62;
-    const c = clamp((q.side * p.x) / o.w, 0, 1); if (c > 0.15) { p.vs += 72 * c * f * dt; p.sling = c * f; }
+    const c = clamp((q.side * p.x) / o.w, 0, 1); if (c > 0.15) { p.vs += 72 * c * f * dt; p.sling = c * f; gain(p, GAIN.sling * p.sling * dt, cb); }
   }
   if (F.pull) { const P = lp.P[o.i], R = lp.R[o.i], r = Math.hypot(P.x, P.y, P.z); p.vx += (-(P.x * R.x + P.y * R.y + P.z * R.z) / r) * F.pull * (g ? 1 : 0.5) * dt; }
   for (const zn of lp.hazards) {
@@ -199,10 +212,10 @@ export function step(p, inp, dt, T, t, cb) {
     if (Math.abs(p.x) > lim && (side > 0 ? o.rr : o.rl)) {
       const im = p.vx * side; p.x = side * lim; p.scr = 0.12;
       if (im > 0) { // glancing contact scrapes along the rail; only a square hit costs real speed
-        p.vx = -im * 0.14 * side; p.vs -= Math.min(p.vs * 0.2, im * 0.6); if (p.psi * side > 0) p.psi *= 0.55; p.yr -= side * Math.min(1.1, im * 0.035); p.rolV += side * Math.min(5, im * 0.16); // friction along the rail, and the nose is turned away from it
+        p.vx = -im * 0.14 * side; if (!U?.tank) p.vs -= Math.min(p.vs * 0.2, im * 0.6); if (p.psi * side > 0) p.psi *= 0.55; p.yr -= side * Math.min(1.1, im * 0.035); p.rolV += side * Math.min(5, im * 0.16); // friction along the rail, and the nose is turned away from it
         if (im > 6) cb('wall', im);
       }
-      p.vs *= 1 - 0.1 * dt;
+      if (!U?.tank) p.vs *= 1 - 0.1 * dt;
     }
   }
 
@@ -214,10 +227,11 @@ export function step(p, inp, dt, T, t, cb) {
     const m = onDeck ? 1 - clamp((z - 0.4) / 1.2, 0, 1) : 0; // how strongly the deck's pull and its curvature still act up here
     const curv = sdot * sdot * (o.kv * Math.cos(th) - o.kh * Math.sin(th)); // the deck curving up into the ship (or away from it)
     const pull = (F.G * (!g && inp.brake ? 2.6 : 1) + F.mag * m) * Math.cos(tilt) + lerp(clamp(curv * 0.2, -F.G / 2, F.G / 2), curv, m);
-    p.vh += (Gd * lift - pull - (lift > 0 ? 9 * p.vh : 0)) * dt; p.h += p.vh * dt;
+    const soar = U?.glide && !g && Math.abs(p.x) < o.w + 7 && !inp.brake; // Archangel: half its weight in the air, and wings that catch it over a gap or past an edge
+    p.vh += (Gd * lift - pull * (soar ? 0.5 : 1) - (lift > 0 ? 9 * p.vh : 0)) * dt; if (soar && p.h < HOVER + 1.6 && !onDeck) p.vh += ((HOVER + 1.8 - p.h) * 26 - p.vh * 7) * dt + F.G * 0.5 * dt; if (soar && Math.abs(p.x) > o.w) p.vx -= Math.sign(p.x) * 40 * dt; p.h += p.vh * dt;
     if (onDeck && p.h < 0.3) { if (p.vh < -7) { cb('bottom', -p.vh); p.pitV -= Math.min(3, -p.vh * 0.12); } p.h = 0.3; p.vh = Math.max(0, p.vh); }
     if (g) {
-      if (p.air > 0.35) { cb('land', p.air); p.pitV -= clamp(-p.vh * 0.1, 0.4, 2.2); const off = Math.abs(p.psi); if (off < 0.15 && p.spin <= 0) { addBoost(p, 0.35); cb('clean'); } else if (off > 0.25) p.vs *= 1 - Math.min(0.1, (off - 0.25) * 0.3); } // nose straight on touchdown: a small kick. Crooked: it scrubs speed
+      if (p.air > 0.35) { cb('land', p.air); p.pitV -= clamp(-p.vh * 0.1, 0.4, 2.2); const off = Math.abs(p.psi); if (off < 0.15 && p.spin <= 0) { addBoost(p, 0.35); gain(p, GAIN.clean, cb); cb('clean'); } else if (off > 0.25) p.vs *= 1 - Math.min(0.1, (off - 0.25) * 0.3); } // nose straight on touchdown: a small kick. Crooked: it scrubs speed
       p.air = 0; p.safe = p.d;
     } else { p.air += dt; if (p.h < -3) { p.fall = 0.85; p.drift = 0; p.boost = 0; cb('fall'); return; } }
   }
@@ -227,8 +241,8 @@ export function step(p, inp, dt, T, t, cb) {
   // ---- things on the deck
   const s1 = s0 + (p.d - d0);
   for (const q of lp.jumps) if (crossed(s0, s1, q.s, L) && p.h < HOVER + 1.5) { p.vh = q.vh; p.h = HOVER + 1.3; cb('jump'); }
-  if (p.h < HOVER + 2) for (const q of lp.pads) if (crossed(s0, s1, q.s, L) && Math.abs(p.x - q.x) < 5.5) { addBoost(p, 0.85 * K.boost); cb('pad'); }
-  for (const q of lp.rings) if (crossed(s0, s1, q.s, L) && Math.hypot(p.x - q.x, p.h - FLY_H) < 9) { addBoost(p, 0.9 * K.boost); cb('ring', q.i); }
+  if (p.h < HOVER + 2) for (const q of lp.pads) if (crossed(s0, s1, q.s, L) && Math.abs(p.x - q.x) < 5.5) { addBoost(p, 0.85 * K.boost); gain(p, GAIN.pad, cb); cb('pad'); }
+  for (const q of lp.rings) if (crossed(s0, s1, q.s, L) && Math.hypot(p.x - q.x, p.h - FLY_H) < 9) { addBoost(p, 0.9 * K.boost); gain(p, GAIN.ring, cb); cb('ring', q.i); }
   if (!p.item && p.got <= 0) for (let r = 0; r < lp.items.length; r++) if (crossed(s0, s1, lp.items[r].s, L)) { const xs = lp.items[r].xs; for (let c = 0; c < xs.length; c++) if (Math.abs(p.x - xs[c]) < 2.8 && p.h < 5) { p.got = 0.5; cb('crate', r * 8 + c); break; } }
   for (const q of lp.rifts) if (crossed(s0, s1, q.s, L) && Math.abs(p.x - q.x) < 4.6 && p.h < 7 && riftOpen(q, t)) enterWarp(p, q.jump, cb);
   // ---- the light-speed gate at the end of the sector
@@ -252,13 +266,15 @@ export function interact(p, mine, objs, others, dt, T, cb) {
     if (o.k === 'comet' && o.target === mine && Math.abs(q) < 5 && Math.abs(p.x - o.x) < 5) { o.dead = 1; hit(p, cb); }
   }
   if (p.warp > 0 || p.fall > 0) return;
-  const ma = SHIPS[p.kind].mass;
+  const heavy = (q) => SHIPS[q.kind].mass * (form(q)?.mass || 1), ma = heavy(p), U = form(p);
   for (const e of others) {
     const b = e.p; if (b === p || b.sec !== p.sec || b.warp > 0 || b.fall > 0 || b.hyp > 0) continue; const dq = b.d - p.d, dx = b.x - p.x, dh = b.h - p.h;
-    if (dq > 6 && dq < 50 && Math.abs(dx) < 3.6 && Math.abs(dh) < 5 && p.vs > 60) p.draft = Math.min(1, p.draft + dt * 3);
+    if (dq <= 0 && dq + (p.vs - b.vs) * dt > 0) { gain(p, GAIN.pass, cb); if (U?.feed && p.uk < 6) { p.uk++; p.ul = Math.min(U.time, p.ul + 0.5); cb('feed', p.uk); } } // past it, this very step
+    if (dq > 6 && dq < 50 && Math.abs(dx) < 3.6 && Math.abs(dh) < 5 && p.vs > 60) { p.draft = Math.min(1, p.draft + dt * 3); gain(p, GAIN.draft * dt, cb); }
     if (Math.abs(dq) >= HULL_L || Math.abs(dx) >= HULL_W || Math.abs(dh) >= 3) continue;
+    if (U?.ghost || form(b)?.ghost) continue;
     if (b.shield > 0 && p.shield <= 0) { hit(p, cb); continue; }
-    collide(p, b, ma, SHIPS[b.kind].mass, dq, dx, mine > e.id ? 1 : -1, e.own !== false, dt, cb);
+    collide(p, b, ma, heavy(b), dq, dx, mine > e.id ? 1 : -1, e.own !== false, dt, cb);
   }
 }
 const HULL_L = 5.8, HULL_W = 4.2; // two hulls touch within this distance, nose to tail and side to side
@@ -278,4 +294,9 @@ function collide(p, b, ma, mb, dq, dx, tie, own, dt, cb) {
     p.pitV += s * Math.min(1.5, J * 0.05);
   }
   if (J > 1.5 && p.bumpT <= 0) { p.bumpT = 0.4; cb('bump', J); }
+}
+// Citadel's shock wave, felt by ship p: thrown away from (d, x) and slowed, less with distance.
+export function shove(p, d, x, cb) {
+  const dq = p.d - d, dx = p.x - x, r = Math.hypot(dq * 0.6, dx); if (r > 26 || p.hyp > 0 || p.warp > 0 || p.fall > 0 || p.shield > 0 || form(p)?.tank) return; const k = 1 - r / 30;
+  p.vx += (Math.sign(dx) || 1) * 24 * k; p.vs *= 1 - 0.22 * k; p.yr += (Math.sign(dx) || 1) * 1.1 * k; p.rolV += (Math.sign(dx) || 1) * 5 * k; p.boost *= 0.4; p.drift = 0; p.charge = 0; cb('bump', 12 * k);
 }

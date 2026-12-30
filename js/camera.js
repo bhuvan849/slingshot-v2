@@ -26,7 +26,7 @@ export class CameraDirector {
   constructor(cam) {
     this.cam = cam; this.rear = new THREE.PerspectiveCamera(62, 3, 0.5, 16000); this.rear.layers.enable(1); this.view = 0;
     this.s = { x: 0, xv: 0, psi: 0, h: 1.1, up: new V(0, 1, 0), q: new THREE.Quaternion(), fov: 60, air: 0, drift: 0, fly: 0, steer: 0, back: 10, vs: 0, roll: 0, bend: 0, vk: VIEWS[0], vb: 9.4, vu: 2.9, va: 2.7, vf: 62 };
-    this.snap = true; this.kick = 0; this.trauma = 0; this.dip = 0; this.burn = 0; this.whip = 0; this.orbit = 0; this.orbitDir = 1; this.reveal = 0; this.hitT = 0; this.orb = 0.6; this.lobbyA = 0; this.punch = 0; this.shove = 0;
+    this.snap = true; this.kick = 0; this.trauma = 0; this.dip = 0; this.burn = 0; this.whip = 0; this.orbit = 0; this.orbitDir = 1; this.reveal = 0; this.hitT = 0; this.orb = 0.6; this.lobbyA = 0; this.punch = 0; this.shove = 0; this.show = 0; this.showDir = 1;
     this.lens = { blur: 0, ca: 0.1, vig: 0.26, sat: 1, flash: 0, tint: 0, bloom: 0, fx: 0.5, fy: 0.5, wet: 0, wetC: new THREE.Vector4(0, 0, 0, 0) };
     this.pan = { a: 0, v: 0, air: 1 }; // the swing round the ship, radians: + looks across its nose to the right
     this.gaze = { y: 0, p: 0, on: false, idle: 9 }; // free look: the pilot turning the camera by hand (main.js feeds it)
@@ -42,6 +42,8 @@ export class CameraDirector {
       case 'turbo': K(0.4 + 0.22 * v); Z(0.3 + 0.22 * v); L.bloom = Math.max(L.bloom, 0.07 * v); break;
       case 'clean': case 'geyser': K(0.4); break;
       case 'burn': K(1); Z(1); this.burn = 2; L.bloom = Math.max(L.bloom, 0.25); break;
+      case 'ultra': K(1); Z(1); S(0.3); this.burn = 2; this.show = 1.15; this.showDir = this.s.x > 0 ? -1 : 1; L.flash = Math.max(L.flash, 0.45); L.bloom = Math.max(L.bloom, 0.3); break; // the transformation: swing out to its flank and back
+      case 'wave': S(0.35); Z(0.7); L.bloom = Math.max(L.bloom, 0.2); break; case 'feed': K(0.5); Z(0.5); break;
       case 'rocket': K(1); Z(1); S(0.25); break;
       case 'land': this.dip = Math.min(1, 0.4 + v * 0.4); S(0.18 + 0.12 * v); break;
       case 'bottom': this.dip = 1; S(0.4); break;
@@ -74,7 +76,7 @@ export class CameraDirector {
     const s = this.s, L = this.lens;
     // timers decay whatever the mode
     this.kick = this.kick > 0 ? Math.max(0, this.kick - dt * 1.5) : Math.min(0, this.kick + dt * 2.5); this.trauma = Math.max(0, this.trauma - dt * 1.5); this.dip = Math.max(0, this.dip - dt * 3); this.punch = ease(this.punch, 0, 5, dt); this.shove = ease(this.shove, 0, 6, dt);
-    this.burn = Math.max(0, this.burn - dt); this.whip = Math.max(0, this.whip - dt); this.orbit = Math.max(0, this.orbit - dt); this.reveal = Math.max(0, this.reveal - dt / 1.25); this.hitT = Math.max(0, this.hitT - dt);
+    this.show = Math.max(0, this.show - dt); this.burn = Math.max(0, this.burn - dt); this.whip = Math.max(0, this.whip - dt); this.orbit = Math.max(0, this.orbit - dt); this.reveal = Math.max(0, this.reveal - dt / 1.25); this.hitT = Math.max(0, this.hitT - dt);
     L.flash = Math.max(0, L.flash - dt * 2.4); L.bloom = ease(L.bloom, 0, 5, dt);
     const e = c.e; if (!e || !e.pos) return;
     const T = c.T, p = e.p, sec = p.sec, calm = c.calm, tall = c.aspect < 1;
@@ -84,7 +86,7 @@ export class CameraDirector {
       this.aim(CP, LOOK, fr.U, 0, f.fov || 60, dt); Object.assign(L, { blur: 0, ca: 0.1, vig: 0.22, sat: 1 }); return;
     }
     if (c.mode === 'lobby') { // the garage: a low, slow sweep round the pilot's ship, close enough to see the world slide over its paint
-      this.lobbyA += dt * (calm ? 0 : 0.11); const a = 0.98 + Math.sin(this.lobbyA) * 0.42, r = c.lobbyR ?? 14;
+      this.lobbyA += dt * (calm ? 0 : 0.11); const a = 0.98 + Math.sin(this.lobbyA) * 0.42, r = (c.lobbyR ?? 14) * (1 + 0.5 * (e.ship?.ultra.k || 0)); // (back a step while it shows its ultimate form)
       T.pos(p.d, sec, p.x, 0, P0, fr); CP.copy(P0).addScaledVector(fr.T, -Math.cos(a) * r).addScaledVector(fr.R, Math.sin(a) * r).addScaledVector(fr.U, 2.7 + Math.sin(this.lobbyA * 0.7) * 0.5);
       this.aim(CP, LOOK.copy(P0).addScaledVector(fr.U, 1.7), fr.U, 0, 40, dt); Object.assign(L, { blur: 0, ca: 0.06, vig: 0.34, sat: 1 }); this.snap = true; return;
     }
@@ -160,6 +162,9 @@ export class CameraDirector {
         }
       }
     }
+    if (this.show > 0 && !nose && !calm) { // it is still your ship to fly: the swing is wide but the road ahead never leaves the picture
+      const k = Math.sin(Math.min(1, (1.15 - this.show) / 1.15) ** 0.7 * Math.PI) ** 1.2, a = 0.85 * k * this.showDir * (tall ? 0.55 : 1), r = s.back * (1 + 0.12 * k); T.pos(p.d, sec, s.x, Math.max(0, s.h), P0, fr3);
+      CL.copy(P0).addScaledVector(fr3.T, -Math.cos(a) * r).addScaledVector(fr3.R, Math.sin(a) * r).addScaledVector(fr3.U, up * (1 - 0.35 * k)); CP.lerp(CL, k); LOOK.lerp(P1.copy(P0).addScaledVector(fr3.T, 4.5).addScaledVector(fr3.U, 1), k * 0.95); }
     const wide1 = tall ? 0.7 : 1; if (tr) CP.addScaledVector(fr.R, wob(t, 1) * tr * 0.9 * wide1).addScaledVector(fr.U, wob(t, 5) * tr * 0.7);
     this.aim(CP, LOOK, s.up, s.roll + (this.hitT > 0 && !calm ? Math.sin(t * 26) * 0.05 * this.hitT : 0) + wob(t, 9) * tr * 0.035, s.fov, dt, snap ? 0 : 16);
 

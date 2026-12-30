@@ -40,7 +40,7 @@ export class Sound {
     const e = (this.eng = { out: G(0, this.engB), a: osc('sawtooth'), b: osc('sawtooth'), sub: osc('sine'), w: osc('sine', 400), wg: G(0), lp: flt('lowpass', 400, 1.1), throb: osc('sine', 20), tg: G(0.1), jet: air(0.3), jf: flt('bandpass', 600, 0.6), jg: G(0), amp: G(0.5) });
     e.b.detune.value = 9; const sg = G(0.4); e.a.connect(e.lp); e.b.connect(e.lp); e.sub.connect(sg).connect(e.amp); e.lp.connect(e.amp); e.throb.connect(e.tg).connect(e.amp.gain); e.w.connect(e.wg).connect(e.amp); e.amp.connect(e.out); e.jet.connect(e.jf).connect(e.jg).connect(e.out);
     const loop = (off, ...f) => { const g = G(0, this.fxB); let n = air(off); for (const q of f) n = n.connect(q); n.connect(g); return { f, g }; };
-    this.wind = loop(1.1, flt('highpass', 260), flt('lowpass', 900)); this.scrape = loop(0.7, flt('bandpass', 2900, 1.4), flt('peaking', 1450, 9)); this.scrape.f[1].gain.value = 20; this.slip = loop(1.9, flt('bandpass', 900, 5));
+    this.wind = loop(1.1, flt('highpass', 260), flt('lowpass', 900)); this.scrape = loop(0.7, flt('bandpass', 2900, 1.4), flt('peaking', 1450, 9)); this.scrape.f[1].gain.value = 20; this.slip = loop(1.9, flt('bandpass', 900, 5)); this.fall = loop(2.4, flt('highpass', 1700), flt('lowpass', 7600));
     const s = (this.singing = { o: osc('triangle', 300), g: G(0, this.fxB) }); s.o.connect(s.g); // a drift banking its boost: a rising hum
     this.riv = [0, 1].map((i) => { const v = { id: null, o: osc('sawtooth', 80), n: air(0.4 + i), lp: flt('lowpass', 500, 1), nf: flt('bandpass', 900, 0.7), ng: G(0.5), p: pan(), g: G(0, this.engB) }; v.o.connect(v.lp).connect(v.p); v.n.connect(v.nf).connect(v.ng).connect(v.p); v.p.connect(v.g); return v; });
     this.setShip(this.kind ?? 0);
@@ -67,6 +67,7 @@ export class Sound {
     // the music follows the race: held back until Go, thicker on the last lap, dull in a pause and at light speed
     const dv = s.t < 0 ? 0 : s.last ? 2 : 1; if (dv && !this.drive) { this.stepN = 0; this.next = t + 0.02; } this.drive = dv; to(this.musF.frequency, s.quiet ? 420 : s.hyper ? 650 : 16000, 0.12); to(this.ambB.gain, s.quiet ? 0.15 : 0.5, 0.2);
   }
+  air(k) { if (!this.fall || Math.abs(k - (this.airK || 0)) < 0.01) return; this.airK = k; this.fall.g.gain.setTargetAtTime(k * 0.11, this.ac.currentTime, 0.4); } // rain, hail, blown dust
   rest() { if (!this.ac) return; this.drive = 0; this.frame({ force: 1, on: 0, t: -1, v: 0, thr: 0, kind: this.kind }); }
   // ---------------------------------------------------------------- the air of each world: a ten-second loop, made when it is first needed
   atmosphere(id) {
@@ -77,12 +78,12 @@ export class Sound {
   // ---------------------------------------------------------------- one effect. v: strength or step, pan: -1 left to 1 right
   play(k, v = 1, pan = 0) {
     const ac = this.ac; if (!ac || !this.on || ac.state !== 'running') return; if (k === 'bump' && v < 3) return; let rate = 1, vol = 1; const name = k === 'pad' ? 'boostpad' : k; const r = Math.random() * 0.1 - 0.05;
-    if (k === 'turbo') { rate = 0.86 + v * 0.14; vol = 0.65 + v * 0.14; } else if (k === 'tier') { rate = [1, 1, 1.26, 1.5][v] || 1; } else if (k === 'gate') { rate = 0.75 + v * 0.45; vol = v; } else if (k === 'pass') { vol = v; rate = 0.8 + v * 0.35; }
+    if (k === 'turbo') { rate = 0.86 + v * 0.14; vol = 0.65 + v * 0.14; } else if (k === 'tier') { rate = [1, 1, 1.26, 1.5][v] || 1; } else if (k === 'gate') { rate = 0.75 + v * 0.45; vol = v; } else if (k === 'ultra') { vol = v; } else if (k === 'pass') { vol = v; rate = 0.8 + v * 0.35; }
     else if (k === 'wall') { const q = clamp(v / 22, 0, 1); rate = 1.2 - q * 0.35 + r; vol = 0.45 + q * 0.6; } else if (k === 'bump') { const q = clamp(v / 16, 0, 1); rate = 1.25 - q * 0.4 + r; vol = 0.4 + q * 0.6; } else if (k === 'land') { const q = clamp(v / 2, 0, 1); rate = 1.12 - q * 0.25 + r; vol = 0.55 + q * 0.45; }
     else if (['pad', 'ring', 'clean', 'roll', 'bottom', 'spin', 'crate'].includes(k)) rate = 1 + r * 0.6;
     const b = this.buf[name], t = ac.currentTime; if (!b || t - (this.lastAt[name] ?? -9) < 0.05 || (this.live >= CAP && LEVEL[name] < 0.6)) return; this.lastAt[name] = t;
     const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = (LEVEL[name] ?? 0.5) * vol; let n = s.connect(g); if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; n = n.connect(p); } n.connect(this.fxB); this.live++; s.onended = () => { this.live--; s.disconnect(); n.disconnect(); }; s.start(t);
-    if (['spin', 'hyper', 'arrive', 'win', 'burn'].includes(k)) { const m = this.musV.gain, w = this.vol.music ** 2 * 1.6; m.setTargetAtTime(w * 0.45, t, 0.03); m.setTargetAtTime(w, t + 0.5, 0.5); } // the music makes room for the big ones
+    if (['spin', 'hyper', 'arrive', 'win', 'burn', 'ultra'].includes(k)) { const m = this.musV.gain, w = this.vol.music ** 2 * 1.6; m.setTargetAtTime(w * 0.45, t, 0.03); m.setTargetAtTime(w, t + 0.5, 0.5); } // the music makes room for the big ones
   }
   // ---------------------------------------------------------------- music
   note(k, midi, ref, vol, at, out, len, echo) { const b = this.buf[k]; if (!b) return; const ac = this.ac, s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; if (ref) s.playbackRate.value = 2 ** ((midi - ref) / 12); g.gain.setValueAtTime(vol, at); if (len) { g.gain.setValueAtTime(vol, at + len); g.gain.setTargetAtTime(0, at + len, 0.04); } s.connect(g).connect(out); if (echo) g.connect(this.echo); s.onended = () => g.disconnect(); s.start(at); if (len) s.stop(at + len + 0.3); }

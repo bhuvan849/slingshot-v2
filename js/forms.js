@@ -1,0 +1,19 @@
+// The ultimate forms, one for each ship, in the order of SHIPS (physics.js). A meter fills with good flying; when it is
+// full the ship opens up into its form for a few seconds. Only tables here: physics.js applies the rules, ships.js
+// builds the shapes, fx and camera do the rest.
+//   time  seconds it lasts        top, acc  how much faster it flies and pulls        turn, grip  how much better it holds a bend
+//   tank  nothing knocks it about: hits, rails and rivals cost it no speed            ghost  passes through rivals; comets miss
+//   burn  one long boost          glide  floats over gaps and edges                   wave   seconds between shock waves
+//   feed  gains more for every ship it passes      c, c2  its two colours
+export const FORMS = [
+  { id: 'phoenix', name: 'Phoenix', time: 7, top: 1.18, acc: 1.5, turn: 1.05, grip: 1.1, feed: 0.035, c: '#ff6a1f', c2: '#ffd23e', hint: 'Faster with every ship it passes' },
+  { id: 'juggernaut', name: 'Juggernaut', time: 7, top: 1.18, acc: 1.6, turn: 1.1, grip: 1.15, tank: 1, mass: 4, c: '#ff3b30', c2: '#ffb27a', hint: 'Nothing slows it: hits, rails or rivals' },
+  { id: 'swarm', name: 'Swarm', time: 8, top: 1.17, acc: 1.4, turn: 1.1, grip: 1.15, ghost: 1, c: '#7dff5a', c2: '#e8ff9a', hint: 'Splits into copies: comets miss, rivals pass through' },
+  { id: 'eclipse', name: 'Eclipse', time: 4.5, top: 1, acc: 1.1, turn: 1, grip: 1.12, burn: 1, c: '#ffb52e', c2: '#fff3c4', hint: 'One very long boost' },
+  { id: 'leviathan', name: 'Leviathan', time: 8, top: 1.17, acc: 1.4, turn: 1.15, grip: 2.1, c: '#22d3c5', c2: '#a6fff0', hint: 'Full grip: no bend can slow it' },
+  { id: 'lance', name: 'Lance', time: 4.2, top: 1.3, acc: 2, turn: 0.96, grip: 1.25, c: '#ff3fa0', c2: '#ffd0ea', hint: 'The highest speed in the game' },
+  { id: 'citadel', name: 'Citadel', time: 7.2, top: 1.19, acc: 1.4, turn: 1.1, grip: 1.12, tank: 1, mass: 3, wave: 2.4, c: '#5a8bff', c2: '#cfe0ff', hint: 'Shock waves throw nearby ships aside' },
+  { id: 'archangel', name: 'Archangel', time: 8, top: 1.18, acc: 1.45, turn: 1.25, grip: 1.2, glide: 1, c: '#c9b8ff', c2: '#ffffff', hint: 'Glides over gaps and jumps' },
+];
+// What fills the meter (1 is full). A clean, busy minute of racing fills it about once.
+export const GAIN = { turbo: [0, 0.045, 0.07, 0.1], draft: 0.035, pass: 0.04, sling: 0.05, clean: 0.03, ring: 0.03, pad: 0.012, hit: 0.06, time: 0.0035 };

@@ -19,12 +19,12 @@ export class Cinema {
   get frozen() { return this.kind === 'replay' || (this.kind === 'podium' && this.hooks.alone()) || (this.kind === 'photo' && this.still); }
 
   // ---------------------------------------------------------------- recording
-  start() { this.end(); this.tape.clear(); this.moments = []; this.rec = 0; this.rank = 0; this.set(''); this.cut = -1; const c = COURSES[this.G.race.c]; $('cardName').textContent = c.name; $('cardPlace').textContent = c.kind === 'route' ? c.blurb : LOCATIONS[c.sectors[0]].place; $('cardLaps').textContent = this.G.race.l === 1 ? '1 lap' : `${this.G.race.l} laps`; $('cardSkip').hidden = !this.hooks.alone(); }
+  start() { this.end(); this.tape.clear(); this.moments = []; this.rec = 0; this.rank = 0; this.set(''); this.cut = -1; const c = COURSES[this.G.race.c]; $('cardName').textContent = c.name; $('cardPlace').textContent = c.kind === 'route' ? c.blurb : LOCATIONS[c.sectors[0]].place; $('cardLaps').textContent = this.G.race.l === 1 ? '1 lap' : `${this.G.race.l} laps`; if (this.G.mis) { $('cardName').textContent = this.G.mis.m.name; $('cardLaps').textContent = this.G.misBrief(this.G.mis.m); } $('cardSkip').hidden = !this.hooks.alone(); }
   record(t, list) {
     const n = Math.floor(t * HZ); if (n < this.rec) return; this.rec = n + 1;
     for (const e of this.G.ents.values()) {
       let q = this.tape.get(e.id); if (!q) this.tape.set(e.id, (q = { a: new Float32Array(HZ * 60 * W), n0: n, n: 0 })); const k = (n - q.n0) * W; if (k + W > q.a.length) { if (q.a.length > HZ * 1500 * W) continue; const b = new Float32Array(q.a.length * 2); b.set(q.a); q.a = b; }
-      const p = e.p, fl = (p.boost > 0) | ((p.shield > 0) << 1) | ((p.ground ? 1 : 0) << 2) | ((p.fly ? 1 : 0) << 3) | ((p.drift + 1) << 4) | ((e.gone ? 1 : 0) << 6);
+      const p = e.p, fl = (p.boost > 0) | ((p.shield > 0) << 1) | ((p.ground ? 1 : 0) << 2) | ((p.fly ? 1 : 0) << 3) | ((p.drift + 1) << 4) | ((e.gone ? 1 : 0) << 6) | ((p.ul > 0 ? 1 : 0) << 7);
       for (let j = q.n; j <= n - q.n0; j++) q.a.set([p.d, p.x, p.h, p.psi, p.vs, p.steer, p.spin, p.warp, p.hyp, fl, p.sec, p.charge, p.pit, p.rol], j * W); q.n = n - q.n0 + 1;
     }
     const me = this.G.focus, r = list.indexOf(me) + 1; if (this.rank && r !== this.rank && t > 7 && !me.fin) this.mark(r < this.rank ? 3 : 1.5); this.rank = r;
@@ -41,7 +41,7 @@ export class Cinema {
   }
   sample(e, t) {
     const q = this.tape.get(e.id); if (!q) return; const u = clamp(t * HZ - q.n0, 0, q.n - 1.001), i = Math.floor(u), f = u - i, a = q.a, k = i * W, j = Math.min(i + 1, q.n - 1) * W, p = e.p, same = a[k + 10] === a[j + 10] && Math.abs(a[k] - a[j]) < 60, m = (n) => (same ? a[k + n] + (a[j + n] - a[k + n]) * f : a[k + n]), was = p.spin > 0;
-    p.d = m(0); p.x = m(1); p.h = m(2); p.psi = m(3); p.vs = m(4); p.steer = m(5); p.spin = a[k + 6]; p.warp = a[k + 7]; p.hyp = a[k + 8]; const fl = a[k + 9]; p.boost = fl & 1 ? 0.3 : 0; p.shield = fl & 2 ? 2 : 0; p.ground = !!(fl & 4); p.fly = !!(fl & 8); p.drift = ((fl >> 4) & 3) - 1; p.sec = a[k + 10]; p.charge = a[k + 11]; p.pit = m(12); p.rol = m(13); p.fall = p.inv = p.dil = p.roll = 0; p.vx = 0; p.vh = same ? (a[j + 2] - a[k + 2]) * HZ : 0;
+    p.d = m(0); p.x = m(1); p.h = m(2); p.psi = m(3); p.vs = m(4); p.steer = m(5); p.spin = a[k + 6]; p.warp = a[k + 7]; p.hyp = a[k + 8]; const fl = a[k + 9]; p.boost = fl & 1 ? 0.3 : 0; p.shield = fl & 2 ? 2 : 0; p.ul = fl & 128 ? 0.3 : 0; p.ground = !!(fl & 4); p.fly = !!(fl & 8); p.drift = ((fl >> 4) & 3) - 1; p.sec = a[k + 10]; p.charge = a[k + 11]; p.pit = m(12); p.rol = m(13); p.fall = p.inv = p.dil = p.roll = 0; p.vx = 0; p.vh = same ? (a[j + 2] - a[k + 2]) * HZ : 0;
     if (p.spin > 0 && !was && e.pos && p.sec === this.G.sec) this.fx.blast(e.pos, A.set(0, 1, 0), Math.max(0, p.h), new V().copy(e.fwd || A).multiplyScalar(p.vs), COLORS[e.color], 0.7);
   }
   // called at the top of a frame: moves the ships to where the tape says

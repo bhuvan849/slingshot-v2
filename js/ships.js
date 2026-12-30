@@ -5,32 +5,13 @@
 // createShip(kind, colour) returns { o, update(dt, state), dispose() }; the game never reaches inside.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { box, tube, ball, plate, fin, mirrorX, both, join } from './shapes.js';
+import { createForm } from './formhull.js';
 
 export const COLORS = ['#ff4b2e', '#19b8d6', '#ffc531', '#f4efe4', '#3ddc84', '#ff5fa2', '#7c6bff', '#ff8a1f'];
 const hdr = (c, k) => new THREE.Color(c).multiplyScalar(k), PI = Math.PI, BOOST = new THREE.Color('#ffb04a'), COOL = new THREE.Color('#58c8ff');
 const NOISE = `float hs(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float ns(vec3 x){vec3 i=floor(x),f=x-i;f=f*f*(3.-2.*f);vec2 X=fract(vec2(i.x,i.x+1.)*.3183099+.1)*17.,Y=fract(vec2(i.y,i.y+1.)*.3183099+.1)*17.,Z=fract(vec2(i.z,i.z+1.)*.3183099+.1)*17.;vec4 P=X.xyxy*Y.xxyy,S=X.xyxy+Y.xxyy,c=mix(fract(P*Z.x*(S+Z.x)),fract(P*Z.y*(S+Z.y)),f.z);vec2 e=mix(c.xz,c.yw,f.x);return mix(e.x,e.y,f.y);}`;
-
-// ---- shape helpers (all return geometry in ship space)
-// a box with chamfered edges (they catch the light and make the hull read as solid); small boxes stay plain
-function box(w, h, d, x = 0, y = 0, z = 0) {
-  const b = Math.min(w, h, d) * 0.22; if (b < 0.02) return new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-  const s = new THREE.Shape(), hw = w / 2 - b, hd = d / 2 - b; s.moveTo(-hw, -hd); s.lineTo(hw, -hd); s.lineTo(hw, hd); s.lineTo(-hw, hd); s.closePath();
-  return new THREE.ExtrudeGeometry(s, { depth: h - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2 }).rotateX(PI / 2).translate(x, y + h / 2 - b, z);
-}
-// a tube along z: radius rf at the front (-z end), rb at the back
-const tube = (rf, rb, len, x = 0, y = 0, z = 0, seg = 14, sy = 1) => new THREE.CylinderGeometry(rb, rf, len, seg).rotateX(PI / 2).scale(1, sy, 1).translate(x, y, z);
-const ball = (rx, ry, rz, x = 0, y = 0, z = 0) => new THREE.SphereGeometry(1, 18, 12).scale(rx, ry, rz).translate(x, y, z);
-// a flat bevelled plate from a top-view outline [[x, z], ...], t thick, centred on height y
-function plate(pts, t = 0.14, y = 0, bevel = 0.04) {
-  const s = new THREE.Shape(); pts.forEach(([x, z], i) => (i ? s.lineTo(x, z) : s.moveTo(x, z))); s.closePath();
-  return new THREE.ExtrudeGeometry(s, { depth: t - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 }).rotateX(PI / 2).translate(0, y + t / 2 - bevel, 0);
-}
-// an upright fin from a side-view outline [[height, z], ...], t thick, standing at x and leaning out by `cant`
-const fin = (pts, t = 0.08, x = 0, cant = 0) => plate(pts, t, -t / 2).rotateZ(PI / 2 - cant).translate(x, 0, 0);
-const mirrorX = (g) => { const m = g.clone().scale(-1, 1, 1); const i = m.index; if (i) { const a = i.array; for (let k = 0; k < a.length; k += 3) { const t = a[k]; a[k] = a[k + 2]; a[k + 2] = t; } } else { const p = m.attributes; for (const n of Object.keys(p)) { const A = p[n], s = A.itemSize, a = A.array; for (let k = 0; k < a.length; k += 3 * s) for (let c = 0; c < s; c++) { const t = a[k + c]; a[k + c] = a[k + 2 * s + c]; a[k + 2 * s + c] = t; } } } m.computeVertexNormals(); return m; };
-const both = (g) => [g, mirrorX(g)];
-const join = (list) => { const g = mergeGeometries(list.map((q) => { const n = q.index ? q.toNonIndexed() : q; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); return n; })); return g; };
 
 // Each hull is { paint, dark, chrome, glass, glow, tail } lists of shapes, engines [x, y, z, radius], flaps, brakes, pads,
 // nav (the wing-tip light). `tail` is the light signature at the back: the side you see all race.
@@ -253,6 +234,7 @@ export function createShip(kind, color, finish = 0) {
   const cG = hdr(color, 2.2), cT = hdr('#ff2b3c', 3); Object.assign(fu, { uFlap: { value: 0 }, uGlow: { value: cG }, uTail: { value: cT }, uPad: { value: hdr('#7fe9ff', 0.6) }, uNav: { value: 0 } });
   const hardM = hardMat({ ...fu, ...lp }), shineM = shineMat(fu), parts = [[H.paintAll, paint], [H.hard, hardM], [H.shine, shineM], [H.glass, glass], [H.flame, flameM]].map(([g, m]) => { const q = new THREE.Mesh(g, m); body.add(q); return q; }), glassO = parts[3];
   glassO.layers.set(1); // layer 1: seen in the picture, left out of the reflections
+  const ultra = createForm(kind, color, body, H.paintAll), burnC = new THREE.Color(); // its ultimate form, folded away (formhull.js)
   // shield bubble
   const su = { uT: { value: 0 }, uO: { value: 0 } };
   const shield = new THREE.Mesh(shieldGeo, new THREE.ShaderMaterial({ uniforms: su, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -261,24 +243,25 @@ export function createShip(kind, color, finish = 0) {
   shield.visible = false; shield.renderOrder = 7; o.add(shield);
   const E = new THREE.Euler(); let brake = 0, flap = 0, heat = 0, t0 = Math.random() * 10; const own = new THREE.Color();
   return {
-    o, kind, light: lp, cast(v) { parts[0].castShadow = parts[1].castShadow = v; }, set damage(v) { pu.uDmg.value = v; }, set detail(v) { glassO.visible = v; },
-    // s: { yaw, pitch, roll, steer, thrust 0..2, boost, brake, shield 0..1, stretch 0..1, visible }
+    o, kind, light: lp, ultra, cast(v) { parts[0].castShadow = parts[1].castShadow = v; this.shade = v; }, set damage(v) { pu.uDmg.value = v; }, set detail(v) { glassO.visible = v; },
+    // s: { yaw, pitch, roll, steer, thrust 0..2, boost, brake, shield 0..1, stretch 0..1, ultra, visible }
     update(dt, s) {
       t0 += dt; o.visible = s.visible !== false; if (!o.visible) return;
       E.set(s.pitch || 0, s.yaw || 0, s.roll || 0, 'YXZ'); body.quaternion.setFromEuler(E);
       body.position.y = Math.sin(t0 * 5.2 + kind) * (0.018 + (s.thrust || 0) * 0.012);
       const st = 1 + (s.stretch || 0) * 7; body.scale.set(1 - (s.stretch || 0) * 0.35, 1 - (s.stretch || 0) * 0.35, st); // stretched thin at light speed
-      const thrust = s.thrust || 0, boost = s.boost ? 1 : 0; o.updateMatrixWorld(); pu.uInv.value.setFromMatrix4(o.matrixWorld).transpose(); pu.uRun.value = (s.run || 0) % 2100; if (s.rail) pu.uRail.value.set(s.rail);
-      fu.uT.value = t0; fu.uP.value = thrust + boost * 0.55; heat += (boost - heat) * Math.min(1, dt * 9); fu.uB.value = heat; fu.uOpen.value += (Math.min(1, thrust * 0.55 + boost * 0.5) - fu.uOpen.value) * Math.min(1, dt * 7); fu.uSpin.value = (fu.uSpin.value + dt * (6 + thrust * 24)) % 62.8318; fu.uC.value.copy(COOL).lerp(BOOST, heat);
+      ultra.update(dt, s.ultra, this.shade); const uk = ultra.k; if (uk) body.scale.multiplyScalar(1 + 0.05 * uk); burnC.copy(BOOST).lerp(ultra.c, uk);
+      const thrust = (s.thrust || 0) + uk * 0.5, boost = s.boost ? 1 : 0; o.updateMatrixWorld(); pu.uInv.value.setFromMatrix4(o.matrixWorld).transpose(); pu.uRun.value = (s.run || 0) % 2100; if (s.rail) pu.uRail.value.set(s.rail);
+      fu.uT.value = t0; fu.uP.value = thrust + boost * 0.55; heat += (boost - heat) * Math.min(1, dt * 9); fu.uB.value = heat; fu.uOpen.value += (Math.min(1, thrust * 0.55 + boost * 0.5) - fu.uOpen.value) * Math.min(1, dt * 7); fu.uSpin.value = (fu.uSpin.value + dt * (6 + thrust * 24)) % 62.8318; fu.uC.value.copy(COOL).lerp(BOOST, heat).lerp(ultra.c, uk);
       cT.setRGB(1, 0.05, 0.08).multiplyScalar(s.brake ? 6 : 2.2 + boost * 1.6); if (boost) cT.lerp(BOOST, 0.6).multiplyScalar(1.6);
-      cG.copy(boost ? BOOST : livery).multiplyScalar(2.2 + thrust * 0.18 + boost * 0.55 + 0.04 * Math.sin(t0 * 4));
+      cG.copy(boost || uk > 0.5 ? burnC : livery).multiplyScalar(2.2 + thrust * 0.18 + boost * 0.55 + 0.04 * Math.sin(t0 * 4));
       fu.uLen.value = (0.5 + thrust * 2.5 + boost * 1.6) * (0.96 + 0.04 * Math.sin(t0 * (8 + thrust * 3)));
       flap += ((s.steer || 0) - flap) * Math.min(1, dt * 10); fu.uFlap.value = flap;
       brake += ((s.brake ? 1 : 0) - brake) * Math.min(1, dt * 9); pu.uBrake.value = -brake * 0.95;
       fu.uNav.value = t0 % 1.4 < 0.12 ? 1 : 0; lp.uPB.value.copy(own.copy(fu.uC.value).lerp(BOOST, heat * 0.5)).multiplyScalar(0.12 + thrust * 0.16 + heat * 1.1);
       shield.visible = (s.shield || 0) > 0.01; if (shield.visible) { su.uT.value = t0; su.uO.value = s.shield; }
     },
-    dispose() { pu.uDec.value.dispose(); for (const m of [paint, hardM, glass, shineM, flameM, shield.material]) m.dispose(); o.removeFromParent(); },
+    dispose() { pu.uDec.value.dispose(); for (const m of [paint, hardM, glass, shineM, flameM, shield.material]) m.dispose(); ultra.dispose(); o.removeFromParent(); },
   };
 }
 

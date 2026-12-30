@@ -5,8 +5,11 @@ import { COLORS, silhouette } from './ships.js';
 import { VIEWS } from './camera.js';
 import { lookOf } from './world/world.js';
 import { fmtTime } from './util.js';
-import { CUPS, FINISH, LEVEL, MEDALS, MEDAL_C, medal, target, countMedals, cupOpen, inThree, shipOpen, shipHow, finishOpen, finishHow, placeName, worldOf, table } from './career.js';
+import { CUPS, FINISH, LEVEL, MEDALS, MEDAL_C, medal, target, countMedals, cupOpen, inThree, shipOpen, shipHow, formOpen, formHow, finishOpen, finishHow, placeName, worldOf, table } from './career.js';
 import { RIVALS } from './ai.js';
+import { FORMS } from './forms.js';
+import { CAST, CHAPTERS, MISSIONS, starsOf, storyOpen, nextMission, totalStars } from './story.js';
+import { face } from './faces.js';
 
 export const $ = (id) => document.getElementById(id);
 const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const a in p) a in e ? (e[a] = p[a]) : e.setAttribute(a, p[a]); e.append(...k); return e; };
@@ -64,7 +67,11 @@ export function buildLobby(G) {
   $('ships').append(...SHIPS.map((q, i) => { const b = el('button', { type: 'button', title: q.name, onclick: () => { if (shipOpen(G.career, i)) { G.peek = -1; G.setMe({ kind: i }); } else { G.peek = i; G.sound.boot(); G.sound.play('click'); drawLobby(G); } } }, el('i')); b.setAttribute('aria-label', q.name); b.style.setProperty('--sil', `url(${silhouette(i)})`); return b; }));
   $('colors').append(...COLORS.map((c, i) => { const b = el('button', { type: 'button', onclick: () => G.setMe({ color: i }) }); b.style.background = c; b.setAttribute('aria-label', 'Colour ' + (i + 1)); return b; }));
   $('skins').append(...FINISH.map((f, i) => { const b = el('button', { type: 'button', textContent: f.name, onclick: () => { G.sound.boot(); if (finishOpen(G.career, G.best, i)) { $('skinNote').textContent = ''; G.setMe({ skin: i }); } else { $('skinNote').textContent = finishHow(i, G.best); G.sound.play('click'); } } }); b.dataset.f = i; return b; }));
+  $('formBtn').onclick = () => G.showForm();
   $('kindSeg').append(...[[0, 'Race'], [1, 'Time trial']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setTrial(!!v) }); b.dataset.v = v; return b; }));
+  $('careerSeg').append(...[['story', 'Story'], ['cups', 'Cups']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => { G.careerTab = v; G.sound.boot(); G.sound.play('click'); drawCareer(G); G.lookAt(v === 'story' ? misCourse(G) : G.sel.c); } }); b.dataset.v = v; return b; }));
+  $('chapters').append(...CHAPTERS.map((c, i) => { const b = el('button', { type: 'button', onclick: () => { G.chSel = i; const l = MISSIONS.filter((m) => m.ch === i), n = l.find((m) => !starsOf(G.career, m) && storyOpen(G.career, m.n)) || l[0]; G.misSel = n.n; G.sound.boot(); G.sound.play('click'); drawCareer(G); if (storyOpen(G.career, n.n)) G.lookAt(misCourse(G)); } }, el('b', { textContent: i + 1 }), el('small', { textContent: c.name })); return b; }));
+  $('misGo').onclick = () => G.startMission(G.misSel, $('misGo'));
   $('cups').append(...CUPS.map((c, i) => { const b = el('button', { type: 'button', onclick: () => { G.cupSel = i; G.sound.boot(); G.sound.play('click'); drawCareer(G); } }, el('span'), el('b', { textContent: c.name }), el('small')); return b; }));
   $('cupGo').onclick = () => { const c = CUPS[G.cupSel]; G.startCup(c.id, false, $('cupGo')); }; $('cupNew').onclick = () => { const c = CUPS[G.cupSel]; G.startCup(c.id, true, $('cupNew')); };
   const seg = (id, key, opts) => $(id).append(...opts.map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setSel({ [key]: v }) }); b.dataset.v = v; return b; }));
@@ -72,8 +79,8 @@ export function buildLobby(G) {
   $('cams').append(...VIEWS.map((q, i) => { const b = el('button', { type: 'button', textContent: q.name, onclick: () => G.setView(i) }); b.dataset.v = i; return b; }));
   $('motion').append(...[[0, 'Full'], [1, 'Reduced']].map(([v, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => G.setCalm(!!v) }); b.dataset.v = v; return b; }));
   // the menu shows one thing at a time: the ship on its track, or one panel of choices beside it
-  const NAMES = { career: 'Career', track: 'Track', ship: 'Ship', race: 'Rules', grid: 'Friends' }, lobby = $('lobby'); let from = null;
-  G.open = (v) => { const home = !NAMES[v]; lobby.dataset.view = home ? 'home' : v; $('panel').hidden = home; for (const id of ['ctitle', 'picks', 'go']) $(id).inert = !home; for (const k in NAMES) $('pane-' + k).hidden = k !== v; if (!home) { from = document.activeElement; $('pTitle').textContent = NAMES[v]; $('pDone').focus({ preventScroll: true }); if (v === 'track') centre(G, true); if (v === 'career') { const r = G.career.run ? CUPS.findIndex((c) => c.id === G.career.run.cup) : CUPS.findIndex((c) => !inThree(G.career.cups[c.id])); G.cupSel = Math.max(0, r); drawCareer(G); } } else { from?.focus?.({ preventScroll: true }); from = null; } G.reframe?.(); };
+  const NAMES = { career: 'Story', track: 'Track', ship: 'Ship', race: 'Rules', grid: 'Friends' }, lobby = $('lobby'); let from = null;
+  G.open = (v) => { const home = !NAMES[v]; lobby.dataset.view = home ? 'home' : v; $('panel').hidden = home; for (const id of ['ctitle', 'picks', 'go']) $(id).inert = !home; for (const k in NAMES) $('pane-' + k).hidden = k !== v; if (!home) { from = document.activeElement; $('pTitle').textContent = NAMES[v]; $('pDone').focus({ preventScroll: true }); if (v === 'track') centre(G, true); if (v === 'career') { G.misSel ??= nextMission(G.career); G.chSel = MISSIONS[G.misSel].ch; const r = G.career.run ? CUPS.findIndex((c) => c.id === G.career.run.cup) : CUPS.findIndex((c) => !inThree(G.career.cups[c.id])); G.cupSel = Math.max(0, r); drawCareer(G); } } else { from?.focus?.({ preventScroll: true }); from = null; } G.lookAt?.(v === 'career' && G.careerTab !== 'cups' ? misCourse(G) : G.sel.c); G.reframe?.(); };
   for (const b of lobby.querySelectorAll('[data-open]')) b.onclick = () => G.open(lobby.dataset.view === b.dataset.open ? 'home' : b.dataset.open); $('pDone').onclick = () => G.open('home');
   for (const id of ['routes', 'worlds']) $(id).addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $(id).scrollWidth > $(id).clientWidth) { $(id).scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   seg('bots', 'b', [[0, 'None'], [3, '3'], [5, '5'], [7, '7']]); seg('skill', 'k', [[0, 'Cadet'], [1, 'Pilot'], [2, 'Ace']]); seg('laps', 'l', [[1, '1'], [2, '2'], [3, '3'], [5, '5']]);
@@ -82,10 +89,22 @@ export function buildLobby(G) {
     const b = el('button', { type: 'button', className: route ? 'card wide' : 'card', onclick: () => G.setSel({ c: i }) }); b.dataset.c = i; b.innerHTML = route ? chain(c.sectors) : poster(c.sectors[0], 104, i);
     b.append(el('span', {}, c.name, ...(route ? [el('small', { textContent: `${c.sectors.length} worlds` })] : [])), el('em')); $(route ? 'routes' : 'worlds').append(b);
   });
+  $('formList').append(...FORMS.map((f, k) => { const li = el('li'); li.innerHTML = formIcon(k); li.firstChild.style.color = f.c; li.append(el('div', {}, el('b', { textContent: `${SHIPS[k].name}: ${f.name}` }), f.hint)); return li; }));
   $('itemList').append(...Object.entries(ITEMS).map(([k, v]) => { const li = el('li'); li.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${ICON[k]}</svg>`; li.append(el('div', {}, el('b', { textContent: v.name }), v.hint)); return li; }));
 }
 // The career panel: six cups, and what the one you picked holds
+const misCourse = (G) => COURSES.findIndex((c) => c.id === MISSIONS[G.misSel ?? nextMission(G.career)].at);
+const starSvg = (n, of = 3) => `<svg class="stars" viewBox="0 0 ${of * 22} 20" role="img" aria-label="${n} of ${of} stars">${Array.from({ length: of }, (_, i) => `<path transform="translate(${i * 22})" d="M10 1l2.700 6 6.300.700-4.700 4.300 1.300 6.500L10 15.200 4.400 18.500l1.300-6.500L1 7.700 7.300 7z" fill="${i < n ? '#ffc83c' : 'currentColor'}" opacity="${i < n ? 1 : 0.25}"/>`).join('')}</svg>`;
+// Story: six chapters, their missions, and the one you picked
+function drawStory(G) {
+  const s = G.career, n = (G.misSel ??= nextMission(s)), ch = (G.chSel ??= MISSIONS[n].ch), m = MISSIONS[n], open = storyOpen(s, n); press('chapters', (b, i) => i === ch);
+  [...$('chapters').children].forEach((b, i) => b.classList.toggle('shut', !storyOpen(s, MISSIONS.find((q) => q.ch === i).n))); $('chLine').textContent = CHAPTERS[ch].line;
+  $('missions').replaceChildren(...MISSIONS.filter((q) => q.ch === ch).map((q) => { const on = storyOpen(s, q.n), c = COURSES.find((x) => x.id === q.at), b = el('button', { type: 'button', className: (on ? '' : 'shut') + (q.kind === 'boss' ? ' boss' : ''), onclick: () => { G.misSel = q.n; G.sound.boot(); G.sound.play('click'); drawCareer(G); if (on) G.lookAt(misCourse(G)); } }); b.setAttribute('aria-pressed', q.n === n);
+    b.innerHTML = q.kind === 'boss' ? `<i class="pic">${face(RIVALS[q.who[0]].name.toLowerCase())}</i>` : `<i class="pic"><svg viewBox="0 0 44 44">${DISC[c.sectors[c.sectors.length > 1 ? 1 : 0]] || ''}</svg></i>`; b.append(el('div', {}, el('b', { textContent: q.name }), el('small', { textContent: q.kind === 'boss' ? `Boss: ${RIVALS[q.who[0]].name}` : worldOf(q.at) }))); const e = el('em'); e.innerHTML = on ? starSvg(starsOf(s, q)) : ''; b.append(e); return b; }));
+  const F = m.kind === 'boss' ? FORMS[RIVALS[m.who[0]].kind] : null; $('mBrief').textContent = open ? G.misBrief(m) + '.' + (F && !starsOf(s, m) && RIVALS[m.who[0]].kind ? ` Win the ${SHIPS[RIVALS[m.who[0]].kind].name} and its ultimate form, ${F.name}.` : '') : 'Finish the mission before it to open this one.'; $('misGo').hidden = !open; if (!$('misGo').disabled) $('misGo').textContent = starsOf(s, m) ? 'Fly again' : 'Fly mission';
+}
 function drawCareer(G) {
+  const st = G.careerTab !== 'cups'; press('careerSeg', (b) => (b.dataset.v === 'cups') !== st); $('storyBox').hidden = !st; $('cupBox').hidden = st; $('pTitle').textContent = st ? 'Story' : 'Cups'; if (st) return drawStory(G);
   const s = G.career, n = countMedals(G.best); $('mCount').innerHTML = `${medalSvg(3)}<span></span>`; $('mCount').lastChild.textContent = `${n} of ${COURSES.length} medals`;
   [...$('cups').children].forEach((b, i) => { const c = CUPS[i], p = s.cups[c.id] || 0, open = cupOpen(s, i); b.setAttribute('aria-pressed', i === G.cupSel); b.classList.toggle('shut', !open); b.firstChild.innerHTML = cupSvg(open ? p : -1, 34); b.lastChild.textContent = !open ? 'Locked' : s.run?.cup === c.id ? `Race ${s.run.i + 1} of ${c.tracks.length} next` : p ? `Best: ${ORD[p]}` : `${c.tracks.length} races, ${LEVEL[c.k]}`; });
   const i = G.cupSel, c = CUPS[i], open = cupOpen(s, i), on = s.run?.cup === c.id; $('cupTracks').replaceChildren(...c.tracks.map((t, k) => { const q = COURSES.find((x) => x.id === t), li = el('li', { className: on && k < s.run.i ? 'done' : on && k === s.run.i ? 'next' : '' }); li.innerHTML = `<svg viewBox="0 0 44 44" aria-hidden="true">${DISC[q.sectors[q.sectors.length > 1 ? 1 : 0]] || ''}</svg>`; li.append(el('div', {}, el('b', { textContent: q.name }), el('span', { textContent: worldOf(t) }))); return li; }));
@@ -113,10 +132,11 @@ export function drawLobby(G) {
   press('skins', (b, i) => i === G.me.skin); [...$('skins').children].forEach((b, i) => b.classList.toggle('shut', !finishOpen(G.career, G.best, i))); press('kindSeg', (b, i) => !!i === G.trial); for (const b of $('pane-race').querySelectorAll('.vs')) b.hidden = G.trial; $('trialNote').hidden = !G.trial;
   for (const b of $('pane-track').querySelectorAll('.card')) { const c = COURSES[+b.dataset.c], m = medal(c.id, G.best[c.id]), e = b.lastChild; if (e.dataset.m !== String(m)) { e.dataset.m = m; e.innerHTML = m ? medalSvg(m) : ''; } }
   const s = SHIPS[peek >= 0 ? peek : G.me.kind], bars = [['Top speed', (s.top - 110) / 16], ['Launch', (s.acc - 36) / 30], ['Handling', (s.turn - 1.4) / 0.9], ['Boost', (s.boost - 0.6) / 0.75], ['Weight', (s.mass - 0.5) / 1.2]]; $('shipName').textContent = s.name; $('shipNote').textContent = peek >= 0 ? shipHow(peek) : s.note;
+  { const k = peek >= 0 ? peek : G.me.kind, F = FORMS[k], open = formOpen(G.career, k), b = $('formBtn'); b.style.setProperty('--c', F.c); b.classList.toggle('shut', !open); b.firstElementChild.innerHTML = formIcon(k); b.children[1].replaceChildren(el('b', { textContent: F.name }), el('small', { textContent: open ? F.hint : formHow(k) })); b.lastElementChild.hidden = peek >= 0; }
   $('stats').replaceChildren(...bars.flatMap(([n, v]) => { const f = el('b'); f.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; return [el('span', { textContent: n }), el('i', {}, f)]; }));
   $('cName').textContent = c.name; $('cPlace').textContent = route ? c.blurb : loc.place; const best = G.best[c.id];
   const got = medal(c.id, best), up = Math.min(3, got + 1); $('cBest').innerHTML = got ? medalSvg(got) : ''; $('cBest').append((best ? 'Best lap ' + fmtTime(best) + '. ' : '') + (got < 3 ? `${MEDALS[up]} lap ${fmtTime(target(c.id, up))}` : '')); $('tInfo').replaceChildren(el('b', { textContent: c.name }), ' ' + (route ? places(c) : loc.twist));
-  $('vTrack').textContent = 'Change'; $('vShip').textContent = SHIPS[G.me.kind].name; $('vRace').textContent = G.trial ? 'Time trial' : `${G.sel.l} lap${G.sel.l > 1 ? 's' : ''}, ${G.sel.b || 'no'} rivals`; { const r = G.career.run, q = r ? CUPS.find((k) => k.id === r.cup) : CUPS.find((k) => !inThree(G.career.cups[k.id])); $('vCareer').textContent = q ? q.name : 'All cups won'; }
+  $('vTrack').textContent = 'Change'; $('vShip').textContent = SHIPS[G.me.kind].name; $('vRace').textContent = G.trial ? 'Time trial' : `${G.sel.l} lap${G.sel.l > 1 ? 's' : ''}, ${G.sel.b || 'no'} rivals`; { const m = MISSIONS[nextMission(G.career)]; $('vCareer').textContent = totalStars(G.career) && starsOf(G.career, m) ? `${totalStars(G.career)} stars` : m.name; }
   const live = G.net.state === 'live', ps = [{ n: G.me.name, c: G.me.color, pts: G.pts, me: 1 }, ...G.pilots()];
   $('gridName').textContent = G.net.grid === 'open' ? 'Open grid' : 'Private grid ' + G.net.grid; $('priv').textContent = G.net.grid === 'open' ? 'Make a private grid' : 'Back to the open grid';
   $('net').textContent = (!live ? 'Not connected to other pilots. You can still race the rivals.' : ps.length === 1 ? 'Connected. Anyone who opens this page joins you here.' : `${ps.length} pilots here. Anyone can pick the course and start.`) + (live && G.net.kind === 'p2p' ? ' Pilots here are linked browser to browser, so they can see each other\'s network address.' : '');
@@ -132,6 +152,14 @@ const put = (el0, v) => { if (memo.get(el0) !== v) { memo.set(el0, v); el0.textC
 let H; const hudEls = () => (H ||= { rank: q1('#rank b'), of: q1('#rank span'), lap: q1('#lap b'), prog: q1('#prog i'), kmh: q1('#speed b'), unit: q1('#speed span'), val: q1('#speed .val'), chg: q1('#speed .chg'), drift: [...q1('#drift').children] });
 // the speedometer is a row of short dashes: this is the dash pattern lit up to v (0..1), out of a path 100 long
 const dashes = (v) => { const n = Math.round(Math.max(0, Math.min(1, v)) * 41); return '1.55 .85 '.repeat(n) + '0 200'; };
+const FORM_ICON = [ // one mark for each ultimate form
+  '<path d="M24 6c3 7 1 9 6 12 6 1 10-2 14-6-1 9-6 14-13 16-2 6-4 9-7 14-3-5-5-8-7-14C10 26 5 21 4 12c4 4 8 7 14 6 5-3 3-5 6-12z"/>', '<path d="M24 5l15 8-4 8 5 9-9 13H17L8 30l5-9-4-8zM18 20l6 5 6-5M24 25v12" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>', '<path d="M24 14l4 6-4 24-4-24zM21 17C12 6 5 7 3 11s7 10 17 11zM27 17C36 6 43 7 45 11s-7 10-17 11zM21 25c-8-1-13 3-12 7s8 1 12-4zM27 25c8-1 13 3 12 7s-8 1-12-4z"/>', '<circle cx="24" cy="24" r="10"/><path d="M24 3v8M24 37v8M3 24h8M37 24h8M9 9l6 6M33 33l6 6M39 9l-6 6M15 33l-6 6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
+  '<path d="M24 8c4 6 11 9 21 10-6 3-9 7-10 12-4-3-7-3-9 0l-1 14h-2l-1-14c-2-3-5-3-9 0-1-5-4-9-10-12C13 17 20 14 24 8z"/>', '<path d="M24 2l5 26h-10zM15 24l3 4-4 12zM33 24l-3 4 4 12zM21 31h6l-1 14h-4z"/>', '<path d="M24 4l17 10v20L24 44 7 34V14zM24 13l-9 5.500v11L24 35l9-5.500v-11z" fill-rule="evenodd"/>', '<path d="M22 14L4 6c1 7 6 11 15 13L6 20c2 5 7 7 14 6l-9 7c4 3 8 1 11-3v14h4V30c3 4 7 6 11 3l-9-7c7 1 12-1 14-6l-13-1c9-2 14-6 15-13l-18 8zM24 2a7 2.500 0 1 1 0 5 7 2.500 0 1 1 0-5z"/>'];
+export const formIcon = (k) => `<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">${FORM_ICON[k]}</svg>`;
+function drawUltra(p) { // the ring round the mark fills with the meter; in the form it runs down
+  const u = $('ult'), F = FORMS[p.kind], show = p.ug > 0 || p.ul > 0; if (u.hidden === show) u.hidden = !show; if (!show) return; if (u.dataset.k !== String(p.kind)) { u.dataset.k = p.kind; u.firstElementChild.innerHTML = formIcon(p.kind); u.style.setProperty('--c', F.c); u.style.setProperty('--c2', F.c2); }
+  const v = (p.ul > 0 ? p.ul / F.time : p.ult).toFixed(3), st = p.ul > 0 ? 'on' : p.ult >= 1 ? 'ready' : ''; if (u.dataset.v !== v) { u.dataset.v = v; u.style.setProperty('--v', v); } if (u.dataset.st !== st) u.dataset.st = st;
+}
 export function drawHud(G, list, me) {
   const E = hudEls(), n = list.length, r = Math.max(0, list.indexOf(me)) + 1, T = G.T, p = me.p; put(E.rank, r); put(E.of, '/' + n);
   if (rankWas && rankWas !== r && G.t > 1) { E.rank.className = ''; void E.rank.offsetWidth; E.rank.className = r < rankWas ? 'up' : 'down'; } rankWas = r;
@@ -142,6 +170,8 @@ export function drawHud(G, list, me) {
   const key = T.multi ? `${G.race.i}|${p.sec}|${lap}|${me.fin ? 1 : 0}` : ''; if (key !== routeKey) { routeKey = key; $('route').replaceChildren(...(T.multi ? T.loops.map((_, k) => el('i', { className: k === p.sec ? 'on' : k < p.sec ? 'done' : '' })) : [])); }
   put(E.kmh, p.hyp > 0 ? '299792' : Math.round(p.vs * 10)); put(E.unit, p.hyp > 0 ? 'km/s' : 'km/h'); const st = p.boost > 0 ? 'boost' : ''; if ($('speed').dataset.state !== st) $('speed').dataset.state = st;
   const d = dashes(p.hyp > 0 ? 1 : p.vs / 175); if (memo.get(E.val) !== d) { memo.set(E.val, d); E.val.style.strokeDasharray = d; } E.chg.style.strokeDasharray = `${(Math.min(1, p.boost / 1.6) * 100).toFixed(0)} 200`;
+  { const g = $('goal'), M = G.mis; if (g.hidden === !!M) g.hidden = !M; if (M && !me.fin) { const [t, hot] = M.goal(Math.max(0, G.t)); put(g, t); g.classList.toggle('hot', hot); } }
+  drawUltra(G.spec ? { ug: 0, ul: 0 } : p);
   $('drift').classList.toggle('on', !!p.drift); if (p.drift) [[0, 0.5], [0.5, 1.15], [1.15, 1.9]].forEach(([a, b], i) => E.drift[i].style.setProperty('--v', Math.max(0, Math.min(1, (p.charge - a) / (b - a))).toFixed(2)));
   // the field, with the gap to you in seconds
   const rows = list.slice(0, 8).map((e, i) => { const g = e === me || e.gone || p.vs < 20 ? '' : e.fin || me.fin ? '' : ((e.p.d - p.d) / Math.max(60, p.vs)).toFixed(1).replace(/^(?!-)/, '+').replace(/^\+0\.0$|^-0\.0$/, ''); return [i + 1, e, g]; }), bk = rows.map(([i, e, g]) => i + e.id + g + e.name).join();
@@ -166,6 +196,7 @@ export const POINTS = [15, 12, 10, 8, 6, 5, 4, 3, 2, 1];
 const row = (n, color, name, a, b, mine) => { const q = el('i'); if (color) q.style.background = color; return el('li', { className: mine ? 'me' : '' }, el('b', { textContent: n }), q, el('em', { textContent: name }), el('span', { textContent: a }), el('span', { textContent: b })); };
 const news = (G) => { $('rNews').replaceChildren(...(G.news || []).map((t) => el('li', { textContent: t }))); $('rNews').hidden = !G.news?.length; };
 export function drawResults(G, list, me) {
+  if (G.mis) return drawMission(G, list, me);
   const c = COURSES[G.race.c], b = $('again'); if (G.solo === 'cup' && G.cup?.done) $('rNews').hidden = true; else news(G); $('replay').hidden = !G.dev.cinema.canReplay(); $('back').textContent = G.solo === 'cup' ? 'Leave the cup' : 'Main menu';
   if (G.solo === 'trial') {
     const best = Math.min(...G.laps), id = c.id; $('rTitle').textContent = c.name; $('rSub').textContent = `Gold ${fmtTime(target(id, 3))}, silver ${fmtTime(target(id, 2))}, bronze ${fmtTime(target(id, 1))}. Your best ${fmtTime(G.best[id])}`;
@@ -182,3 +213,23 @@ export function drawTable(G) {
   $('rTitle').textContent = done ? (inThree(place) ? ['', `You win the ${cup.name}`, `Second in the ${cup.name}`, `Third in the ${cup.name}`][place] : `${cup.name}: ${ORD[place]}`) : `${cup.name}, after ${i + 1} of ${cup.tracks.length}`; $('rSub').innerHTML = done && inThree(place) ? cupSvg(place, 92) : ''; if (!(done && inThree(place))) $('rSub').textContent = done ? 'The first three win a trophy. Try again any time.' : '';
   $('results').replaceChildren(...T.map(([id, v], k) => row(k + 1, color(id), id === 'me' ? G.me.name : RIVALS[(+id[1] + CUPS.indexOf(cup)) % 8].name, '', `${v} pts`, id === 'me'))); $('replay').hidden = true; $('again').disabled = false; $('again').textContent = done ? 'Back to the cups' : `Next: ${placeName(cup.tracks[i + 1])}`; $('back').textContent = done ? 'Main menu' : 'Leave the cup';
 }
+function drawMission(G, list, me) {
+  const M = G.mis, m = M.m, ok = M.stars > 0, b = $('again'); news(G); $('rTitle').textContent = ok ? 'Mission complete' : 'Mission failed'; $('replay').hidden = !G.dev.cinema.canReplay(); $('back').textContent = 'Story';
+  $('rSub').innerHTML = ok ? `<span class="big3">${starSvg(M.stars)}</span>` : ''; $('rSub').append(ok ? `${m.name}${M.stars < 3 ? '. Fly it again for more stars.' : ''}` : `${M.failed}. ${G.misBrief(m)}.`);
+  const vs = list.length > 1 && (ok || !['chase'].includes(m.kind)) && m.kind !== 'escape'; const lead = list[0]?.fin; $('results').replaceChildren(...(vs ? list.map((e, i) => row(i + 1, COLORS[e.color], e.name, e.fin && lead ? (i ? '+' + (Math.max(0, e.fin - lead) / 1000).toFixed(2) + ' s' : fmtTime(e.fin)) : 'Racing', '', e === me)) : ok ? [row('', COLORS[me.color], 'Your time', fmtTime(me.fin), '', true)] : []));
+  if (!b.disabled) b.textContent = ok ? 'Continue' : 'Try again';
+}
+
+// ---------------------------------------------------------------- story scenes: one speaker at a time, over the world
+let scn = null; export const sceneOn = () => !!scn;
+export function playScene(G, lines, done) {
+  const S = $('scene'), pic = $('scPic'), name = $('scName'), text = $('scText'); let i = -1, n = 0, timer = 0, whole = ''; $('msg').classList.remove('on');
+  const end = () => { clearInterval(timer); scn = null; S.hidden = true; document.body.classList.remove('talk'); done?.(); };
+  const full = () => { clearInterval(timer); n = whole.length; text.textContent = whole; };
+  const next = () => { if (n < whole.length) return full(); if (++i >= lines.length) return end(); const [who, t] = lines[i], c = CAST[who], me = who === 'you'; S.classList.toggle('me', me); if (pic.dataset.who !== who || i === 0) { pic.dataset.who = who; pic.innerHTML = face(who, COLORS[G.me.color]); pic.classList.remove('in'); void pic.offsetWidth; pic.classList.add('in'); }
+    name.replaceChildren(me ? G.me.name : c.name, el('small', { textContent: me ? '' : c.role })); whole = t; n = 0; text.textContent = ''; $('scNext').textContent = i === lines.length - 1 ? (G.mode === 'race' ? 'Continue' : 'Go') : 'Next'; clearInterval(timer); if (G.calm) full(); else timer = setInterval(() => { n = Math.min(whole.length, n + 2); text.textContent = whole.slice(0, n); if (n >= whole.length) clearInterval(timer); }, 28); if (i) G.sound.play('radio'); };
+  scn = { next, end }; S.hidden = false; document.body.classList.add('talk'); S.onclick = (e) => { if (e.target.id === 'scSkip') return end(); next(); }; next(); $('scNext').focus({ preventScroll: true });
+}
+addEventListener('keydown', (e) => { if (!scn) return; if (e.code === 'Escape') { e.preventDefault(); scn.end(); } else if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); scn.next(); } }, true);
+// a call on the radio during a race
+let rt; export function radio(line) { const R = $('radio'); clearTimeout(rt); if (!line) { R.classList.remove('on'); return; } $('raPic').innerHTML = face(line[0]); $('raName').textContent = CAST[line[0]].name; $('raText').textContent = line[1]; R.classList.add('on'); rt = setTimeout(() => R.classList.remove('on'), 2600 + line[1].length * 45); }
