@@ -17,3 +17,5 @@ export function noise2(x, y) {
 }
 export function fbm2(x, y, o = 4) { let s = 0, a = 0.5; for (let i = 0; i < o; i++) { s += a * noise2(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.7; a *= 0.5; } return s; }
 export const fmtTime = (ms) => { if (!ms) return '--'; const m = Math.floor(ms / 60000), s = (ms % 60000) / 1000; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
+// The page's size, kept here. Asking the browser for it makes it lay out the whole page there and then if anything in it has changed, which the race display does all the time: in the middle of a frame that was the worst hitch on phones.
+export const page = { w: 1, h: 1, dpr: 1 }; const sizeUp = () => { page.w = innerWidth; page.h = innerHeight; page.dpr = devicePixelRatio || 1; }; if (typeof innerWidth === 'number') { sizeUp(); addEventListener('resize', sizeUp, true); }

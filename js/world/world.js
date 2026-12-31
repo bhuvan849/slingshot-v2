@@ -5,6 +5,8 @@ import { rng, clamp, smooth } from '../util.js';
 import { lightStrip } from './lights.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { roadTile, dropTile } from './roads.js';
+import { night } from './night.js';
+import { paintTiles, dropTiles } from './tiles.js';
 import * as kit from './kit.js';
 import { LOOKS } from './looks.js';
 import { buildTrack } from './trackmesh.js';
@@ -41,7 +43,7 @@ export class World {
     // bounded meshes, so rejecting a whole chunk is much cheaper than visiting its
     // instances in the renderer.
     this.viewProj = new THREE.Matrix4(); this.frustum = new THREE.Frustum(); this.bounds = new THREE.Sphere();
-    this.u = { uT: { value: 0 }, tSky: { value: null }, uHue: { value: new THREE.Color(1, 1, 1) }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uAirK: { value: l.airK ?? 1 }, uAirD: { value: new V(...l.sunDir).normalize() }, uAirG: { value: kit.C(l.sun).multiplyScalar(Math.min(1.1, (l.haze ?? 0.25) * 1.5) * Math.min(1, (l.fog || 0) * 6000)) }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
+    this.u = { uT: { value: 0 }, uNight: { value: 0 }, tSky: { value: null }, uHue: { value: new THREE.Color(1, 1, 1) }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uAirK: { value: l.airK ?? 1 }, uAirD: { value: new V(...l.sunDir).normalize() }, uAirG: { value: kit.C(l.sun).multiplyScalar(Math.min(1.1, (l.haze ?? 0.25) * 1.5) * Math.min(1, (l.fog || 0) * 6000)) }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
       c.lerp(new THREE.Color(0.35 * m, 0.55 * m, m), 0.5).multiplyScalar(0.075 / m); } // the thin light along every silhouette takes the colour of this world's horizon
     this.lampU = kit.lampSet(); // passing lights near the road (kit.js, LAMPS)
     this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
@@ -59,7 +61,7 @@ export class World {
     loc.build(this, kit); // sky, far bodies, land, scenery
     this.scene.traverse((o) => { o.userData.loc = 1; }); // what the location put there, as opposed to the circuit's own parts (for tools/audit.mjs)
     const taken = occupancy(this); buildTrack(this, { ...opt, arch: loc.arch });
-    if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); fringe(this, taken); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
+    if (loc.look !== undefined && loc.build && !opt.bare) { const n = this.scene.children.length; dress(this, taken); fringe(this, taken); night(this); (this.trim ||= []).push(...this.scene.children.slice(n).map((m) => ({ m, c: this.cull.find((q) => q.m === m) }))); events(this); }
     if (!opt.loose) gather(this, new THREE.PerspectiveCamera()); this.lods ||= []; if (!opt.loose) herd(this); if (q > 0 && this.stripU) this.stripU.value = lightStrip(this); depths(this); this.backdrop(); this.scene.environment = noSky(); this.scene.environmentIntensity = this.look.envK ?? 0.8;
   }
   // put an object at track coordinates, oriented with the deck there (z along the track, y up from the surface)
@@ -93,7 +95,7 @@ export class World {
   // (Taken from the world's own scene with everything else hidden, so that the sky is drawn by the very shaders the race
   // uses, and with one generator for all worlds: a new one each time would have its slow blur shader compiled again.)
   bake(gl) {
-    if (this.road) this.road.u.tRoad.value = roadTile(gl, this.road.kind, this.q); while (this.paint?.next(gl)); // (whatever is still to be painted of the sky)
+    if (this.road) this.road.u.tRoad.value = roadTile(gl, this.road.kind, this.q); paintTiles(gl, this); while (this.paint?.next(gl)); // (whatever is still to be painted of the sky)
     const out = this.scene.children.filter((o) => o !== this.far && !o.isLight && o.visible), sh = gl.shadowMap.needsUpdate; for (const o of out) o.visible = false; gl.shadowMap.needsUpdate = false; this.scene.matrixWorldAutoUpdate = true;
     this.far.position.set(0, 0, 0); this.env = sky(gl).fromScene(this.scene, 0.02, 1, 12000); for (const o of out) o.visible = true; gl.shadowMap.needsUpdate = sh; this.scene.environment = this.env.texture; this.table = foldSky(gl, this.env.texture); this.u.tSky.value = this.table.texture;
   }
@@ -133,15 +135,20 @@ export class World {
   glance(cam) { if (!this.herds) return; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const h of this.herds) h.look(cam, this.frustum, 5, this.q); }
   prerender(gl, cam) {
     this.u.uPx.value = (gl.domElement.height / 720) * (this.pxK || 1); if (this.q < 1 || this.veiled) return; this.frame++;
-    const far = this.q > 1 ? 750 : 420, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) { if (!c.m.visible) continue; const d = c.c.distanceTo(cam.position); if (d - c.b > far || c.b < d * 0.02) { c.m.visible = false; off.push(c.m); } } // (too far, or too small to make out in a reflection)
+    const phone = this.phone && this.q < 2, mid = this.q === 1, far = this.q > 1 ? 750 : phone ? 260 : 360, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) { if (!c.m.visible) continue; const d = c.c.distanceTo(cam.position); if (d - c.b > far || c.b < d * (phone ? 0.05 : mid ? 0.032 : 0.02)) { c.m.visible = false; off.push(c.m); } } // (too far, or too small to make out in a reflection)
     // the rest: single things that are in no list. The small ones far off are not worth drawing twice
-    for (const o of (this.odd ||= this.oddOnes())) { if (!o.visible) continue; const g = o.geometry, r = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(), d = P0.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld).distanceTo(cam.position); if (d - r > far || r < d * (this.q > 1 ? 0.025 : 0.04)) { o.visible = false; off.push(o); } }
+    for (const o of (this.odd ||= this.oddOnes())) { if (!o.visible) continue; const g = o.geometry, r = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(), d = P0.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld).distanceTo(cam.position); if (d - r > far || r < d * (this.q > 1 ? 0.025 : phone ? 0.09 : 0.06)) { o.visible = false; off.push(o); } }
+    if (phone || mid) for (const o of (this.fine1 ||= this.fineOnes())) if (o.visible) { o.visible = false; off.push(o); }
     // trackside dressing: near things show in the deck, none of it in the sea
-    const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : 90);
+    const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : phone ? 35 : 65);
     const low = (this.low ||= []); low.length = 0; for (const l of this.lods) if (!l.on && l.m.visible && (this.q < 2 || l.c.distanceTo(cam.position) - l.b > 60)) { l.m.geometry = l.lo; low.push(l); } // reflections are small and blurred: the coarse shapes do
     if (this.deckMirror) this.deckMirror.render(gl, this.scene, cam, this.deckHide, null);
     if (this.mirrors.length) { if (this.trim) for (const c of this.trim) drop(c, -1e9); if (this.herds) for (const h of this.herds) if (h.trim && h.mir) { h.mir.visible = false; off.push(h.mir); } } const n = this.q > 1 ? 2 : 4; this.mirrors.forEach((m, i) => { if ((this.frame + i * 2) % n === (n > 2 ? 1 : 0) || !m.drawn) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
     for (const m of off) m.visible = true; for (const l of low) l.m.geometry = l.hi;
+  }
+  // What a phone's small, soft reflection cannot show anyway: tufts, flags, drifting specks, thin see-through things, the road's own underside
+  fineOnes() {
+    const out = [], go = (o) => { if (o.userData.keep || o === this.far) return; const m = o.material; if (m && !Array.isArray(m)) { const k = String(m.customProgramCacheKey?.() || ''); if (o.isPoints || o.isSprite || (o.isInstancedMesh && m.transparent) || (m.isShaderMaterial && m.transparent) || (k.length < 40 && /^(fringe|under|kerb|dress-|stone|ev-)/.test(k))) out.push(o); } for (const c of o.children) go(c); }; go(this.scene); return out;
   }
   oddOnes() {
     const known = new Set([...this.cull.map((c) => c.m), ...(this.trim || []).map((t) => t.m), ...this.lods.map((l) => l.m), ...(this.deckHide || []), this.far]), out = []; const go = (o) => { if (known.has(o) || o.userData.keep) return; if ((o.isMesh || o.isPoints) && !o.isBatchedMesh && !o.isInstancedMesh && o.geometry?.attributes.position && !o.children.length) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere?.radius > 0) out.push(o); } for (const c of o.children) go(c); }; go(this.scene); return out;
@@ -157,7 +164,7 @@ export class World {
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }
   dispose() {
-    this.stripU?.value?.dispose(); if (this.road) dropTile(this.road.u.tRoad.value);
+    this.stripU?.value?.dispose(); if (this.road) dropTile(this.road.u.tRoad.value); dropTiles(this);
     for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
     this.gone = true; this.lut?.dispose(); this.paint?.box.dispose(); this.paint?.brush.dispose(); this.paint?.cards.forEach((c) => c.dispose()); this.env?.dispose(); this.table?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
   }

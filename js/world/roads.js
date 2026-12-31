@@ -31,7 +31,7 @@ export const ROADS = {
 };
 
 // Every pattern below repeats after (16, 32) metres. h2, n2, vor take the number of cells after which they repeat.
-const PARS = `varying vec2 vUv;
+export const PARS = `varying vec2 vUv;
 float h1(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13);}
 vec2 h2(vec2 p){return vec2(h1(p),h1(p+vec2(17.3,91.7)));}
 float n2(vec2 p,vec2 r){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(mod(i,r)),h1(mod(i+vec2(1,0),r)),f.x),mix(h1(mod(i+vec2(0,1),r)),h1(mod(i+1.,r)),f.x),f.y);}

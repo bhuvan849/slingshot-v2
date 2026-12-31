@@ -2,7 +2,7 @@
 // replay of a race's best moments, the podium, and photo mode. main.js asks it once a frame whether it wants the camera.
 // None of it touches the race: a replay moves copies of the ships' states and puts the real ones back afterwards.
 import * as THREE from 'three';
-import { clamp, lerp, mod, smooth } from './util.js';
+import { clamp, lerp, mod, smooth, page } from './util.js';
 import { COURSES, LOCATIONS } from './courses.js';
 import { createShip, label, disposeOf, COLORS } from './ships.js';
 import * as kit from './world/kit.js';
@@ -100,7 +100,7 @@ export class Cinema {
 
   // ---------------------------------------------------------------- the cameras. Returns true if it has placed the camera this frame.
   camera(dt, now) {
-    const G = this.G, D = this.director, L = D.lens, T = G.T, e = G.focus; if (G.mode !== 'race' || !e?.pos) return false; const p = e.p, tall = innerWidth < innerHeight, calmLens = () => Object.assign(L, { blur: 0, ca: 0.06, vig: 0.32, sat: 1 });
+    const G = this.G, D = this.director, L = D.lens, T = G.T, e = G.focus; if (G.mode !== 'race' || !e?.pos) return false; const p = e.p, tall = page.w < page.h, calmLens = () => Object.assign(L, { blur: 0, ca: 0.06, vig: 0.32, sat: 1 });
     if (G.t < -COUNT - 0.02 && !this.kind && !G.calm) { this.set('intro'); this.fx.clear?.(); }
     if (this.kind === 'intro') { if (G.t >= -COUNT) { this.set(''); D.cue('cut'); return false; } this.intro(G.t + COUNT + INTRO, tall); calmLens(); return true; }
     if (this.kind === 'photo') {

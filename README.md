@@ -21,12 +21,16 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
   boost. Ride a ship's wake for a moment, then pull out beside it, and the slingshot throws you past.
 - Every world's road is made of something of its own: hexagons, tread plate, cracked ice, cooling lava, glass over the stars (js/world/roads.js).
   On worlds with a sky the race runs from day into night, or out of it (HOURS in js/world/weather.js).
+  After dark, towns, windows and balloons light up (js/world/night.js; `uNight` in any surface shader says how dark it is, 0 to 1).
+- Land, rocks and metal are tiles painted once by the graphics chip (js/world/tiles.js): moon dust, cracked slabs, sand ripples, snow, grass, moss, rock, plating.
 - Ultimate forms: every ship has one. Drift, draft and pass to fill the ring beside your speed, then press F (or tap the ring).
   While the form is on, press again for its power: fire, a ram, drones, a gravity well, a tidal wave, a blink, a shock wave, slowed time and seven more.
   In an ultimate race, chosen under Rules, every ship keeps its form from start to finish.
   Time trials are flown without them, and a lap flown partly in a form wins no medal.
 - Graphics: Low, Medium, High, Ultra or Auto, under Settings. Every level except Ultra draws a little smaller than the screen and enlarges
   the picture along its edges; heavy moments are drawn smaller still, so the race stays smooth. The speed test there shows how a device keeps up.
+- So is a phone's on Medium and up, unless the speed test finds the plain way quicker there. Whatever may appear in a race is drawn once beforehand, tiny and off
+  screen (`rehearse` in js/post.js), because phones stop for a moment the first time anything new is drawn.
 - On a computer the picture is gathered over several frames from few pixels (js/taa.js), then enlarged along its edges. Skies, planets and moons are
   painted once per world, when it is made, and then only looked at (js/world/sky.js); `band`, `neb`, `nebc`, `cloud` and `skySeed` in js/world/looks.js shape
   them, and an optional `grade: { k, v, dark, lite }` there sets a world's contrast and colours. In shaders, a picture read inside an `if` must use

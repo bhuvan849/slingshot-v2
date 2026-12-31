@@ -11,6 +11,7 @@ import { NOISE, lean } from './world/kit.js';
 import { warmDepths } from './world/batch.js';
 import { warmSky } from './world/world.js';
 import { taaMat, Memory } from './taa.js';
+import { page } from './util.js';
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const mat = (uniforms, fragmentShader, p = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...p });
@@ -197,25 +198,29 @@ export class Post {
     this.build();
   }
   // Is the picture drawn smaller than the screen this frame?
+  // On a phone there are two ways to make the picture: gathered over several frames (new, fewer pixels each time) or all at once with extra
+  // samples. The first is quicker on every chip tried so far; the speed test tries both on the phone it runs on and keeps the quicker.
+  setWay(on) { if (!this.touch || this.newWay === on) return; this.newWay = on; this.build(); }
+  newWay = true;
   get small() { if (this.mem) return this.mem.a.width < this.gl.domElement.width * 0.97; return !this.sharp && (this.s < 0.999 || this.w < this.gl.domElement.width * 0.97); }
   build() {
-    // On a computer the picture is gathered over several frames (taa.js). On a phone each pixel's few samples cost next to nothing and moving a full-size picture about costs a lot, so there edges are smoothed the plain way.
-    const mem = !this.touch && this.gl.extensions.has('EXT_color_buffer_float'); this.mem?.dispose(); this.mem = mem ? new Memory(this.taaM, () => { const t = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: 'UNSIGNED_INT_2_10_10_10_REV' }); t.texture.internalFormat = 'RGB10_A2'; return t; }) : null;
+    // The picture is gathered over several frames (taa.js). On a phone that is on the Low level, or was quicker without in the speed test, edges are smoothed the plain way.
+    const mem = (!this.touch || (this.newWay && this.q > 0)) && this.gl.extensions.has('EXT_color_buffer_float'); this.mem?.dispose(); this.mem = mem ? new Memory(this.taaM, () => { const t = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: 'UNSIGNED_INT_2_10_10_10_REV' }); t.texture.internalFormat = 'RGB10_A2'; return t; }) : null;
     this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.aoA?.dispose(); this.aoC?.dispose(); this.lv?.forEach((b) => b.forEach((x) => x?.dispose())); this.rayRT?.dispose();
     this.rt = buffer({ depthBuffer: true, samples: mem ? 0 : SAMPLES[this.q], stencilBuffer: false, resolveDepthBuffer: mem || this.q > 1 }); // (only the contact shadow looks at the depth afterwards; on a phone that would cost too much below High)
     if (mem || this.q > 1) this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); if (this.q > 1) { const n = 9; if (this.aoM.defines.N !== n) { this.aoM.defines.N = n; this.aoM.defines.FAR = '240.'; this.aoM.needsUpdate = true; } this.aoA = deep({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.aoC = deep(); } else this.aoA = this.aoC = null;
-    this.lv = Array.from({ length: LEVELS[this.q] }, (_, i) => [buffer(), i < LEVELS[this.q] - 1 ? buffer() : null]); this.rayRT = this.q > 0 ? buffer() : null;
-    this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 0 ? 1 : 0, ...(mem ? { TAA: 1 } : {}) }; this.fin.needsUpdate = true; if (mem) { this.taaM.defines = this.q > 1 ? { FULL: 1 } : {}; this.taaM.needsUpdate = true; } this.first.defines = mem ? { TAA: 1 } : {}; this.first.needsUpdate = true; for (const m of [this.fin, this.first]) { m.uniforms.uS.value = mem ? this.one : this.part; m.uniforms.uE.value = mem ? this.one : this.edge; } this.size();
+    const deepest = this.touch && this.q === 1 ? 5 : LEVELS[this.q]; /* (a phone pays for every change of picture it draws into) */ this.lv = Array.from({ length: deepest }, (_, i) => [buffer(), i < deepest - 1 ? buffer() : null]); this.rayRT = this.q > 0 ? buffer() : null;
+    this.passed = false; this.fin.defines = { TAPS: [1, 5, 8][this.q], RAYS: this.q > 0 ? 1 : 0, ...(mem ? { TAA: 1 } : {}) }; this.fin.needsUpdate = true; if (mem) { this.taaM.defines = this.q > 1 ? { FULL: 1 } : {}; this.taaM.needsUpdate = true; } this.first.defines = mem ? { TAA: 1 } : {}; this.first.needsUpdate = true; for (const m of [this.fin, this.first]) { m.uniforms.uS.value = mem ? this.one : this.part; m.uniforms.uE.value = mem ? this.one : this.edge; } this.size();
   }
   size() {
-    const w = innerWidth, h = innerHeight; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? (this.mem ? 2.6 : 8.3) : (this.mem ? FEW : BUDGET)[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
+    page.w = innerWidth; page.h = innerHeight; page.dpr = devicePixelRatio || 1; const w = page.w, h = page.h; this.ratio = this.sharp ? Math.min(2, Math.sqrt(((this.q > 0 ? 8.3 : 3.7) * 1e6) / (w * h))) : Math.max(0.5, Math.min(devicePixelRatio || 1, 2, Math.sqrt(((this.ultra ? (this.mem ? 2.6 : 8.3) : (this.mem ? FEW : BUDGET)[this.q]) * 1e6) / (w * h))) * this.k); // sharp: for a photograph
     const own = Math.min(devicePixelRatio || 1, 2), out = this.sharp || (this.ultra && !this.mem) ? this.ratio : this.ultra ? own : Math.max(this.ratio, Math.min(own, Math.sqrt((SCREEN[this.q] * 1e6) / (w * h)))); this.gl.setPixelRatio(out); this.gl.setSize(w, h, false); let a = Math.min(this.gl.domElement.width, Math.floor(w * this.ratio)), b = Math.min(this.gl.domElement.height, Math.floor(h * this.ratio)); this.rt.setSize(a, b); this.flat.setSize(a, b); this.aoA?.setSize(a >> 1, b >> 1); this.aoC?.setSize(a >> 1, b >> 1); this.w = a; this.h = b; if (this.mem) { const W = this.gl.domElement.width, H = this.gl.domElement.height, k = this.sharp || this.ultra ? 1 : Math.max(a / W, Math.min(1, Math.sqrt((HOLD[this.q] * 1e6) / (W * H)))), mw = Math.round(W * k), mh = Math.round(H * k); this.mem.size(mw, mh); this.flat.setSize(mw, mh); this.mem.len = Math.max(8, Math.min(32, Math.round((8 * mw * mh) / (a * b)))); a = mw; b = mh; }
     if (this.q < 2) { a >>= 1; b >>= 1; } this.lv.forEach((L, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L[0].setSize(a, b); L[1]?.setSize(a, b); if (i === 1) this.rayRT?.setSize(a, b); });
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
   // Draw the picture into part of its buffer: fewer pixels at once, with nothing to rebuild and no hitch. The last pass
   // stretches it back over the screen and lifts the fine detail to make up for it.
-  ease(k) { this.s = k; const w = this.rt.width, h = this.rt.height, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k)), v = this.rt; v.viewport.set(0, 0, a, b); v.scissor.set(0, 0, a, b); v.scissorTest = a < w || b < h; this.part.set(a / w, b / h); this.edge.set(1 - 0.5 / a, 1 - 0.5 / b); this.sw = a; this.sh = b; if (this.mem) { const M = this.mem.a, W = M.width, H = M.height, o = this.gl.domElement.width / W; this.fin.uniforms.uPx.value.set(1 / W, 1 / H); this.fin.uniforms.uSharp.value = 0.1 + 0.04 * Math.min(2, W / a); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.8, ((Math.min(devicePixelRatio || 1, 2) * innerWidth) / W - 0.9))); this.big.uniforms.uZ.value.set(W, H, W, H); return; } this.fin.uniforms.uPx.value.set(1 / a, 1 / b); const o = this.gl.domElement.width / a; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1, (o - 1) * 0.9)); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.9, (Math.min(devicePixelRatio || 1, 2) * innerWidth) / a - 0.9)); this.big.uniforms.uZ.value.set(a, b, w, h); }
+  ease(k) { this.s = k; const w = this.rt.width, h = this.rt.height, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k)), v = this.rt; v.viewport.set(0, 0, a, b); v.scissor.set(0, 0, a, b); v.scissorTest = a < w || b < h; this.part.set(a / w, b / h); this.edge.set(1 - 0.5 / a, 1 - 0.5 / b); this.sw = a; this.sh = b; if (this.mem) { const M = this.mem.a, W = M.width, H = M.height, o = this.gl.domElement.width / W; this.fin.uniforms.uPx.value.set(1 / W, 1 / H); this.fin.uniforms.uSharp.value = 0.1 + 0.04 * Math.min(2, W / a); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.8, ((Math.min(page.dpr, 2) * page.w) / W - 0.9))); this.big.uniforms.uZ.value.set(W, H, W, H); return; } this.fin.uniforms.uPx.value.set(1 / a, 1 / b); const o = this.gl.domElement.width / a; this.fin.uniforms.uSharp.value = Math.max(0, Math.min(1, (o - 1) * 0.9)); this.big.uniforms.uSh.value = Math.max(0.2, Math.min(0.9, (Math.min(page.dpr, 2) * page.w) / a - 0.9)); this.big.uniforms.uZ.value.set(a, b, w, h); }
   setScene(scene) { this.scene = scene; }
   reset() { this.s = this.top = 1; this.late = this.calm = this.held = this.rest = 0; this.sum = this.n = this.wait = 0; this.tries = 0; this.capped = false; this.good = 0; this.last = 0; }
   setTier(q) { q = Math.max(0, Math.min(2, q)); if (q === this.q) return; this.q = q; this.build(); this.onTier(q); }
@@ -247,7 +252,20 @@ export class Post {
   }
   // The same for things that are added to a world later (effects, what pilots drop on the track): their programs are
   // requested as they will be drawn in `scene`, so the first boost ring or wormhole does not stall the picture.
-  warmWith(obj, scene) { const gl = this.gl, cur = gl.getRenderTarget(); try { gl.setRenderTarget(this.primeTarget()); gl.compile(obj, this.cam, scene); } catch { /* not vital */ } gl.setRenderTarget(cur); }
+  warmWith(obj, scene) { (this.unseen ||= []).push(obj); const gl = this.gl, cur = gl.getRenderTarget(); try { gl.setRenderTarget(this.primeTarget()); gl.compile(obj, this.cam, scene); } catch { /* not vital */ } gl.setRenderTarget(cur); }
+  // Compiling is only half of it: phones' graphics chips finish a program the first time something is drawn with it, and the picture stands still for
+  // that long. So, one at a time and while nobody is looking (the lobby, the countdown, light speed), what was asked for above is drawn once, tiny and off screen.
+  rehearse(world) {
+    if (this.view && !this.passed) { this.passed = true; const gl = this.gl; if (this.rayRT) this.pass(this.rays, this.rayRT); gl.setRenderTarget(null); gl.setScissorTest(true); gl.setScissor(0, 0, 1, 1); this.copy.uniforms.t.value = this.lv[0][0].texture; this.pass(this.copy, null); gl.setScissorTest(false); return true; } // (two passes that are not in every picture; the picture itself is drawn over them right after)
+    const obj = this.unseen?.[0]; if (!obj || !world?.scene) return false; let top = obj; while (top.parent) top = top.parent; const gl = this.gl, S = top.isScene ? top : world.scene, L = 7, undo = [], set = (o, k, v) => { const w = o[k]; if (w !== v) { undo.push(() => { o[k] = w; }); o[k] = v; } }; let wait = false;
+    obj.traverse((o) => { const p = o.material && !Array.isArray(o.material) && gl.properties.get(o.material).currentProgram; if (p && !p.isReady()) wait = true; }); if (wait && (this.waits = (this.waits || 0) + 1) < 240) return false; this.waits = 0; this.unseen.shift();
+    const lit = []; S.traverse((o) => { if (o.isLight && !o.layers.isEnabled(L)) { o.layers.enable(L); lit.push(o); } }); const home = obj.parent; if (top !== S) S.add(obj);
+    for (let o = obj.parent; o && o !== S; o = o.parent) set(o, 'visible', true);
+    obj.traverse((o) => { set(o, 'visible', true); const m = o.layers.mask; o.layers.enable(L); undo.push(() => { o.layers.mask = m; }); if (!o.geometry && !o.isSprite) return; set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); const r = o.geometry?.drawRange; if (r && !r.count) set(r, 'count', o.isPoints ? 1 : 3); });
+    const c = (this.showCam ||= new THREE.PerspectiveCamera(90, 1, 0.1, 5000)); c.layers.set(L); c.position.copy(this.cam.position); c.updateMatrixWorld(); const cur = gl.getRenderTarget(), sh = gl.shadowMap.needsUpdate, au = S.matrixWorldAutoUpdate; gl.shadowMap.needsUpdate = false; S.matrixWorldAutoUpdate = true;
+    try { gl.setRenderTarget(this.primeTarget()); gl.render(S, c); } catch (e) { console.warn('rehearse: ' + e); }
+    gl.setRenderTarget(cur); gl.shadowMap.needsUpdate = sh; S.matrixWorldAutoUpdate = au; for (const f of undo.reverse()) f(); for (const o of lit) o.layers.disable(L); if (top !== S) { S.remove(obj); home?.add(obj); } return true;
+  }
   // How fast is this device, before anything is built? A fixed amount of the kind of sums the surfaces do, timed. The
   // number is about how many milliseconds the picture will take on Medium. (Building a world for one level and then again
   // for another would double the wait on the very first visit.)
@@ -280,7 +298,7 @@ export class Post {
     // shadows are drawn another way (main.js), so nothing in it moves.
     gl.shadowMap.needsUpdate = world.shadows !== false && (this.q > 1 || (world.frame & 1) === 1); // (not in the frames that redraw a sea's mirror)
     world.scene.matrixWorldAutoUpdate = false; world.scene.updateMatrixWorld(); // where everything is: once for the frame, not again for every mirror and shadow
-    const mem = this.mem, shots = mem && this.sharp ? 8 : 1; world.prerender(gl, cam); for (let shot = 0; shot < shots; shot++) { gl.autoClear = auto; mem?.shift(cam, this.sw, this.sh); gl.setRenderTarget(this.rt); gl.render(world.scene, cam); if (this.rt.samples > 0) this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
+    const mem = this.mem, shots = mem && this.sharp ? 8 : 1; if (!this.skip?.mirror) world.prerender(gl, cam); for (let shot = 0; shot < shots; shot++) { gl.autoClear = auto; mem?.shift(cam, this.sw, this.sh); gl.setRenderTarget(this.rt); if (this.skip?.scene) gl.clear(); else gl.render(world.scene, cam); if (this.rt.samples > 0) this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
     const pp = cam.projectionMatrix.elements, ao = this.aoA && !world.veiled ? 1 : 0; if (ao) { // depth d in 0..1 back to metres: z = a / (b - d)
       const n0 = cam.near, f0 = cam.far, m = this.aoM.uniforms; m.tD.value = this.rt.depthTexture; m.uP.value.set((n0 * f0) / (f0 - n0), f0 / (f0 - n0), 1 / pp[0], 1 / pp[5]); m.uR.value.set(pp[0] * 1.3, pp[5] * 1.3); this.texel.set(1 / this.sw, 1 / this.sh); this.pass(this.aoM, this.aoA); this.aoB.uniforms.t.value = this.aoA.texture; this.texel.set(1 / this.aoA.width, 1 / this.aoA.height); this.pass(this.aoB, this.aoC); u.tAO.value = this.aoC.texture; } u.uAO.value = mem ? 0 : ao * 0.85; if (mem) { mem.unshift(cam); const m = this.taaM.uniforms; m.uAO.value = ao * 0.85; m.tAO.value = this.aoC?.texture || null; m.tC.value = this.rt.texture; m.tD.value = this.rt.depthTexture; mem.aim(cam, world, this.sharp ? null : this.movers, this.sw, this.sh); m.uBase.value = this.sharp ? 1 / (shot + 1) : 0.1; this.pass(this.taaM, mem.a); this.seen = mem.flip(); } } u.uWet.value = lens.wet || 0; if (lens.wetC) u.uWetC.value.copy(lens.wetC);
     // glow
@@ -300,10 +318,10 @@ export class Post {
     }
     u.uRays.value = ray; u.t.value = mem ? this.seen.texture : this.rt.texture; u.tGlow.value = low.texture; u.uGlow.value = 0.13 * (world.look.glowK ?? 1) * (1 + (lens.bloom || 0)); u.uBlur.value = lens.blur; u.uCA.value = lens.ca; u.uVig.value = lens.vig; u.uSat.value = lens.sat * (world.look.sat ?? 1.06); u.uFlash.value = lens.flash; { const e = expo ?? 0.85; if (world.lutE !== e) { world.lutE = e; world.lut?.dispose(); world.lut = lutOf(gradeOf(world.look), e); } u.tLut.value = world.lut; } u.uTint.value = lens.tint;
     u.uFocus.value.set(lens.fx, lens.fy); if (lens.heat) u.uHeat.value.copy(lens.heat); u.uT.value = world.u.uT.value % 100; u.uAspect.value = this.w / this.h; u.toneMappingExposure.value = gl.toneMappingExposure = expo ?? 0.85; if (this.small) { const F = this.flat, W = mem ? F.width : this.sw, H = mem ? F.height : this.sh; F.viewport.set(0, 0, W, H); F.scissor.set(0, 0, W, H); F.scissorTest = W < F.width || H < F.height; this.pass(this.fin, F); this.big.uniforms.t.value = F.texture; this.pass(this.big, null); } else this.pass(this.fin, null); gl.autoClear = auto;
-    if (inset && this.q > 0) { // rear view: a small picture of its own, put over the big one. (Into a buffer first: drawn straight to the screen, every surface in the world would need a second program just for this.)
-      const [x, y, w, h] = inset.rect, H = innerHeight, r = (this.rearRT ||= buffer({ depthBuffer: true, samples: 2, resolveDepthBuffer: false })), W2 = Math.max(2, Math.round((w * this.w) / innerWidth)), H2 = Math.max(2, Math.round((h * this.w) / innerWidth)); if (r.width !== W2 || r.height !== H2) r.setSize(W2, H2);
-      inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); world.glance?.(inset.cam); gl.setRenderTarget(r); gl.render(world.scene, inset.cam); this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); gl.autoClear = false;
-      this.copy.uniforms.t.value = r.texture; this.copy.uniforms.toneMappingExposure.value = gl.toneMappingExposure; gl.setRenderTarget(null); gl.setScissorTest(true); gl.setScissor(x, H - y - h, w, h); gl.setViewport(x, H - y - h, w, h); this.pass(this.copy, null); gl.setScissorTest(false); gl.setViewport(0, 0, innerWidth, H); gl.autoClear = auto;
+    if (inset && this.q > 0) { const again = this.q > 1 || !this.rearRT || (this.rearN = (this.rearN || 0) + 1) % (this.touch ? 3 : 2) === 0; // (on a phone it is a third view of the world on top of two: every third frame is enough for so small a picture) // rear view: a small picture of its own, put over the big one. (Into a buffer first: drawn straight to the screen, every surface in the world would need a second program just for this.)
+      const [x, y, w, h] = inset.rect, H = page.h, r = (this.rearRT ||= buffer({ depthBuffer: true, samples: 2, resolveDepthBuffer: false })), W2 = Math.max(2, Math.round((w * this.w) / page.w)), H2 = Math.max(2, Math.round((h * this.w) / page.w)); if (r.width !== W2 || r.height !== H2) r.setSize(W2, H2);
+      if (again) { inset.cam.aspect = w / h; inset.cam.updateProjectionMatrix(); world.glance?.(inset.cam); gl.autoClear = auto; gl.setRenderTarget(r); gl.render(world.scene, inset.cam); this.drop('DRAW_FRAMEBUFFER', 'COLOR_ATTACHMENT0', 'DEPTH_ATTACHMENT'); } gl.autoClear = false;
+      this.copy.uniforms.t.value = r.texture; this.copy.uniforms.toneMappingExposure.value = gl.toneMappingExposure; gl.setRenderTarget(null); gl.setScissorTest(true); gl.setScissor(x, H - y - h, w, h); gl.setViewport(x, H - y - h, w, h); this.pass(this.copy, null); gl.setScissorTest(false); gl.setViewport(0, 0, page.w, H); gl.autoClear = auto;
     }
   }
   // Call once a frame with the real frame time. When half a second or so runs slow it draws fewer pixels; when that is
@@ -339,6 +357,14 @@ export class Post {
     if (!this.view) return 1e9; const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), wait = () => { gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); };
     const once = () => { const t = performance.now(); this.render(...this.view, null); wait(); return performance.now() - t; };
     wait(); return Math.min(once(), once());
+  }
+  // For the speed test: what the picture is made of. Each part is left out in turn and the difference timed, and on a phone both ways of
+  // making the picture are tried and the quicker one kept.
+  parts() {
+    if (!this.view) return null; const gl = this.gl, c = gl.getContext(), px = new Uint8Array(4), wait = () => { gl.setRenderTarget(null); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px); };
+    let js = 1e9; const t = (n = 7) => { const a = []; wait(); for (let i = 0; i < n; i++) { const s = performance.now(); this.render(...this.view, null); js = Math.min(js, performance.now() - s); wait(); a.push(performance.now() - s); } a.sort((x, y) => x - y); return a[n >> 1]; };
+    t(4); const full = t(), own = js; this.skip = { mirror: 1 }; const mirror = full - t(); this.skip = { scene: 1 }; const scene = full - t(); this.skip = null; const o = { full, js: own, mirror, scene, rest: full - mirror - scene, way: this.mem ? 'new' : 'old' };
+    if (this.touch && this.q > 0) { const was = this.newWay; this.setWay(!was); t(6); o.other = t(); const better = o.other < full * 0.97 ? !was : was; this.setWay(better); o.keep = better ? 'new' : 'old'; } t(3); return o;
   }
   // average milliseconds a frame of the current view costs on the GPU
   bench(world, lens, n = 30) {

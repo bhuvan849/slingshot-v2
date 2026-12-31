@@ -50,14 +50,14 @@ export function buildTrack(w, opt) {
   // what lies on the road here: standing water, and dust blown over it (how much of each, and the dust's colour)
   const [pud, dst, dstC] = { titan: [1, 0], hycean: [0.85, 0.2, '#e9d9b0'], trappist: [0.75, 0.35, '#3a2a20'], neptune: [0.5, 0.25, '#dff2ff'], europa: [0.3, 0.55, '#dcecf4'], mars: [0, 0.95, '#a8542f'], moon: [0, 0.6, '#8d8a86'], mercury: [0, 0.6, '#8a7a68'], janssen: [0, 0.75, '#171113'], belt: [0, 0.35, '#77706a'], rings: [0.25, 0.3, '#cfdbe8'], horizon: [0.3, 0.2, '#40304a'], nebula: [0.35, 0], pulsar: [0.3, 0.15, '#6a5a80'], sun: [0, 0.5, '#2a1a14'], venus: [0.2, 0.85, '#a8743a'], earth: [0.45, 0.25, '#8a8064'], jupiter: [0.35, 0.35, '#c89468'], uranus: [0.4, 0.2, '#d4fff6'], pluto: [0.2, 0.55, '#e6d8e0'] }[w.id] || [0, 0.2];
   // the ships nearest the camera, for the shadow under each and the light of its engines on the road (main.js fills these)
-  const nS = w.q > 1 ? 6 : w.q > 0 ? 4 : 2; w.shipU = { uShP: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, -1e5, 0, 0)) }, uShF: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, 0, 1, 0)) }, uShC: { value: Array.from({ length: nS }, () => new V()) }, uShO: { value: new V() } };
+  const nS = w.q > 1 ? 6 : w.q > 0 ? 4 : 2; w.shipU = { uShP: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, -1e5, 0, 0)) }, uShF: { value: Array.from({ length: nS }, () => new THREE.Vector4(0, 0, 1, 0)) }, uShC: { value: Array.from({ length: nS }, () => new V()) }, uShO: { value: new V() }, uHd: { value: new THREE.Vector4() }, uHdF: { value: new V() } };
   w.grime = new THREE.Vector2(pud, dst); w.road = roadUniforms(w.id); const uni = { ...w.shipU, ...w.road.u, uRn: { value: Math.max(1, Math.round(lp.L / 32)) / lp.L }, ...w.lampU, uGrime: { value: w.grime }, uDustC: { value: C(dstC || '#888') }, uA: { value: C(l.track) }, uB: { value: C(l.edge) }, uG: { value: hdr(l.glow, 2.2) }, uLen: { value: lp.L }, uFin: { value: opt.finish ? 1 : 0 }, uReflK: { value: Math.min(1.1, (l.deckMirror ?? 0.55) * 1.5) }, uRail: { value: l.railShine ?? 1 }, uGlint: { value: Math.min(0.8, (l.deckGlint ?? 2.4) * 0.36) }, ...(w.deckMirror ? w.deckMirror.u : noMirror) };
   // Medium: each ship's shadow in the shape of the ship (High draws it with the sun's shadow map). Medium and High: what the signs and lamps throw on the road (lights.js)
   const shaped = w.q === 1; if (shaped) { uni.tShip = { value: shipShapes() }; uni.uShW = { value: uni.tShip.value.userData.w }; } if (w.q > 0) { w.stripU = { value: null }; uni.tStrip = w.stripU; uni.uStripK = { value: l.stripK ?? 1 }; }
   // physical material so the sun's glare can be held back (specularIntensity) while the mirror stays strong
   const deckMat = surface(w, new THREE.MeshPhysicalMaterial({ color: l.track, roughness: l.deckRough ?? 0.32, metalness: l.deckMetal ?? 0.2, specularIntensity: l.deckSpec ?? 0.45 }), {
     uniforms: uni, key: 'deck', rim: false, vpars: 'attribute vec3 aE;attribute vec4 aT;varying vec3 vE;varying vec4 vT;', vert: 'vE = aE; vT = aT;',
-    fpars: LAMPS + 'varying vec3 vE;varying vec4 vT;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint,uRail;uniform sampler2D tRoad;uniform vec3 uR1,uR2;uniform vec4 uRk;uniform vec2 uRr;uniform float uRn;float dkSeam,dkGlow,dkRough,dkPud,dkDust,dkGl;vec2 dkN;vec4 dkT;uniform vec2 uGrime;uniform vec3 uDustC,uShO;uniform vec4 uShP[' + nS + '],uShF[' + nS + '];uniform vec3 uShC[' + nS + '];' + (shaped ? 'uniform sampler2D tShip;uniform float uShW;' : '') + (w.q > 0 ? 'uniform sampler2D tStrip;uniform float uStripK;' : '') + REFLECT_PARS,
+    fpars: LAMPS + 'varying vec3 vE;varying vec4 vT;uniform vec3 uA,uB,uG;uniform float uLen,uFin,uReflK,uGlint,uRail;uniform sampler2D tRoad;uniform vec3 uR1,uR2;uniform vec4 uRk;uniform vec2 uRr;uniform float uRn;float dkSeam,dkGlow,dkRough,dkPud,dkDust,dkGl;vec2 dkN;vec4 dkT;uniform vec2 uGrime;uniform vec3 uDustC,uShO;uniform vec4 uShP[' + nS + '],uShF[' + nS + '];uniform vec3 uShC[' + nS + '];uniform vec4 uHd;uniform vec3 uHdF;' + (shaped ? 'uniform sampler2D tShip;uniform float uShW;' : '') + (w.q > 0 ? 'uniform sampler2D tStrip;uniform float uStripK;' : '') + REFLECT_PARS,
     color: `
       float dkx = vE.x, dkw = vE.y, dks = vU.y, dka = abs(dkx), dfw = fwidth(dkx) + .001, dfs = fwidth(dks) + .001;
       // what the road is made of: one look-up in its tile (roads.js), and one more, deeper down, for the light inside it
@@ -101,19 +101,25 @@ export function buildTrack(w, opt) {
       float fz = mix(.35, 1., pow(1. - clamp(dot(-normalize(vWp - cameraPosition), rN), 0., 1.), 3.));
       outgoingLight += uG * (strip + top + body + scan) * has * fz * uRail * .55 * (1. - rfV * .85) * exp(-go * .012) * (1. - .6 * dkSeam); }
     // each ship close by: a soft shadow under the hull, and its engines' light thrown on the road behind it
-    ${w.q > 0 ? '{ vec3 dkL = texture2D(tStrip, vec2(vU.y / uLen, vE.x / vE.y * .5 + .5)).rgb; dkL *= dkL * 2. * uStripK; outgoingLight += dkL * (diffuseColor.rgb * 5. + .16 + .12 * (1. - dkRough)); }' : ''}
+    ${w.q > 0 ? '{ vec3 dkL = texture2D(tStrip, vec2(vU.y / uLen, vE.x / vE.y * .5 + .5)).rgb; dkL *= dkL * 2. * uStripK * (1. + 1.1 * uNight); outgoingLight += dkL * (diffuseColor.rgb * 5. + .16 + .12 * (1. - dkRough)); }' : ''}
     outgoingLight += lamps(vWp) * (diffuseColor.rgb * 3. + .1 + .1 * (1. - dkRough));
+    if (uHd.w > .01) { vec3 d = vWp - uHd.xyz; float a = dot(d, uHdF); if (a > 0. && a < 95.) { float wd = 2.6 + a * .17, lt = length(cross(uHdF, d)) / wd; outgoingLight += vec3(1., .94, .82) * uHd.w * exp(-lt * lt * 1.4) * smoothstep(3., 13., a) * smoothstep(95., 30., a) * (.05 + 1.5 * diffuseColor.rgb + .1 * dkT.z); } }
     for (int i = 0; i < ${nS}; i++) { vec3 d = vWp - uShP[i].xyz; if (dot(d, d) > 420.) continue; vec3 F = uShF[i].xyz; float h = max(uShP[i].w, 0.), sp = 1. + h * .22; vec3 e = d + uShO * (h + .8); float al = dot(e, F) / (4.3 * sp), ac = length(cross(F, e)) / (3.3 * sp); float sh = exp(-(al * al + ac * ac)) * ${shaped ? '.3' : '.72'} * exp(-h * .3) * step(.001, abs(uShF[i].w));${shaped ? ` { float kd = abs(uShF[i].w) - 1.; if (kd > -.5) { vec2 q = vec2(dot(e, cross(F, normalize(vWn))) / ${CELL_W}., -dot(e, F) / ${CELL_L}.) / (1. + h * .06) + .5; if (q.x > .02 && q.x < .98 && q.y > .02 && q.y < .98) { float fm = step(${SHIPS.length - 0.5}, kd); sh = max(sh, .74 * exp(-h * .16) * smoothstep(.1, .9, textureLod(tShip, vec2((kd - fm * ${SHIPS.length}. + q.x) / ${SHIPS.length}. * uShW, (fm + q.y) * .5), clamp(1. + h * .55, 1., 3.6)).r)); } } }` : ''} outgoingLight *= 1. - sh;
       float bk = dot(d, F) + 5., sd2 = length(cross(F, d)); float pool = exp(-(bk * bk / 26. + sd2 * sd2 / 9.)) * exp(-h * .25); outgoingLight += uShC[i] * pool * (.12 + .5 * diffuseColor.rgb + .35 * (1. - dkRough)); }`,
   });
   const deck = lapRibbon(S, lp, (o) => [-o.w, 0], (o) => [o.w, 0], (o) => o.surf, 12, deckMat); deck.receiveShadow = true; flat(deck); w.deck = deck;
 
-  // underside: a slab with chamfered sides and a light running beneath
-  const under = std(w, C(l.track).multiplyScalar(0.45), { roughness: 0.6, metalness: 0.5, side: D2 }, { key: 'under', ...AE, uniforms: { uG: uni.uG }, fpars: 'varying vec3 vE;uniform vec3 uG;', emissive: 'totalEmissiveRadiance += uG * .5 * smoothstep(.06, .02, abs(fract(vU.y / 24.) - .5)) * step(.4, vU.x) * step(vU.x, .6);' });
+  // underside: plated like a hull (tiles.js), with a cross-beam every twelve metres, lamps between them and a line of light along either edge
+  const metal = w.q > 0 ? (kit.stuff(w).metal.used = true, { tMetal: w.stuff.metal }) : null;
+  const under = std(w, C(l.track).multiplyScalar(0.5).lerp(C(l.prop || l.track), 0.35), { roughness: 0.5, metalness: 0.5, side: D2 }, { key: 'under', ...AE, uniforms: { uG: uni.uG, ...metal }, fpars: 'varying vec3 vE;uniform vec3 uG;float unB;' + (metal ? 'uniform sampler2D tMetal;' : ''), color: `float unF = 1. - smoothstep(.4, 2.5, fwidth(vU.y)), unX = fract(vU.y / 12.); unB = smoothstep(.07, .055, abs(unX - .5)); ${metal ? 'vec4 unT = texture2D(tMetal, vec2(vU.y, vE.x) * .0833); diffuseColor.rgb *= mix(1., .3 + 1.4 * unT.b, .4 + .6 * unF);' : ''} diffuseColor.rgb *= 1. + unB * .7 - .5 * smoothstep(.1, .075, abs(unX - .5)) * (1. - unB);`, emissive: 'totalEmissiveRadiance += uG * (.62 * smoothstep(.05, .03, abs(unX - .02) * step(.5, fract(vU.y / 24. + .02))) * step(.4, vU.x) * step(vU.x, .6) * step(abs(vE.x), vE.y * .3) + .55 * smoothstep(vE.y * .575, vE.y * .6, abs(vE.x)) * smoothstep(vE.y * .635, vE.y * .61, abs(vE.x)));' });
   for (const [a, b] of [[(o) => [o.w, 0], (o) => [o.w * 0.6, -2.8]], [(o) => [o.w * 0.6, -2.8], (o) => [-o.w * 0.6, -2.8]], [(o) => [-o.w * 0.6, -2.8], (o) => [-o.w, 0]]]) lapRibbon(S, lp, a, b, (o) => o.surf, 4, under);
 
   // rails: a low kerb with a light on it, and a see-through holographic barrier above
-  const kerb = std(w, C(l.track).multiplyScalar(0.6), { roughness: 0.5, metalness: 0.5, side: D2 }, { key: 'kerb', uniforms: { uG: uni.uG }, fpars: 'uniform vec3 uG;', emissive: 'totalEmissiveRadiance += uG * smoothstep(.78, .9, vU.x);' });
+  // (in lengths of six metres with a gap between them, one in four striped, plated like the underside, and lit along the top)
+  const kerb = std(w, C(l.track).multiplyScalar(0.6), { roughness: 0.5, metalness: 0.5, side: D2 }, { key: 'kerb', ...AE, uniforms: { uG: uni.uG, uB: uni.uB, ...metal }, fpars: 'varying vec3 vE;uniform vec3 uG,uB;float kbL;' + (metal ? 'uniform sampler2D tMetal;' : ''),
+    color: `float kbW = fwidth(vU.y) + .001, kbF = 1. - smoothstep(.5, 2.4, kbW), kbS = vU.y / 6., kbI = floor(kbS), kbQ = fract(kbS), kbG = smoothstep(.02 + kbW / 6., .02, min(kbQ, 1. - kbQ)) * kbF; ${metal ? 'diffuseColor.rgb *= mix(1., .35 + 1.3 * texture2D(tMetal, vec2(vU.y * .1667, vU.x * .125 + .02)).b, kbF);' : ''}
+      float kbB = step(3.5, mod(kbI, 4. + 0.) + .5) + step(.0032, abs(vE.z)) * step(sign(vE.x) * vE.z, 0.); kbB = min(kbB, 1.); float kbD = smoothstep(.5 - kbW * .5, .5 + kbW * .5, abs(fract((vU.y + vU.x * 1.1) / 1.5) - .5) * 2.); diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * .5, uB, mix(.5, kbD, kbF)), kbB * .8 * step(vU.x, .74)); diffuseColor.rgb *= 1. - .85 * kbG; kbL = 1. - kbG;`,
+    emissive: 'totalEmissiveRadiance += uG * smoothstep(.78, .9, vU.x) * (.35 + .65 * kbL);' });
   const holo = glowMat(w, `float y=vUv.x,bars=step(.5,fract(vUv.y/3.)),scan=smoothstep(.8,1.,fract(vUv.y/90.-uT*1.4));float d=distance(vW,cameraPosition),fw=min(fwidth(y),.6);bars=mix(bars,.5,smoothstep(.2,1.2,fwidth(vUv.y)));
     vec3 c=uG*(.05+.16*bars*(1.-y)+1.1*smoothstep(.9-fw*1.5,.985,y)/(1.+fw*9.)+scan*.5*(1.-y))*smoothstep(900.,120.,d);gl_FragColor=vec4(c,1.);`, { uG: { value: hdr(l.glow, 0.9) } }, { pre: 'uniform vec3 uG;', p: { transparent: true, blending: ADD, depthWrite: false, side: D2 } });
   for (const sd of [-1, 1]) {
@@ -141,6 +147,16 @@ export function buildTrack(w, opt) {
       const q = lp.sample(mark.s); w.place(o, mark.s, mark.side * (q.w + 1.55), 1.35);
       o.position.addScaledVector(w.fr.U, 0.35); return true;
     }, { chunk: 600, range: 520, receive: false });
+  }
+
+  // where the road climbs, rolls or loops, its frame shows: beams across its back with a lamp on either end
+  {
+    const beams = []; for (let s = 6; s < lp.L; s += 12) { const i = lp.idx(s); if (lp.surf[i] && lp.U[i].y < 0.86 && Math.abs(lp.U[i].y) < 2) beams.push(s); }
+    if (beams.length) {
+      const dark = std(w, C(l.prop || l.track).multiplyScalar(0.7), { roughness: 0.4, metalness: 0.7 }), put = (o, s) => { const q = lp.sample(s); w.place(o, s, 0, 0); o.scale.set(q.w, 1, 1); return true; };
+      instances(w, mergeGeometries([new THREE.BoxGeometry(1.24, 1.5, 1.1).translate(0, -3.3, 0), ...[-1, 1].flatMap((d) => [new THREE.BoxGeometry(0.52, 0.8, 0.9).rotateZ(d * 0.0).translate(d * 0.84, -1.9, 0), new THREE.BoxGeometry(0.06, 2.6, 1.3).translate(d * 1.09, -1.15, 0)])]), dark, beams, put, { chunk: 600, range: 1100, receive: false, cast: w.q > 1 });
+      instances(w, mergeGeometries([-1, 1].flatMap((d) => [new THREE.BoxGeometry(0.075, 0.9, 0.5).translate(d * 1.1, -0.9, 0), new THREE.BoxGeometry(0.16, 0.16, 1.2).translate(d * 0.5, -4.1, 0)])), new THREE.MeshBasicMaterial({ color: hdr(l.glow, 2) }), beams, put, { chunk: 600, range: 1400, receive: false });
+    }
   }
 
   hoops(w);

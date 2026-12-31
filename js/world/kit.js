@@ -75,34 +75,41 @@ vec3 skyBox(vec2 p,float i){return textureLod(tSky,vec2((p.x+i*${SKY_N.toFixed(1
 //   vert:     may move `transformed` (object space) before the world position is taken
 // (About every read of a picture below that stands inside an `if`: it names its level of detail, or how fast its place changes from pixel to
 // pixel, itself. A plain read has to work that out from the pixels next to it, and for that the graphics chip runs both sides of the `if`, always.)
-// Ground seen close up: two sizes of the same fine tile, gone by the distance where a pixel covers more than it.
+// Ground seen close up: two sizes of the same tile (tiles.js). Far away, where the fine one would only be grey, it becomes a very wide one instead, so the
+// land has a grain to it all the way out, for the same two looks.
 const GRAIN = `
-  { float gd = length(vWp - cameraPosition); vec4 gg = vec4(dFdx(vWp.xz), dFdy(vWp.xz)); grK = 1. - smoothstep(45., 150., gd); if (grK > .01) { vec4 g1 = textureGrad(tGrain, vWp.xz * .31, gg.xy * .31, gg.zw * .31), g2 = textureGrad(tGrain, vWp.zx * .067 + .37, gg.yx * .067, gg.wz * .067); grA.xy = (g1.xy - .5) * 1.1 + (g2.yx - .5) * 1.3; float gl = mix(1., (.45 + 1.1 * g1.b) * (.55 + .9 * g2.b), .75 * grK); diffuseColor.rgb *= gl; } }`;
-// The same for walls, rocks, trunks and machines: streaks and scuffs in the thing's own axes, so they stay put on what moves.
+  { float gd = length(vWp - cameraPosition); vec3 gx = dFdx(vWp), gy = dFdy(vWp), ga = abs(vWn); vec2 gp = vWp.xz; vec4 gg = vec4(gx.xz, gy.xz); grM = 0.; if (ga.y < .7) { if (ga.x > ga.z) { gp = vWp.zy; gg = vec4(gx.zy, gy.zy); grM = 1.; } else { gp = vWp.xy; gg = vec4(gx.xy, gy.xy); grM = 2.; } } grK = 1. - smoothstep(500., 1300., gd); if (grK > .01) { float gs = gd < 105. ? .171 : .0083, gm = gd < 105. ? 1. - smoothstep(60., 100., gd) : smoothstep(105., 190., gd); vec4 g1 = textureGrad(tGrain, gp * gs, gg.xy * gs, gg.zw * gs), g2 = textureGrad(tGrain, gp.yx * .0373 + .37, gg.yx * .0373, gg.wz * .0373); grA.xy = (g1.xy - .5) * 1.7 * gm + (g2.yx - .5) * 1.7; float gl = mix(1., mix(1., .4 + 1.2 * g1.b, gm) * (.4 + 1.2 * g2.b), .85 * grK); diffuseColor.rgb *= gl; grA.z = gl; } }`;
+// The same for walls, rocks, trunks and machines, laid on in the thing's own axes, so it stays put on what moves. WS: tile size, WN: how much it stands out,
+// WD: how far away it can be seen
 const WEAR = `
-  { float wd = 1. - smoothstep(18., 58., length(vWp - cameraPosition)); vec3 wx = dFdx(vOp), wy = dFdy(vOp); if (wd > .01) { vec3 wa = abs(cross(wx, wy)); vec2 wq = vOp.xy, wu = wx.xy, wv = wy.xy; if (wa.y > max(wa.x, wa.z)) { wq = vOp.xz; wu = wx.xz; wv = wy.xz; } else if (wa.x > wa.z) { wq = vOp.zy; wu = wx.zy; wv = wy.zy; } vec4 w1 = textureGrad(tGrain, wq * WQ, wu * WQ, wv * WQ), w2 = W2; diffuseColor.rgb *= 1. + ((w1.b - .5) * .55 + (w2.b - .5) * .7) * wd; } }`;
+  { float wd = 1. - smoothstep(WD0, WD1, length(vWp - cameraPosition)); wrD = vec2(0.); vec3 wx = dFdx(vOs), wy = dFdy(vOs); if (wd > .01) { vec3 wa = abs(cross(wx, wy)); vec2 wq = vOs.xy, wu = wx.xy, wv = wy.xy; if (wa.y > max(wa.x, wa.z)) { wq = vOs.xz; wu = wx.xz; wv = wy.xz; } else if (wa.x > wa.z) { wq = vOs.zy; wu = wx.zy; wv = wy.zy; } vec4 w1 = textureGrad(tGrain, wq * WQ, wu * WQ, wv * WQ), w2 = W2; diffuseColor.rgb *= max(0., 1. + ((w1.b - .5) * WA + (w2.b - .5) * WB) * wd);WL } }`;
+const WLEAN = ` vec2 wl = (w1.xy - .5) * WN * wd; wrD = -vec2(dot(wl, wu), dot(wl, wv));`;
+const WTURN = `{ vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), wa = cross(sy, normal), wb = cross(normal, sx); float dt = dot(sx, wa); normal = normalize(abs(dt) * normal - sign(dt) * (wrD.x * wa + wrD.y * wb)); }`;
 // Light that comes and goes beside the road: a burning trail, a shock wave, a ship breaking up (main.js places them)
 export const LAMPS = 'uniform float uLmN;uniform vec4 uLmP[4];uniform vec3 uLmC[4];vec3 lamps(vec3 p){vec3 c=vec3(0.);if(uLmN>.5)for(int i=0;i<4;i++){vec3 d=p-uLmP[i].xyz;float a=max(0.,1.-dot(d,d)*uLmP[i].w);c+=uLmC[i]*a*a;}return c;}\n';
 export const lampSet = () => ({ uLmN: { value: 0 }, uLmP: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e5, 0, 1)) }, uLmC: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) } });
+const WQS = { rock: ['.094', '100.', '260.', '.95', '1.25', '1.5'], metal: ['.115', '40.', '110.', '.7', '.5', '.75'], plain: ['.43', '18.', '58.', '.55', '.7', '0.'] };
+function wear(body, q) { const [s, d0, d1, a, b, n] = WQS[body], two = body === 'plain' ? 'vec2(.13, .061)' : body === 'rock' ? '.027' : ''; return WEAR.replace('WL', body === 'plain' ? '' : WLEAN).replace(/WQ/g, body === 'plain' && q < 2 ? 'vec2(.27, .1)' : s).replace('W2', two && (q > 1 || body === 'rock') ? `textureGrad(tGrain, wq * ${two} + .21, wu * ${two}, wv * ${two})` : 'w1').replace('WD0', d0).replace('WD1', d1).replace('WA', a).replace('WB', b).replace('WN', n); }
+export const stuff = (w) => (w.stuff ||= { land: { value: grain() }, rock: { value: grain() }, metal: { value: grain() }, plain: { value: grain() } });
 export function surface(w, mat, o = {}) {
-  const land = /^(terrain|mars-terrace)/.test(o.key || ''), fine = w.q > 0 && land ? grain() : null, worn = w.q > 0 && !land && !mat.transparent && !/^(deck|under|kerb|water|fringe|dress-(flag|drone))/.test(o.key || '') ? grain() : null, uniforms = { ...w.u, ...(fine || worn ? { tGrain: { value: fine || worn } } : {}), ...(w.lampU && (fine || worn) ? w.lampU : {}), ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
+  const land = /^(terrain|mars-terrace)/.test(o.key || ''), fine = w.q > 0 && land ? (stuff(w).land.used = true, w.stuff.land) : null, body = /^stone|rock|slab|cake|berg|pl-stone|ur-rub|rg-moon|cinder/.test(o.key || '') || (/^std$/.test(o.key || '') && mat.roughness >= 0.9 && mat.metalness < 0.2) ? 'rock' : mat.metalness >= 0.4 ? 'metal' : 'plain', worn = w.q > 0 && !land && !mat.transparent && !/^(deck|under|kerb|water|fringe|dress-(flag|drone))/.test(o.key || '') ? (stuff(w)[body].used = true, w.stuff[body]) : null, lean = worn && body !== 'plain', uniforms = { ...w.u, ...(fine || worn ? { tGrain: fine || worn } : {}), ...(w.lampU && (fine || worn) ? w.lampU : {}), ...(o.uniforms || {}) }, dull = !o.rough && mat.roughness >= 0.36 && !mat.roughnessMap; // (never polished anywhere: the shader need not know how to be)
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${NOISE}\n${o.vpars || ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${worn ? 'varying vec3 vOs;\n' : ''}${NOISE}\n${o.vpars || ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${worn ? 'vOs = position;\n#ifdef USE_INSTANCING\nvOs *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));\n#endif\n#ifdef USE_BATCHING\nvOs *= vec3(length(batchingMatrix[0].xyz), length(batchingMatrix[1].xyz), length(batchingMatrix[2].xyz));\n#endif\n' : ''}${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uFogY, uFogH, uAirK; uniform vec3 uRimL, uAirD, uAirG;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK;\n' : worn ? 'uniform sampler2D tGrain;\n' : ''}${fine || worn ? LAMPS : ''}${o.fpars || ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uNight, uFogY, uFogH, uAirK; uniform vec3 uRimL, uAirD, uAirG;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK,grM;\n' : worn ? 'uniform sampler2D tGrain;varying vec3 vOs;vec2 wrD;\n' : ''}${fine || worn ? LAMPS : ''}${o.fpars || ''}`)
       .replace('#include <lights_fragment_maps>', SKYLIT)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : worn ? WEAR.replace(/WQ/g, w.q > 1 ? '.43' : 'vec2(.27, .1)').replace('W2', w.q > 1 ? 'textureGrad(tGrain, wq * vec2(.13, .061) + .21, wu * vec2(.13, .061), wv * vec2(.13, .061))' : 'w1') : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : worn ? wear(body, w.q) : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Small local variation breaks up uniform highlights across rocks, ice,
         // metal and terrain while keeping each material's authored roughness.
         roughnessFactor = clamp(roughnessFactor * (0.94 + 0.12 * hs(vOp * 1.2)), 0.035, 1.0);
         ${o.rough || ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${o.metal || ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}${fine ? '\nif (grK > .01) normal = normalize(normal + (viewMatrix * vec4(grA.x, 0., grA.y, 0.)).xyz * grK);' : ''}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal || ''}${fine ? '\nif (grK > .01) normal = normalize(normal + (viewMatrix * vec4(grM < .5 ? vec3(grA.x, 0., grA.y) : grM < 1.5 ? vec3(0., grA.yx) : vec3(grA.xy, 0.), 0.)).xyz * min(1., grK * 1.2));' : lean ? WTURN : ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive || ''}${o.lit ? `\ntotalEmissiveRadiance += diffuseColor.rgb * uNight * (${o.lit});` : ''}`)
       .replace('#include <opaque_fragment>', `${o.final || ''}${fine || worn ? '\noutgoingLight += lamps(vWp) * (diffuseColor.rgb * 1.6 + .02);' : ''}
         { vec3 rv = normalize(-vViewPosition); float rim = pow(1. - max(dot(normalize(normal), rv), 0.), 3.0); ${o.rim === false ? '' : 'outgoingLight += uRimL * rim;'} }
         { outgoingLight = max(outgoingLight, vec3(0.)); float sfMax = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); if (sfMax > 10.) outgoingLight *= 10. / sfMax; } // keep extreme glints controlled before bloom
@@ -111,7 +118,7 @@ export function surface(w, mat, o = {}) {
   };
   if (!o.uniforms && !o.fpars && /^(std|phys)$/.test(o.key || '')) mat.userData.twin = true; // (batch.js, gather)
   const tier = w.q; mat.userData.turn = o.turn ?? (/^deck/.test(o.key) ? 1 : /^under/.test(o.key) ? 7 : /^(terrain|mars-terrace)/.test(o.key) ? 8 : /^water/.test(o.key) ? 9 : 4); mat.userData.batch = true; // (the tier is in the key: some snippets are written differently for each one)
-  mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier + (dull ? 'd' : '') + (worn ? 'w' : '');
+  mat.customProgramCacheKey = () => (o.key || (o.key = 'k' + Math.random().toString(36).slice(2))) + tier + (dull ? 'd' : '') + (worn ? 'w' + body[0] : '');
   return mat;
 }
 // Wind for plants: merge into a surface() option object. Bends each instance more the higher a vertex is above its

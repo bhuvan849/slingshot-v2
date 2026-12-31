@@ -1,7 +1,7 @@
 // Slingshot: game state, entities, race flow, multiplayer and the frame loop. Everything visual lives in the
 // modules this file calls: world/ (places and the circuit), ships, fx, camera, post.
 import * as THREE from 'three';
-import { clamp, mod, rng, smooth, fmtTime } from './util.js';
+import { clamp, mod, rng, smooth, fmtTime, page } from './util.js';
 import { COURSES, LOCATIONS } from './courses.js';
 import { Track } from './track.js';
 import { SHIPS, WARP, HYPER, newShip, place, step, interact, attitude, rollItem, transform, shove, swapTo, power } from './physics.js';
@@ -70,16 +70,16 @@ const keyOf = (k, T = G.T) => `${T.loops[k].id}${T.multi ? '+gate' : ''}${k === 
 function makeWorld(k, T = G.T) {
   const id = T.loops[k].id, opt = { gate: T.multi, finish: k === 0 }, t0 = now(); let w;
   try { w = new World(T.loops[k], locs.get(id), post.q, opt); } catch (e) { G.broken[id] = String(e?.stack || e); console.warn(`World "${id}" failed to build: ${G.broken[id]}`); w = new World(T.loops[k], PLAIN, post.q, opt); }
-  if (post.ultra) w.fine(true); w.q0 = post.q; w.key = keyOf(k, T); w.buildMs = w.jsMs = Math.round(now() - t0); worldCache.set(w.key, w); return w;
+  w.phone = touch; if (post.ultra) w.fine(true); w.q0 = post.q; w.key = keyOf(k, T); w.buildMs = w.jsMs = Math.round(now() - t0); worldCache.set(w.key, w); return w;
 }
 // First draw of a world (off screen): uploads its geometry and completes its shaders. After this it can be shown
 // without a stall.
-function finish(w) { if (w.ready) return w; const t0 = now(); if (!w.env) w.bake(post.gl); post.prime(w); w.ready = true; w.buildMs += Math.round(now() - t0); return w; }
+function finish(w) { if (w.ready) return w; const t0 = now(); if (!w.env) w.bake(post.gl); post.prime(w); { const look = (o) => { if (o.isLight || o.userData.keep) return; if (!o.visible) (post.unseen ||= []).push(o); else for (const c of o.children) look(c); }; w.scene.children.forEach(look); } w.ready = true; w.buildMs += Math.round(now() - t0); return w; }
 // The world of sector k, ready to draw now. If it was not prepared ahead of time this blocks while it is built.
 function getWorld(k) { const w = finish(worldCache.get(keyOf(k)) || makeWorld(k)); w.used = now(); G.worlds[k] = w; return w; }
 // One ship with its trail, wake and name tag, never shown. While it is here the shaders of all ships stay compiled: they
 // used to be dropped and compiled again whenever the ships of one race were cleared away for the next.
-let spare = null; const spares = () => { if (spare) return []; const s = createShip(0, COLORS[0]), g = (spare = new THREE.Group()); g.add(s.o, new Trail(COLORS[0]).o, new Wake().o, label('x', COLORS[0])); fx.ambientMats(); return [g, fx.o]; };
+let spare = null; const spares = () => { if (spare) return []; const s = createShip(0, COLORS[0]), g = (spare = new THREE.Group()); g.add(s.o, new Trail(COLORS[0]).o, new Wake().o, label('x', COLORS[0])); fx.ambientMats(); (post.unseen ||= []).push(g); return [g, fx.o]; };
 // Start getting sector k's world ready ahead of time: built now, its shaders compiled in the background, and its
 // first draw done later by frame() at a quiet moment.
 function prepare(k, T = G.T, told) {
@@ -161,7 +161,8 @@ G.fps = 0; let allIn, restOf = Promise.resolve(); G.allIn = new Promise((r) => (
 function ent(id, name, kind, color, bot, skin) { return { id, skin: clamp(skin | 0, 0, FINISH.length - 1), name: String(name || 'Pilot').slice(0, 16), kind: clamp(kind | 0, 0, SHIPS.length - 1), color: clamp(color | 0, 0, 7), bot: !!bot, p: newShip(clamp(kind | 0, 0, SHIPS.length - 1)), fin: 0, lap: 0, lapT: 0, best: 0, tgt: null, gone: false, spinA: 0, use: 0, pos: null, wash: 0 }; }
 function mesh(e) {
   if (e.ship) return;
-  e.ship = createShip(e.kind, COLORS[e.color], e.skin); e.ship.o.userData.keep = true; e.trail = new Trail(COLORS[e.color]);
+  e.ship = createShip(e.kind, COLORS[e.color], e.skin); e.ship.o.userData.keep = true; if (touch) e.ship.dark?.layers.set(1); // (on a phone the dark machinery is left out of reflections)
+  e.trail = new Trail(COLORS[e.color]);
   // A soft, deck-aligned contact shadow gives each hovercraft a clear sense of
   // height without adding another light or shadow-map draw.
   e.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
@@ -616,7 +617,8 @@ function glide(e, dt) { const g = e.tgt, p = e.p; if (!g) return; const a = Math
 // ------------------------------------------------------------------ frame
 let last = now(), hudT = 0, warpA = 0;
 const ctx = { mode: 'lobby', T: null, e: null, t: 0, now: 0, calm: false, finished: false, lookBack: false, aspect: 1, lobbyR: 14 };
-function frame() {
+function frame() { const t = performance.now(); paint(); G.work = performance.now() - t; } // (how long the game's own code took: for the speed test)
+function paint() {
   requestAnimationFrame(frame); const n = now(), raw = (n - last) / 1000, dt = Math.min(raw, 0.05); last = n; if (raw < 0.5) G.fps += (1 / Math.max(raw, 0.001) - G.fps) * 0.06; if (!$('gfx').hidden && n - (G.gfxT || 0) > 500) { G.gfxT = n; drawGfx(G); } if (!G.world) return; pull(); let t = n / 1000;
   if (G.mode === 'race') {
     if (G.slow > 0 && !G.paused) G.slow = Math.max(0, G.slow - raw); G.stop = Math.max(0, (G.stop || 0) - raw); const ts = G.ts * (G.stop > 0 ? 0.06 : G.slow > 0 ? 0.42 : 1); // (a beat of slow motion as your ship transforms)
@@ -643,6 +645,7 @@ function frame() {
   // light-speed tunnel. One at a time: the build blocks for a moment, the shaders then compile in the background,
   // and the first draw waits for the next quiet frame after they are ready.
   if (G.mode !== 'race' || G.t < -0.4 || G.focus.p.hyp > 0.3) {
+    if (!G.busy && G.world?.ready) post.rehearse(G.world);
     const pend = G.worlds.find((w) => w && !w.ready);
     if (pend) { if (pend.warmed) finish(pend); }
     else if (G.buildQ.length && n - (G.buildT || 0) > 250) { G.buildT = n; if (!locs.has(G.T.loops[G.buildQ[0]].id)) need([G.T.loops[G.buildQ[0]].id]); else { const k = G.buildQ.shift(); if (!G.worlds[k]) prepare(k); } }
@@ -654,14 +657,15 @@ function frame() {
   if (G.arms && G.mode === 'race') G.arms.draw();
   if (G.ghost?.show && G.mode === 'race' && G.my) G.ghost.pose(G.world.scene, G.T.loops[0], G.t - G.my.lapT, fr, M4, G.my.lap >= 0 && !G.my.fin && !cinema.kind);
   // camera
-  const f = G.focus, fp = f?.p; Object.assign(ctx, { mode: G.mode, T: G.T, e: f, t: G.t, now: n / 1000, calm: G.calm, finished: G.mode === 'race' && !!G.done && !!f?.fin && fp.hyp <= 0, lookBack: G.mode === 'race' && inp.look && !G.spec && fp.hyp <= 0, aspect: innerWidth / innerHeight, lobbyR: G.lobbyR || 14, hangar: G.mode === 'lobby' && $('lobby').dataset.view === 'ship' });
+  const f = G.focus, fp = f?.p; Object.assign(ctx, { mode: G.mode, T: G.T, e: f, t: G.t, now: n / 1000, calm: G.calm, finished: G.mode === 'race' && !!G.done && !!f?.fin && fp.hyp <= 0, lookBack: G.mode === 'race' && inp.look && !G.spec && fp.hyp <= 0, aspect: page.w / page.h, lobbyR: G.lobbyR || 14, hangar: G.mode === 'lobby' && $('lobby').dataset.view === 'ship' });
   { const hold = G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt; if (!cinema.camera(hold, n / 1000)) director.update(hold, ctx); else { const L = director.lens; L.flash = Math.max(0, L.flash - dt * 2.4); L.bloom *= 0.95; L.tint = 0; } }
-  { const l = G.arms?.lock, L = $('lock'), on = !!l && !cinema.kind && !G.done && G.mode === 'race' && !G.mis?.m.hold; if (on) { const q = l.p || l; G.T.pos(q.d + (l.p ? 0 : Math.max(0, G.focus.p.d - (G.arms.pd || 0))), G.sec, q.x, q.h + 0.4, P1); P1.project(cam); L.style.transform = `translate(${((P1.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - P1.y * 0.5) * innerHeight).toFixed(1)}px)`; } if (L.hidden === on) L.hidden = !on; }
+  { const l = G.arms?.lock, L = $('lock'), on = !!l && !cinema.kind && !G.done && G.mode === 'race' && !G.mis?.m.hold; if (on) { const q = l.p || l; G.T.pos(q.d + (l.p ? 0 : Math.max(0, G.focus.p.d - (G.arms.pd || 0))), G.sec, q.x, q.h + 0.4, P1); P1.project(cam); L.style.transform = `translate(${((P1.x * 0.5 + 0.5) * page.w).toFixed(1)}px,${((0.5 - P1.y * 0.5) * page.h).toFixed(1)}px)`; } if (L.hidden === on) L.hidden = !on; }
   { const fill = G.world.fill; fill.position.copy(cam.position).addScaledVector(cam.up, 14); fill.target.position.copy(f?.pos || cam.position); }
   { // tell the road which ships are over it
     const U = G.world.shipU; if (U) { const n = U.uShP.value.length, l = nearS; l.length = 0; for (const e of G.ents.values()) if (e.pos && !e.gone && e.p.sec === G.sec && e.ship?.o.visible && !(e.p.hyp > 0)) l.push(e); if (l.length > Math.min(n, 4)) l.sort((a, b) => cam.position.distanceToSquared(a.pos) - cam.position.distanceToSquared(b.pos));
       { const M = (post.movers ||= []); M.length = 0; for (const e of l) if (M.length < 4) { const b = e.ship.o.children[0]; b.userData.taaK = 1 + 0.35 * (e.ship.ultra.k || 0); M.push(b); } }
       const sd = G.world.sunDir; U.uShO.value.set(sd.x, 0, sd.z).multiplyScalar(Math.min(1.2, 0.5 / Math.max(0.3, sd.y)));
+      { const e = G.focus, v = G.world.u.uNight.value; if (e?.pos && e.fwd && v > 0.02 && !e.p.fall && l.includes(e)) { U.uHd.value.set(e.pos.x, e.pos.y, e.pos.z, v * 2.1 * Math.exp(-Math.max(0, e.p.h) * 0.12)); U.uHdF.value.copy(e.fwd); } else U.uHd.value.w = 0; } // (its headlight, at night)
       for (let i = 0; i < n; i++) { const e = l[i], P = U.uShP.value[i], F = U.uShF.value[i]; if (!e) { P.set(0, -1e5, 0, 0); continue; } const p = e.p, lit = p.fall > 0 ? 0 : G.mode === 'race' ? clamp(p.vs / 110, 0.1, 1) * 0.24 + (p.boost > 0 ? 1.1 : 0) : 0.08; P.set(e.pos.x, e.pos.y, e.pos.z, Math.max(0, p.h)); const c = Math.cos(p.psi), s = Math.sin(p.psi); P2.copy(e.fwd); F.set(P2.x * c + e.rt.x * s, P2.y * c + e.rt.y * s, P2.z * c + e.rt.z * s, p.fly ? 0 : 1 + e.kind + (e.ship.ultra.k > 0.5 ? SHIPS.length : 0)); cK.set(p.ul > 0 ? FORMS[e.kind].c : p.boost > 0 ? '#ffa04a' : '#58c8ff').multiplyScalar(p.ul > 0 ? lit + 1.1 : lit); U.uShC.value[i].set(cK.r, cK.g, cK.b); } } }
   lampsTick(G.paused || cinema.frozen ? 0 : dt);
   if (G.wx) { const hold = G.paused || cinema.frozen; if (f?.fwd) P2.copy(f.fwd).multiplyScalar(fp.vs); else P2.set(0, 0, 0); if (fp && G.mode === 'race' && !cinema.frozen) G.hourNow = G.wx.hour(G.lab.hour ?? (G.solo === 'trial' || G.T.multi || !G.race ? 0 : fp.d / (G.T.L * G.race.l))); const k = G.wx.update(G.mode === 'race' ? Math.max(0, G.t) : 0, hold ? 0 : dt, cam, P2, G.calm); if (G.wx.boom) { G.wx.boom = false; setTimeout(() => G.sound.play('thunder'), 250 + Math.random() * 900); } G.sound.air?.(k * (G.wx.K.air || 0)); } else G.sound.air?.(0);
@@ -672,7 +676,7 @@ function frame() {
   const hy = G.mode === 'race' && fp?.hyp > 0; if (hy) G.hyFade = 1; else G.hyFade = Math.max(0, G.hyFade - dt * 2.6);
   G.world.veil(hy); fx.hyper.material.depthTest = hy; // inside the tunnel the world is hidden and the ship flies in front of the streaks
   const hv = hy ? 1 : G.hyFade, hk = hy ? Math.max(clamp(1 - (HYPER - fp.hyp) / 0.5, 0, 1) * 0.6, clamp(1 - fp.hyp / 0.4, 0, 1)) : G.hyFade * G.hyFade;
-  fx.update(G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt, cam, { speed: G.mode === 'race' && fp ? fp.vs + (fp.boost > 0 ? 25 : 0) : 0, warp: warpA, hyper: hv, hyperK: hk, dir: f?.fwd, color: fp?.ul > 0 && G.mode === 'race' ? FORMS[f.kind].c2 : G.world.look.streak || '#dfeaff', q: post.q, px: (post.h / 720) * post.s, mobile: innerWidth < 600 });
+  fx.update(G.paused || (cinema.kind === 'photo' && cinema.still) ? 0 : dt, cam, { speed: G.mode === 'race' && fp ? fp.vs + (fp.boost > 0 ? 25 : 0) : 0, warp: warpA, hyper: hv, hyperK: hk, dir: f?.fwd, color: fp?.ul > 0 && G.mode === 'race' ? FORMS[f.kind].c2 : G.world.look.streak || '#dfeaff', q: post.q, px: (post.h / 720) * post.s, mobile: page.w < 600 });
   // heads-up display
   if (G.mode === 'race') {
     hudT += dt; if (hudT > 0.06) { hudT = 0; const l = ranking(); if (!l.includes(G.focus)) G.focus = l[0]; drawHud(G, l, G.focus); mapDraw(G.T, l.filter((e) => !e.gone && e.p.sec === G.sec), G.focus); $('dil').style.opacity = fp.dil > 0 ? 1 : G.front && G.my && !G.my.fin ? clamp((80 - G.mis.gap) / 70, 0, 0.9) : 0; if (!$('sheet').hidden && G.view !== 'table') drawResults(G, l, G.my); }
@@ -686,9 +690,9 @@ function frame() {
     if (H.w > 0.01 && f.pos) { P1.copy(f.pos).addScaledVector(f.fwd, -6.2); const z = Math.max(2, cam.position.distanceTo(P1)); P1.project(cam); H.x = P1.x * 0.5 + 0.5; H.y = P1.y * 0.5 + 0.5; H.z = clamp(1.7 / z, 0.05, 0.3); }
   }
   send();
-  let inset = null; if (G.rear && G.mode === 'race' && fp.hyp <= 0) { director.updateRear(ctx); const b = $('rear').getBoundingClientRect(); inset = { cam: director.rear, rect: [b.left + 3, b.top + 3, b.width - 6, b.height - 6] }; }
+  let inset = null; if (G.rear && G.mode === 'race' && fp.hyp <= 0) { director.updateRear(ctx); if (!(G.rearN-- > 0) || G.rearW !== page.w) { const b = $('rear').getBoundingClientRect(); G.rearN = b.width ? 40 : 0; G.rearW = page.w; G.rearAt = [b.left + 3, b.top + 3, b.width - 6, b.height - 6]; } inset = { cam: director.rear, rect: G.rearAt }; } else G.rearN = 0;
   // Paused, nothing moves: the last picture stays up and the graphics chip rests. (A new size or level draws it again.)
-  { const k = G.paused && G.mode === 'race' && !cinema.kind ? `${post.w}|${post.h}|${post.q}|${G.world.key}|${innerWidth}|${director.view}` : ''; if (k && k === G.still) { if (++G.stills > 24) return; } else { G.still = k; G.stills = 0; } }
+  { const k = G.paused && G.mode === 'race' && !cinema.kind ? `${post.w}|${post.h}|${post.q}|${G.world.key}|${page.w}|${director.view}` : ''; if (k && k === G.still) { if (++G.stills > 24) return; } else { G.still = k; G.stills = 0; } }
   const draw = () => post.render(G.world, director.lens, G.world.look.expo ?? 0.85, inset); draw(); cinema.shutter(draw); if (!cinema.kind) post.watch(raw);
 }
 
@@ -717,11 +721,11 @@ for (const id of ['gfxBtn']) $(id).onclick = () => { $('gfx').hidden = false; dr
 $('fresh').onclick = () => location.reload();
 // The speed test: twenty seconds of a race the game flies by itself, and what it took to draw
 $('testGo').onclick = () => { if (G.mode !== 'lobby' || G.testing) return; G.testing = true; $('gfx').hidden = true; G.sound.boot(); const c = course('earth'), was = G.auto, sel = { ...G.sel };
-  whenReady(c, $('testGo'), () => { if (G.mode !== 'lobby') { G.testing = false; return; } G.auto = true; newRace(c, 'test'); say('Speed test', 1500); const T = [], n0 = { t: 0 };
-    const look = () => { if (G.solo !== 'test') return done(false); const t = now(); if (n0.t && G.t > 1 && !G.paused) { const d = t - n0.t; if (d < 400) T.push(d); } n0.t = t; if (G.t > 21) return done(true); requestAnimationFrame(look); };
-    const done = (ok) => { G.testing = false; G.auto = was; if (!ok) return; T.sort((a, b) => a - b); const avg = T.reduce((a, b) => a + b, 0) / T.length, worst = T.slice(-Math.max(1, Math.round(T.length / 100))), low = worst.reduce((a, b) => a + b, 0) / worst.length, own = post.own(), gl = post.gl.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), ua = navigator.userAgent;
-      G.testOut = `${Math.round(1000 / avg)} frames a second, ${Math.round(1000 / low)} in the slowest moments\nOne picture takes ${own.toFixed(1)} ms to draw\n${['Low', 'Medium', 'High'][post.q]}${G.pic === 'auto' ? ' (Auto)' : ''}, drawn at ${post.w} × ${post.h}, shown at ${post.gl.domElement.width} × ${post.gl.domElement.height}\n${x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'Unknown graphics chip'}\n${(ua.match(/\(([^)]*)\)/) || [, ''])[1]}, ${(ua.match(/(Edg|OPR|Firefox|CriOS|FxiOS|SamsungBrowser|Chrome|Version)\/[\d]+/) || ['browser'])[0].replace('Version', 'Safari')}`;
-      toLobby(); G.sel = { ...sel }; showCourse(G.sel.c, true); drawLobby(G); $('gfx').hidden = false; drawGfx(G); $('testCopy').focus({ preventScroll: true }); };
+  whenReady(c, $('testGo'), () => { if (G.mode !== 'lobby') { G.testing = false; return; } G.auto = true; newRace(c, 'test'); say('Speed test', 1500); const WK = []; let slow = 0, ours = 0; G.work = 0; const T = [], n0 = { t: 0 };
+    const look = () => { if (G.solo !== 'test') return done(false); const t = now(); if (n0.t && G.t > 1 && !G.paused) { const d = t - n0.t; if (d < 400) { T.push(d); if (G.work) WK.push(G.work); if (d > 33) { slow++; if (G.work > 20) ours++; } } } n0.t = t; if (G.t > 21) return done(true); requestAnimationFrame(look); };
+    const done = (ok) => { G.testing = false; G.auto = was; if (!ok) return; T.sort((a, b) => a - b); const avg = T.reduce((a, b) => a + b, 0) / T.length, worst = T.slice(-Math.max(1, Math.round(T.length / 100))), low = worst.reduce((a, b) => a + b, 0) / worst.length, X = post.parts() || { full: 0, js: 0, mirror: 0, scene: 0, rest: 0, way: '-' }, own = X.full, f1 = (v) => v.toFixed(1), WS = WK.sort((a, b) => a - b), wk = (q) => f1(WS[Math.min(WS.length - 1, (WS.length * q) | 0)] || 0), gl = post.gl.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), ua = navigator.userAgent;
+      G.testOut = `${Math.round(1000 / avg)} frames a second, ${Math.round(1000 / low)} in the slowest moments\nOne picture takes ${f1(own)} ms to draw (${X.way} way${X.other ? `, ${f1(X.other)} the other way, kept the ${X.keep}` : ''})\nReflections ${f1(X.mirror)}, world ${f1(X.scene)}, finish ${f1(X.rest)}, of it ${f1(X.js)} in the game's code\nThe game's code each frame: ${wk(0.5)} ms, at worst ${wk(0.99)}\nUsual gap between frames ${f1(T[T.length >> 1])} ms, ${slow} long ones of ${T.length}, ${ours} of them ours\n${['Low', 'Medium', 'High'][post.q]}${G.pic === 'auto' ? ' (Auto)' : ''}, drawn at ${post.w} × ${post.h}, shown at ${post.gl.domElement.width} × ${post.gl.domElement.height}\n${x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'Unknown graphics chip'}\n${(ua.match(/\(([^)]*)\)/) || [, ''])[1]}, ${(ua.match(/(Edg|OPR|Firefox|CriOS|FxiOS|SamsungBrowser|Chrome|Version)\/[\d]+/) || ['browser'])[0].replace('Version', 'Safari')}`;
+      if (X.keep) store.set('way', { id: G.fitId, w: X.keep }); toLobby(); G.sel = { ...sel }; showCourse(G.sel.c, true); drawLobby(G); $('gfx').hidden = false; drawGfx(G); $('testCopy').focus({ preventScroll: true }); };
     requestAnimationFrame(look); }); };
 $('testCopy').onclick = async () => { const b = $('testCopy'); try { await navigator.clipboard.writeText('Slingshot speed test\n' + G.testOut); b.textContent = 'Copied'; } catch { const r = document.createRange(); r.selectNodeContents($('testOut')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Press copy'; } setTimeout(() => { b.textContent = 'Copy result'; }, 2000); };
 $('helpBtn').onclick = $('help2').onclick = () => { $('help').hidden = false; $('helpX').focus({ preventScroll: true }); $('help').firstElementChild.scrollTop = 0; }; $('helpX').onclick = () => { $('help').hidden = true; };
@@ -768,7 +772,7 @@ G.broken = {};
 // Only the worlds of the track you are about to see are fetched now; the rest follow while you are in the menu (see below).
 await need(new Track(COURSES[G.sel.c]).loops.map((l) => l.id).slice(0, 2));
 $('bootMsg').textContent = 'Raising the first world'; await new Promise((r) => setTimeout(r, 30)); // let the line paint: the build below blocks
-buildLobby(G); { const id = (() => { const c = post.gl.getContext(), x = c.getExtension('WEBGL_debug_renderer_info'); return `5|${x ? c.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''}|${Math.min(innerWidth, innerHeight)}`; })(), known = store.get('fit', null); G.fitId = id; if (known?.id === id && [0, 1, 2].includes(known.q)) post.fit = known; }
+buildLobby(G); { const id = (() => { const c = post.gl.getContext(), x = c.getExtension('WEBGL_debug_renderer_info'); return `5|${x ? c.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''}|${Math.min(innerWidth, innerHeight)}`; })(), known = store.get('fit', null); G.fitId = id; { const y = store.get('way', null); if (y?.id === id && y.w === 'old') post.setWay(false); } if (known?.id === id && [0, 1, 2].includes(known.q)) post.fit = known; }
 if (G.pic === 'auto' && !post.fit) { try { post.fit = { ...post.fitFor(post.gauge()), id: G.fitId }; store.set('fit', post.fit); } catch (e) { console.warn('speed test skipped: ' + e); } } // a new device: time it once
 post.choose(G.pic); showCourse(G.sel.c, true, (n, of) => { $('bootMsg').textContent = `Preparing the first world, ${n} of ${of}`; }); await settled();
 for (const id of Object.keys(LOCATIONS)) coming.has(id) || (restOf = restOf.then(() => need([id]))); restOf.then(allIn);

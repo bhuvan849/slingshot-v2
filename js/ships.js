@@ -248,7 +248,7 @@ export function createShip(kind, color, finish = 0) {
     fragmentShader: `uniform float uT,uO;varying vec3 vN,vV,vO;${NOISE}void main(){float f=pow(clamp(1.-abs(dot(normalize(vN),normalize(vV))),0.,1.),2.2);vec3 q=vO*.9;float hex=smoothstep(.42,.5,abs(fract(q.x+q.y*.5)-.5))+smoothstep(.42,.5,abs(fract(q.y*1.1+q.z)-.5));float w=.5+.5*sin(vO.y*2.5-uT*5.);vec3 c=vec3(.25,.85,1.)*(f*2.2+hex*.22*(.4+.6*w))+vec3(1.)*pow(f,4.);gl_FragColor=vec4(c*uO,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
   shield.visible = false; shield.renderOrder = 7; o.add(shield);
   const E = new THREE.Euler(); let brake = 0, flap = 0, heat = 0, t0 = Math.random() * 10; const own = new THREE.Color();
-  return {
+  return { dark: parts[1],
     o, kind, light: lp, ultra, cast(v) { parts[0].castShadow = parts[1].castShadow = v; this.shade = v; }, set damage(v) { pu.uDmg.value = v; }, set detail(v) { glassO.visible = v; },
     // s: { yaw, pitch, roll, steer, thrust 0..2, boost, brake, shield 0..1, stretch 0..1, ultra, visible }
     update(dt, s) {
