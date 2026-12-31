@@ -48,20 +48,25 @@ const FOG = `
 // as well: SKY_T squares of 64, one for each degree of blur the sky map has, each the whole sphere folded flat
 // (world.js fills it when it makes the sky map). Polished spots still read the sky map itself.
 export const SKY_N = 64, SKY_T = 6, SKY_R = [1, 0.8, 2 / 3, 1.6 / 3, 0.4, 0.305]; // the roughness of each square
-const SKY = `
-uniform sampler2D tSky;uniform vec3 uHue;
+// Polished surfaces: three more, sharper squares side by side (sizes, and which of the sky map's own steps each one is)
+export const POL = [[512, 0, 0, 8], [128, 512, 0, 6], [64, 512, 128, 4]], POL_W = 640, POL_H = 512;
+export const SKY = `
+uniform sampler2D tSky,tSkyP;uniform vec3 uHue;
 vec2 skyAt(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);vec2 q=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);return (q*.5+.5)*${(SKY_N - 1).toFixed(1)}+.5;}
 vec3 skyBox(vec2 p,float i){return textureLod(tSky,vec2((p.x+i*${SKY_N.toFixed(1)})/${(SKY_N * SKY_T).toFixed(1)},p.y/${SKY_N.toFixed(1)}),0.).rgb;}
-`, SKYLIT = `
+vec3 skyPol(vec3 d,float r){vec2 s=skyAt(d),n=(s-.5)/${(SKY_N - 1).toFixed(1)};float m=r<.21?min(-2.*log2(1.16*max(r,.02)),8.):3.+(.305-r)/.095;
+vec2 a=n*511.+.5,b=n*127.+vec2(512.5,.5),c=n*63.+vec2(512.5,128.5);const vec2 z=vec2(1./640.,1./512.);
+if(m>6.)return mix(textureLod(tSkyP,b*z,0.).rgb,textureLod(tSkyP,a*z,0.).rgb,(m-6.)*.5);if(m>4.)return mix(textureLod(tSkyP,c*z,0.).rgb,textureLod(tSkyP,b*z,0.).rgb,(m-4.)*.5);return mix(skyBox(s,5.),textureLod(tSkyP,c*z,0.).rgb,clamp(m-3.,0.,1.));}
+`; export const SKYLIT = `
 #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
   iblIrradiance += PI * envMapIntensity * skyBox(skyAt(inverseTransformDirection(geometryNormal, viewMatrix)), 0.);
   { float sr = material.roughness;
     #ifndef DULL
-    if (sr < .305) radiance += getIBLRadiance(geometryViewDir, geometryNormal, sr); else
+    if (sr < .305) { vec3 rv = reflect(-geometryViewDir, geometryNormal); radiance += envMapIntensity * skyPol(inverseTransformDirection(normalize(mix(rv, geometryNormal, sr * sr)), viewMatrix), sr); } else
     #endif
     { vec3 rv = reflect(-geometryViewDir, geometryNormal); vec2 rp = skyAt(inverseTransformDirection(normalize(mix(rv, geometryNormal, sr * sr)), viewMatrix)); float sm = clamp(roughnessToMip(sr) + 2., 0., 5.), si = min(floor(sm), 4.); radiance += envMapIntensity * mix(skyBox(rp, si), skyBox(rp, si + 1.), sm - si); } }
   #ifdef USE_CLEARCOAT
-  clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness);
+  clearcoatRadiance += envMapIntensity * skyPol(inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix), material.clearcoatRoughness);
   clearcoatRadiance *= uHue;
   #endif
   iblIrradiance *= uHue; radiance *= uHue; // what the sky is now, against what it was when it was painted (weather.js, the hours)
@@ -78,11 +83,11 @@ vec3 skyBox(vec2 p,float i){return textureLod(tSky,vec2((p.x+i*${SKY_N.toFixed(1
 // Ground seen close up: two sizes of the same tile (tiles.js). Far away, where the fine one would only be grey, it becomes a very wide one instead, so the
 // land has a grain to it all the way out, for the same two looks.
 const GRAIN = `
-  { float gd = length(vWp - cameraPosition); vec3 gx = dFdx(vWp), gy = dFdy(vWp), ga = abs(vWn); vec2 gp = vWp.xz; vec4 gg = vec4(gx.xz, gy.xz); grM = 0.; if (ga.y < .7) { if (ga.x > ga.z) { gp = vWp.zy; gg = vec4(gx.zy, gy.zy); grM = 1.; } else { gp = vWp.xy; gg = vec4(gx.xy, gy.xy); grM = 2.; } } grK = 1. - smoothstep(500., 1300., gd); if (grK > .01) { float gs = gd < 105. ? .171 : .0083, gm = gd < 105. ? 1. - smoothstep(60., 100., gd) : smoothstep(105., 190., gd); vec4 g1 = textureGrad(tGrain, gp * gs, gg.xy * gs, gg.zw * gs), g2 = textureGrad(tGrain, gp.yx * .0373 + .37, gg.yx * .0373, gg.wz * .0373); grA.xy = (g1.xy - .5) * 1.7 * gm + (g2.yx - .5) * 1.7; float gl = mix(1., mix(1., .4 + 1.2 * g1.b, gm) * (.4 + 1.2 * g2.b), .85 * grK); diffuseColor.rgb *= gl; grA.z = gl; } }`;
+  { float gd = length(vWp - cameraPosition); vec3 gx = dFdx(vWp), gy = dFdy(vWp), ga = abs(vWn); vec2 gp = vWp.xz; vec4 gg = vec4(gx.xz, gy.xz); grM = 0.; if (ga.y < .7) { if (ga.x > ga.z) { gp = vWp.zy; gg = vec4(gx.zy, gy.zy); grM = 1.; } else { gp = vWp.xy; gg = vec4(gx.xy, gy.xy); grM = 2.; } } grK = uMir > .5 ? 0. : 1. - smoothstep(500., 1300., gd); if (grK > .01) { float gs = gd < 105. ? .171 : .0083, gm = gd < 105. ? 1. - smoothstep(60., 100., gd) : smoothstep(105., 190., gd); vec4 g1 = textureGrad(tGrain, gp * gs, gg.xy * gs, gg.zw * gs), g2 = textureGrad(tGrain, gp.yx * .0373 + .37, gg.yx * .0373, gg.wz * .0373); grA.xy = (g1.xy - .5) * 1.7 * gm + (g2.yx - .5) * 1.7; float gl = mix(1., mix(1., .4 + 1.2 * g1.b, gm) * (.4 + 1.2 * g2.b), .85 * grK); diffuseColor.rgb *= gl; grA.z = gl; } }`;
 // The same for walls, rocks, trunks and machines, laid on in the thing's own axes, so it stays put on what moves. WS: tile size, WN: how much it stands out,
 // WD: how far away it can be seen
 const WEAR = `
-  { float wd = 1. - smoothstep(WD0, WD1, length(vWp - cameraPosition)); wrD = vec2(0.); vec3 wx = dFdx(vOs), wy = dFdy(vOs); if (wd > .01) { vec3 wa = abs(cross(wx, wy)); vec2 wq = vOs.xy, wu = wx.xy, wv = wy.xy; if (wa.y > max(wa.x, wa.z)) { wq = vOs.xz; wu = wx.xz; wv = wy.xz; } else if (wa.x > wa.z) { wq = vOs.zy; wu = wx.zy; wv = wy.zy; } vec4 w1 = textureGrad(tGrain, wq * WQ, wu * WQ, wv * WQ), w2 = W2; diffuseColor.rgb *= max(0., 1. + ((w1.b - .5) * WA + (w2.b - .5) * WB) * wd);WL } }`;
+  { float wd = uMir > .5 ? 0. : 1. - smoothstep(WD0, WD1, length(vWp - cameraPosition)); wrD = vec2(0.); vec3 wx = dFdx(vOs), wy = dFdy(vOs); if (wd > .01) { vec3 wa = abs(cross(wx, wy)); vec2 wq = vOs.xy, wu = wx.xy, wv = wy.xy; if (wa.y > max(wa.x, wa.z)) { wq = vOs.xz; wu = wx.xz; wv = wy.xz; } else if (wa.x > wa.z) { wq = vOs.zy; wu = wx.zy; wv = wy.zy; } vec4 w1 = textureGrad(tGrain, wq * WQ, wu * WQ, wv * WQ), w2 = W2; diffuseColor.rgb *= max(0., 1. + ((w1.b - .5) * WA + (w2.b - .5) * WB) * wd);WL } }`;
 const WLEAN = ` vec2 wl = (w1.xy - .5) * WN * wd; wrD = -vec2(dot(wl, wu), dot(wl, wv));`;
 const WTURN = `{ vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), wa = cross(sy, normal), wb = cross(normal, sx); float dt = dot(sx, wa); normal = normalize(abs(dt) * normal - sign(dt) * (wrD.x * wa + wrD.y * wb)); }`;
 // Light that comes and goes beside the road: a burning trail, a shock wave, a ship breaking up (main.js places them)
@@ -99,7 +104,7 @@ export function surface(w, mat, o = {}) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT;\n${worn ? 'varying vec3 vOs;\n' : ''}${NOISE}\n${o.vpars || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOp = position;\nvU = uv;\n${worn ? 'vOs = position;\n#ifdef USE_INSTANCING\nvOs *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));\n#endif\n#ifdef USE_BATCHING\nvOs *= vec3(length(batchingMatrix[0].xyz), length(batchingMatrix[1].xyz), length(batchingMatrix[2].xyz));\n#endif\n' : ''}${o.vert || ''}\n{ vec4 wq = vec4(transformed, 1.0); vec3 wn = objectNormal;\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;\n#endif\n#ifdef USE_BATCHING\nwq = batchingMatrix * wq; wn = mat3(batchingMatrix) * wn;\n#endif\nvWp = (modelMatrix * wq).xyz; vWn = normalize(mat3(modelMatrix) * wn); }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uNight, uFogY, uFogH, uAirK; uniform vec3 uRimL, uAirD, uAirG;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK,grM;\n' : worn ? 'uniform sampler2D tGrain;varying vec3 vOs;vec2 wrD;\n' : ''}${fine || worn ? LAMPS : ''}${o.fpars || ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec3 vOp;\nvarying vec2 vU;\nuniform float uT, uNight, uMir, uFogY, uFogH, uAirK; uniform vec3 uRimL, uAirD, uAirG;\n${NOISE}${SKY}${dull ? '#define DULL\n' : ''}${fine ? 'uniform sampler2D tGrain;vec4 grA;float grK,grM;\n' : worn ? 'uniform sampler2D tGrain;varying vec3 vOs;vec2 wrD;\n' : ''}${fine || worn ? LAMPS : ''}${o.fpars || ''}`)
       .replace('#include <lights_fragment_maps>', SKYLIT)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}${fine ? GRAIN : worn ? wear(body, w.q) : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -448,7 +453,7 @@ export const REFLECT_PARS = 'uniform sampler2D tRefl;uniform mat4 uReflM;uniform
 const glslNum = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? v.toFixed(1) : String(v)) : v); // 1 -> "1.0": a bare 1 is an int in GLSL
 // tall: how much longer than wide the blur is. Wet ground draws lights out into upright streaks; still water does not.
 // Afterwards rfV says how much of this point the mirror covered.
-export const reflectGlsl = (k, wob, blur = 0.004, tall = 1, still = false) => `
+export const reflectGlsl = (k, wob, blur = 0.004, tall = 1, still = false, few = false) => `
   if (uReflOn > .5) {
     float dev = abs(dot(vWp - uReflP, uReflN)), al = dot(normalize(vWn), uReflN);
     float valid = smoothstep(${still ? '7., .3' : '4., .6'}, dev) * smoothstep(${still ? '.7, .995' : '.8, .97'}, al); // (on a curled road it thins out slowly, so that no edge shows)
@@ -458,7 +463,7 @@ export const reflectGlsl = (k, wob, blur = 0.004, tall = 1, still = false) => `
       vec2 ruv = rq.xy / rq.w; ${still ? 'float eo = 1. - smoothstep(.3, 2.2, dev); vec2 e0 = (ruv - uReflB.xy) / .34 + eo, e1 = (uReflB.zw - ruv) / .34 + eo; ruv = clamp(ruv, uReflB.xy, uReflB.zw); e0 = clamp(e0, 0., 1.); e1 = clamp(e1, 0., 1.); float edge = e0.x * e1.x * e0.y * e1.y; edge *= edge * (3. - 2. * edge);' : 'float edge = smoothstep(0., .04, ruv.x) * smoothstep(1., .96, ruv.x) * smoothstep(0., .04, ruv.y) * smoothstep(1., .96, ruv.y);'}
       vec2 rb = vec2(${blur.toFixed(4)}, ${(blur * tall).toFixed(4)}) * (.6 + 2.4 * (1. - fr)); // rougher (more spread) where you look straight down, sharp at a glancing angle
       float rj = ${still ? '0.' : 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * .6 - .3'}; // a different offset at each pixel turns a few taps into a smooth streak instead of separate copies
-      vec3 rc = (reflTap(ruv + vec2(rb.x * rj, 0.)) * 1.5 + reflTap(ruv + vec2(rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(-rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv + vec2(0., rb.y * (1. + rj * .5))) * .6 + reflTap(ruv - vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv - vec2(0., rb.y * (1. + rj * .5))) * .6) / 6.7;
+${few ? '      vec3 rc = (reflTap(ruv) * 1.5 + reflTap(ruv + vec2(rb.x, 0.)) + reflTap(ruv - vec2(rb.x, 0.)) + (reflTap(ruv + vec2(0., rb.y * .625)) + reflTap(ruv - vec2(0., rb.y * .625))) * 1.6) / 6.7;' : `      vec3 rc = (reflTap(ruv + vec2(rb.x * rj, 0.)) * 1.5 + reflTap(ruv + vec2(rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(-rb.x, rb.y * rj * .5)) + reflTap(ruv + vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv + vec2(0., rb.y * (1. + rj * .5))) * .6 + reflTap(ruv - vec2(0., rb.y * (.4 + rj * .5))) + reflTap(ruv - vec2(0., rb.y * (1. + rj * .5))) * .6) / 6.7;`}
       rc = clamp(rc, 0., 40.);
       rfV = valid * edge; outgoingLight = mix(outgoingLight, outgoingLight * .5 + rc, clamp(rfV * (${glslNum(k)}) * mix(.3, 1., fr), 0., 1.));
     }

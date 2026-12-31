@@ -26,16 +26,17 @@ const KIND = {
     float v=step(.72,r)*step(-box2(q,hs2*.55,.05),0.)*0.+step(.72,r)*smoothstep(.0,.04,-box2(q,hs2*vec2(.55,.5),.06));h-=v*.12*(.5+.5*sin(q.y*50.));float bx=step(r,.2)*smoothstep(0.,.05,-box2(q,hs2*.42,.1));h+=bx*.1;float sc=smoothstep(.72,.9,n2(p*vec2(2.,48.),vec2(16.,384.)));t=(r-.5)*.2+(f2(p,vec2(8.))-.5)*.25-smoothstep(.05,0.,d)*.3+sc*.06-v*.12;`,
 };
 export const _made = new Map(); const made = _made; let quad = null;
-export function tile(gl, kind) {
+export function tile(gl, kind, sharp = 4) {
   const had = made.get(kind); if (had) { had.users++; return had.texture; }
-  const n = kind === 'rock' || kind === 'metal' ? 512 : 1024, rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(4, gl.capabilities.getMaxAnisotropy()) });
+  const haze = kind === 'haze', n = haze || kind === 'rock' || kind === 'metal' ? 512 : 1024, rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: haze ? 1 : Math.min(sharp, gl.capabilities.getMaxAnisotropy()) });
   quad ||= new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; quad.material = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: `${PARS}${MORE}void at(vec2 p,out float h,out float t){h=0.;t=0.;${KIND[kind]}}
+    fragmentShader: haze ? `${PARS}// r: four sizes of soft noise, 16 cells across; g: one size, 34; b: what combs dust along a road (8 and 45 cells across, 8 and 37 along)
+      void main(){vec2 p=vUv*16.;gl_FragColor=vec4(n2(p,vec2(16.))*.5+n2(p*2.+7.,vec2(32.))*.25+n2(p*4.+3.,vec2(64.))*.125+n2(p*8.+1.,vec2(128.))*.0625,n2(vUv*34.,vec2(34.)),(n2(vUv*vec2(8.,8.),vec2(8.))*.55+n2(vUv*vec2(45.,37.)+9.,vec2(45.,37.))*.3)/.85,1.);}` : `${PARS}${MORE}void at(vec2 p,out float h,out float t){h=0.;t=0.;${KIND[kind]}}
       void main(){vec2 p=vUv*8.;float h,t,a,x1,y1,s1;float e=8./${n}.*1.3;at(p,h,t);at(p+vec2(e,0.),x1,a);at(p+vec2(0.,e),y1,a);at(p+vec2(e,e)*3.,s1,a);vec2 g=vec2(h-x1,h-y1)/e*.5;g/=1.+length(g);
       gl_FragColor=vec4(clamp(g*.5+.5,0.,1.),clamp(.5+t*.7+(h-s1)*.75+(h-.5)*.34,0.,1.),clamp(h,0.,1.));}` });
   const was = gl.getRenderTarget(), tone = gl.toneMapping, auto = gl.autoClear; gl.toneMapping = THREE.NoToneMapping; gl.setRenderTarget(rt); gl.render(quad, new THREE.Camera()); gl.setRenderTarget(was); gl.toneMapping = tone; gl.autoClear = auto; quad.material.dispose(); made.set(kind, rt); rt.users = 1; return rt.texture;
 }
 export const landOf = (id) => LAND[id];
 // painted when a world is made ready (world.js, bake) and given back when it is thrown away
-export function paintTiles(gl, w) { if (!w.stuff || w.stuffed) return; w.stuffed = []; const give = (k, kind) => { if (!kind) return; const t = tile(gl, kind); w.stuff[k].value = t; w.stuffed.push(t); }; give('land', w.stuff.land.used && LAND[w.id]); give('rock', w.stuff.rock.used && 'rock'); give('metal', w.stuff.metal.used && 'metal'); }
+export function paintTiles(gl, w) { if (w.stuffed) return; w.stuffed = []; if (w.hazeU) { w.hazeU.value = tile(gl, 'haze'); w.stuffed.push(w.hazeU.value); } if (!w.stuff) return; const give = (k, kind) => { if (!kind) return; const t = tile(gl, kind, w.phone ? 2 : 4); w.stuff[k].value = t; w.stuffed.push(t); }; give('land', w.stuff.land.used && LAND[w.id]); give('rock', w.stuff.rock.used && 'rock'); give('metal', w.stuff.metal.used && 'metal'); }
 export function dropTiles(w) { for (const t of w.stuffed || []) for (const [k, rt] of made) if (rt.texture === t && --rt.users < 1) { made.delete(k); rt.dispose(); } w.stuffed = null; }

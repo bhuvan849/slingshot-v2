@@ -15,8 +15,8 @@ import { CUPS, FINISH, MEDALS, medal, cupOpen, shipOpen, formOpen, TALES, HANGAR
 import { Ghost } from './ghost.js';
 import { World, loadLocation } from './world/world.js';
 import { Weather, dropMat, KIND_OF } from './world/weather.js';
-import { createShip, dark, ghostHull, label, disposeOf, COLORS } from './ships.js';
-import { FX, Trail, Wake } from './fx.js';
+import { createShip, shipSky, dark, ghostHull, label, disposeOf, COLORS } from './ships.js';
+import { FX } from './fx.js';
 import { CameraDirector, VIEWS } from './camera.js';
 import { Post } from './post.js';
 import { Cinema, INTRO, COUNT } from './cinema.js';
@@ -70,7 +70,7 @@ const keyOf = (k, T = G.T) => `${T.loops[k].id}${T.multi ? '+gate' : ''}${k === 
 function makeWorld(k, T = G.T) {
   const id = T.loops[k].id, opt = { gate: T.multi, finish: k === 0 }, t0 = now(); let w;
   try { w = new World(T.loops[k], locs.get(id), post.q, opt); } catch (e) { G.broken[id] = String(e?.stack || e); console.warn(`World "${id}" failed to build: ${G.broken[id]}`); w = new World(T.loops[k], PLAIN, post.q, opt); }
-  w.phone = touch; if (post.ultra) w.fine(true); w.q0 = post.q; w.key = keyOf(k, T); w.buildMs = w.jsMs = Math.round(now() - t0); worldCache.set(w.key, w); return w;
+  w.phone = touch; w.fleet = G.ents; if (post.ultra) w.fine(true); w.q0 = post.q; w.key = keyOf(k, T); w.buildMs = w.jsMs = Math.round(now() - t0); worldCache.set(w.key, w); return w;
 }
 // First draw of a world (off screen): uploads its geometry and completes its shaders. After this it can be shown
 // without a stall.
@@ -79,7 +79,7 @@ function finish(w) { if (w.ready) return w; const t0 = now(); if (!w.env) w.bake
 function getWorld(k) { const w = finish(worldCache.get(keyOf(k)) || makeWorld(k)); w.used = now(); G.worlds[k] = w; return w; }
 // One ship with its trail, wake and name tag, never shown. While it is here the shaders of all ships stay compiled: they
 // used to be dropped and compiled again whenever the ships of one race were cleared away for the next.
-let spare = null; const spares = () => { if (spare) return []; const s = createShip(0, COLORS[0]), g = (spare = new THREE.Group()); g.add(s.o, new Trail(COLORS[0]).o, new Wake().o, label('x', COLORS[0])); fx.ambientMats(); (post.unseen ||= []).push(g); return [g, fx.o]; };
+let spare = null; const spares = () => { if (spare) return []; const s = createShip(0, COLORS[0]), g = (spare = new THREE.Group()); g.add(s.o, label('x', COLORS[0])); fx.ambientMats(); (post.unseen ||= []).push(g); return [g, fx.o]; };
 // Start getting sector k's world ready ahead of time: built now, its shaders compiled in the background, and its
 // first draw done later by frame() at a quiet moment.
 function prepare(k, T = G.T, told) {
@@ -144,7 +144,7 @@ G.setPic = (v) => {
   if (v === G.pic || cinema.kind) return; G.pic = v; G.still = ''; store.set('pic', v); const had = G.world?.q0 ?? post.q; post.choose(v); for (const w of worldCache.values()) w.fine(post.ultra);
   if (post.q !== had) {
     const old = [...worldCache.values()], taken = G.world?.taken?.slice(); worldCache.clear(); G.next = null;
-    const free = () => { for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.trail?.o.removeFromParent(); e.contact?.removeFromParent(); e.wake?.o.removeFromParent(); e.tag?.removeFromParent(); } }, drop = () => { for (const w of old) { if (w.warm && !w.warmed) w.warm.then(() => w.dispose()); else w.dispose(); } };
+    const free = () => { for (const e of G.ents.values()) { e.ship?.o.removeFromParent(); e.contact?.removeFromParent(); e.tag?.removeFromParent(); } }, drop = () => { for (const w of old) { if (w.warm && !w.warmed) w.warm.then(() => w.dispose()); else w.dispose(); } };
     if (G.mode === 'lobby') { showCourse(G.sel.c, true); settled().then(() => { free(); drop(); }); }
     else { // in a race: the same place, built again, with what is lying on the track put back into it
       free(); G.worlds = []; setActive(G.sec); if (taken) G.world.taken?.set(taken);
@@ -162,7 +162,7 @@ function ent(id, name, kind, color, bot, skin) { return { id, skin: clamp(skin |
 function mesh(e) {
   if (e.ship) return;
   e.ship = createShip(e.kind, COLORS[e.color], e.skin); e.ship.o.userData.keep = true; if (touch) e.ship.dark?.layers.set(1); // (on a phone the dark machinery is left out of reflections)
-  e.trail = new Trail(COLORS[e.color]);
+  e.trail = fx.trails.take(COLORS[e.color]);
   // A soft, deck-aligned contact shadow gives each hovercraft a clear sense of
   // height without adding another light or shadow-map draw.
   e.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
@@ -170,7 +170,7 @@ function mesh(e) {
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: 'uniform float uOpacity;varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.;float r=length(p);float a=pow(max(1.-r,0.),2.4)*smoothstep(1.,.55,r)*uOpacity;gl_FragColor=vec4(.008,.012,.025,a);}'
   }));
-  e.wake = new Wake(); e.contact.renderOrder = 2; e.contact.frustumCulled = false; e.contact.layers.set(1); e.wake.o.layers.set(1);
+  e.wake = fx.wakes.take(); e.contact.renderOrder = 2; e.contact.frustumCulled = false; e.contact.layers.set(1);
   if (e.id !== G.net.id) { e.tag = label(e.name, COLORS[e.color]); e.tag.layers.set(1); }
 }
 function dropMesh(e) { if (!e.ship) return; e.ship.dispose(); e.trail.dispose(); e.wake?.dispose(); e.wake = null; if (e.contact) disposeOf(e.contact); if (e.tag) disposeOf(e.tag); e.ship = e.trail = e.contact = e.tag = null; }
@@ -183,8 +183,8 @@ function poseShip(e, dt, t) {
   const here = p.sec === G.sec, mine = e === G.focus, hyp = p.hyp > 0, race = G.mode === 'race';
   const lens = !mine && race && e.pos && cam.position.distanceToSquared(e.pos) < 42; // a rival tucked in right behind you would fill the lens
   const hid = !here || lens || cinema.kind === 'podium' || (mine && race && director.nose && !director.free && !cinema.kind && G.t > -0.4 && !G.done && !(inp.look && !G.spec)) || p.warp > 0 || (hyp && !mine) || (p.inv > 0 && !hyp && p.spin <= 0 && Math.sin(t * 40) > 0.4 && p.inv < 2);
-  if (e.ship.o.parent !== S) { S.add(e.ship.o, e.trail.o, e.contact, e.wake.o); if (e.tag) S.add(e.tag); e.trail.reset(); e.trail.o.layers.set(mine ? 0 : 1); }
-  e.trail.o.visible = here && p.warp <= 0 && !hyp && cinema.kind !== 'podium'; if (e.tag) e.tag.visible = !hid;
+  if (e.ship.o.parent !== S) { S.add(e.ship.o, e.contact); if (e.tag) S.add(e.tag); e.trail.reset(); }
+  e.trail.on = here && p.warp <= 0 && !hyp && cinema.kind !== 'podium'; e.trail.mine = mine; if (e.tag) e.tag.visible = !hid;
   if (!here) { e.contact.visible = false; e.wake.o.visible = false; e.ship.update(dt, { visible: false }); return; }
   const bob = p.ground ? Math.sin(t * 2.6 + e.color) * 0.08 : 0; T.pos(p.d, p.sec, p.x, p.h + 0.35 + bob + (p.hv || 0), P0, fr); (e.pos ||= new V()).copy(P0); (e.fwd ||= new V()).copy(fr.T); (e.rt ||= new V()).copy(fr.R);
   M4.makeBasis(fr.R, fr.U, P1.copy(fr.T).negate()); Q.setFromRotationMatrix(M4); e.ship.o.position.copy(P0); e.ship.o.quaternion.copy(Q);
@@ -201,7 +201,7 @@ function poseShip(e, dt, t) {
   const barrel = p.roll ? (1 - Math.abs(p.roll) / 0.55) * Math.PI * 2 * -Math.sign(p.roll) : 0;
   const thrust = p.boost > 0 ? 1.9 : p.fall > 0 || p.spin > 0 ? 0.15 : clamp(p.vs / 110, 0.25, 1), hyIn = hyp ? 0.1 + 0.55 * clamp(1 - (HYPER - p.hyp) / 0.4, 0, 1) : 0; // stretched as it jumps, then steady in the tunnel
   e.ship.update(dt, { visible: !hid, yaw: -p.psi * 1.15 + e.spinA, pitch: p.pit, roll: p.rol + barrel, steer: p.steer, thrust, boost: p.boost > 0, brake: mine && inp.brake, ab: p.ab || 0, shield: p.shield > 0 ? (p.shield < 1 ? 0.4 + 0.4 * Math.sin(t * 24) : 0.85) : 0, stretch: hyIn, ultra: p.ul > 0 && !hyp, run: p.d, rail: look.glow });
-  if (!hid) shipLight(e, look, race); e.ship.cast(post.q > 1); e.ship.detail = mine || cam.position.distanceToSquared(P0) < 14400; e.ship.damage = e.dmg || 0;
+  if (!hid) shipLight(e, look, race); e.ship.cast(post.q > 1); e.ship.detail = mine || cam.position.distanceToSquared(P0) < (touch && post.q < 2 ? 3600 : 14400); e.ship.flame.visible = mine || (P2.copy(P0).sub(cam.position)).dot(P1.set(0, 0, -1).applyQuaternion(cam.quaternion)) > -14; // (the canopy is a dot at that range, and what is behind you is not drawn) e.ship.damage = e.dmg || 0;
   if (race && p.vs > 5 && !hyp) { P1.copy(P0).addScaledVector(fr.T, -3); const uk = e.ship.ultra.k; e.trail.u.uI.value = ((p.boost > 0 ? 1.3 : 0.55) + uk * 0.9) * clamp(p.vs / 90, 0, 1); (e.trC ||= e.trail.u.uC.value.clone()); e.trail.u.uC.value.copy(e.trC).lerp(e.ship.ultra.c, uk); e.trail.push(P1, fr.R, (p.boost > 0 ? 0.75 : 0.42) + uk * 0.8); }
   if (e.tag) { const dq = cam.position.distanceTo(P0), q = clamp(dq / 85, 0.14, 1.5); e.tag.scale.set(9 * q, 2.25 * q, 1); e.tag.position.copy(P0).addScaledVector(fr.U, 2.8 + 2 * q); e.tag.material.opacity = clamp((dq - 9) / 14, 0, 1); } // the same size on screen at any range, and gone when the ship is right beside you
   if (hid || !race || cam.position.distanceToSquared(P0) > 250000) return;
@@ -690,6 +690,7 @@ function paint() {
     if (H.w > 0.01 && f.pos) { P1.copy(f.pos).addScaledVector(f.fwd, -6.2); const z = Math.max(2, cam.position.distanceTo(P1)); P1.project(cam); H.x = P1.x * 0.5 + 0.5; H.y = P1.y * 0.5 + 0.5; H.z = clamp(1.7 / z, 0.05, 0.3); }
   }
   send();
+  shipSky.tSky.value = G.world.u.tSky.value || dark(); shipSky.tSkyP.value = G.world.u.tSkyP.value || dark();
   let inset = null; if (G.rear && G.mode === 'race' && fp.hyp <= 0) { director.updateRear(ctx); if (!(G.rearN-- > 0) || G.rearW !== page.w) { const b = $('rear').getBoundingClientRect(); G.rearN = b.width ? 40 : 0; G.rearW = page.w; G.rearAt = [b.left + 3, b.top + 3, b.width - 6, b.height - 6]; } inset = { cam: director.rear, rect: G.rearAt }; } else G.rearN = 0;
   // Paused, nothing moves: the last picture stays up and the graphics chip rests. (A new size or level draws it again.)
   { const k = G.paused && G.mode === 'race' && !cinema.kind ? `${post.w}|${post.h}|${post.q}|${G.world.key}|${page.w}|${director.view}` : ''; if (k && k === G.still) { if (++G.stills > 24) return; } else { G.still = k; G.stills = 0; } }

@@ -66,56 +66,70 @@ class Sparks {
 }
 
 // What a ship at speed does to a wet road: two sheets of spray thrown out from under the hull and a churned strip
-// between them. One small mesh a ship, laid on the deck; everything that moves in it is in the shader.
-export class Wake {
+// between them. One small shape, laid on the deck behind every ship that needs it with a single draw command; everything that moves in it is in the shader.
+const CAP = 16; // ships at most
+export class Wakes {
   constructor() {
     const pos = [], uv = [], sd = [], ix = [], nu = 14, nv = 5; let base = 0;
     for (const s of [-1, 0, 1]) { for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { pos.push(0, 0, 0); uv.push(i / nu, j / nv); sd.push(s); if (i < nu && j < nv) { const a = base + i * (nv + 1) + j; ix.push(a, a + 1, a + nv + 1, a + 1, a + nv + 2, a + nv + 1); } } base += (nu + 1) * (nv + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('sd', new THREE.Float32BufferAttribute(sd, 1)); g.setIndex(ix);
-    this.u = { uC: { value: new THREE.Color('#cfe6ff') }, uK: { value: 0 }, uRun: { value: 0 }, uB: { value: 0 } };
-    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
-      // local axes: x right, y up off the deck, z back along the road
-      vertexShader: `attribute float sd;uniform float uK,uRun;varying vec2 vUv;varying float vS,vD;void main(){vUv=uv;vS=sd;float u=uv.x,v=uv.y;vec3 p;float L=5.+15.*uK;
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('sd', new THREE.Float32BufferAttribute(sd, 1)); g.setIndex(ix); g.instanceCount = 0; this.g = g;
+    this.b = new THREE.InstancedInterleavedBuffer(new Float32Array(CAP * 18), 18).setUsage(THREE.DynamicDrawUsage); [['aX', 3, 0], ['aY', 3, 3], ['aZ', 3, 6], ['aP', 3, 9], ['aU', 3, 12], ['aC', 3, 15]].forEach(([n, k, o]) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(this.b, k, o))); this.all = new Set();
+    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
+      // local axes: x right, y up off the deck, z back along the road. aU: how strong, how far the road has run, boost
+      vertexShader: `attribute float sd;attribute vec3 aX,aY,aZ,aP,aU,aC;varying vec2 vUv;varying float vS,vD;varying vec3 vQ,vC;void main(){vUv=uv;vS=sd;vQ=aU;vC=aC;float uK=aU.x,uRun=aU.y,u=uv.x,v=uv.y;vec3 p;float L=5.+15.*uK;
         if(sd==0.)p=vec3((v-.5)*(2.2+1.6*u),.07,1.2+u*L*1.15);else{float h=(.25+1.75*uK)*sqrt(u+.02)*(1.-.55*u);p=vec3(sd*(1.3+2.1*u+v*v*(.5+1.5*u)),.06+v*h+.12*sin(u*17.-uRun*.9)*v,.9+u*L);}
-        vec4 q=modelViewMatrix*vec4(p,1.);vD=-q.z;gl_Position=projectionMatrix*q;}`,
-      fragmentShader: `uniform vec3 uC;uniform float uK,uRun,uB;varying vec2 vUv;varying float vS,vD;${NOISE}void main(){float u=vUv.x,v=vUv.y,z=u*(5.+15.*uK)-uRun*.55;
+        vec4 q=viewMatrix*vec4(aX*p.x+aY*p.y+aZ*p.z+aP,1.);vD=-q.z;gl_Position=projectionMatrix*q;}`,
+      fragmentShader: `varying vec2 vUv;varying float vS,vD;varying vec3 vQ,vC;${NOISE}void main(){float uK=vQ.x,uRun=vQ.y,uB=vQ.z,u=vUv.x,v=vUv.y,z=u*(5.+15.*uK)-uRun*.55;
         float drops=pow(ns(vec3(z*2.6,v*13.,vS*7.)),3.)*2.2,mist=fb(vec3(z*.55,v*2.4,vS*3.+4.));float a;
         if(vS==0.)a=(.35*mist+drops*.35)*smoothstep(0.,.25,v)*smoothstep(1.,.75,v)*.55;else a=(mist*.75*smoothstep(1.,.05,v)+drops*smoothstep(1.,.35,v))*(.3+.7*smoothstep(.0,.2,v));
-        a*=smoothstep(0.,.07,u)*pow(1.-u,1.5)*uK*smoothstep(1.5,6.,vD);gl_FragColor=vec4(mix(uC,vec3(1.,.72,.4),uB*.55*(1.-u))*a,1.);${OUT}}` }));
-    this.o.frustumCulled = false; this.o.renderOrder = 5; this.o.visible = false;
+        a*=smoothstep(0.,.07,u)*pow(1.-u,1.5)*uK*smoothstep(1.5,6.,vD);gl_FragColor=vec4(mix(vC,vec3(1.,.72,.4),uB*.55*(1.-u))*a,1.);${OUT}}` }));
+    this.o.frustumCulled = false; this.o.renderOrder = 5; this.o.layers.set(1); this.o.visible = false;
   }
-  dispose() { this.o.geometry.dispose(); this.o.material.dispose(); this.o.removeFromParent(); }
+  // one ship's: place `o` and set `u`, and it is there while o.visible is
+  take() { const h = { o: new THREE.Object3D(), u: { uC: { value: new THREE.Color('#cfe6ff') }, uK: { value: 0 }, uRun: { value: 0 }, uB: { value: 0 } }, dispose: () => this.all.delete(h) }; h.o.visible = false; this.all.add(h); return h; }
+  lay() {
+    let n = 0; const A = this.b.array; for (const h of this.all) { if (!h.o.visible || n >= CAP) continue; h.o.updateMatrix(); const e = h.o.matrix.elements, u = h.u, c = u.uC.value; A.set([e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], e[12], e[13], e[14], u.uK.value, u.uRun.value, u.uB.value, c.r, c.g, c.b], n++ * 18); }
+    this.g.instanceCount = n; this.o.visible = n > 0; if (n) { this.b.clearUpdateRanges(); this.b.addUpdateRange(0, n * 18); this.b.needsUpdate = true; }
+  }
 }
 
-// light ribbon behind an engine
-export class Trail {
-  constructor(color, n = 30) {
-    this.n = n; this.pts = []; const g = (this.g = new THREE.BufferGeometry()); this.a = new Float32Array(n * 6); this.k = new Float32Array(n * 4); const ix = []; for (let i = 0; i < n - 1; i++) { const q = i * 2; ix.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
-    g.setAttribute('position', new THREE.BufferAttribute(this.a, 3)); g.setAttribute('k', new THREE.BufferAttribute(this.k, 2)); g.setIndex(ix);
-    this.u = { uC: { value: new THREE.Color(color) }, uI: { value: 1 }, uT: { value: 0 } };
-    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
-      vertexShader: 'attribute vec2 k;varying vec2 v;varying vec3 vP;varying float vD;void main(){v=k;vP=position;vec4 q=modelViewMatrix*vec4(position,1.);vD=-q.z;gl_Position=projectionMatrix*q;}',
-      fragmentShader: `uniform vec3 uC;uniform float uI,uT;varying vec2 v;varying vec3 vP;varying float vD;
+// Light ribbons behind the engines: all of them one mesh, a slot for each ship. `one` is the same mesh again with only your own ship's slot, for the reflections.
+export class Trails {
+  constructor(n = 30) {
+    this.n = n; const g = (this.g = new THREE.BufferGeometry()), N = CAP * n * 2, k = new Float32Array(N * 2), id = new Float32Array(N), ix = []; this.a = new Float32Array(N * 3); this.free = []; this.used = 0; this.dirty = false;
+    for (let s = 0; s < CAP; s++) { this.free.unshift(s); for (let i = 0; i < n; i++) { const q = (s * n + i) * 2, f = 1 - i / (n - 1); k.set([f, 0, f, 1], q * 2); id[q] = id[q + 1] = s; if (i < n - 1) ix.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } }
+    this.pa = new THREE.BufferAttribute(this.a, 3).setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', this.pa); g.setAttribute('k', new THREE.BufferAttribute(k, 2)); g.setAttribute('id', new THREE.BufferAttribute(id, 1)); g.setIndex(ix); g.setDrawRange(0, 0); this.per = (n - 1) * 6;
+    this.u = { uC: { value: Array.from({ length: CAP }, () => new THREE.Vector4()) }, uT: { value: new Float32Array(CAP) } }; this.slot = Array(CAP).fill(null);
+    const mat = new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: ADD, side: THREE.DoubleSide,
+      vertexShader: `attribute vec2 k;attribute float id;uniform vec4 uC[${CAP}];uniform float uT[${CAP}];varying vec2 v;varying vec3 vP;varying vec4 vC;varying float vD,vT;void main(){int s=int(id+.5);vec4 c=uC[s];v=k;vP=position;vC=c;vT=uT[s];vec4 q=viewMatrix*vec4(position,1.);vD=-q.z;gl_Position=c.a>0.?projectionMatrix*q:vec4(2.,2.,2.,1.);}`,
+      fragmentShader: `varying vec2 v;varying vec3 vP;varying vec4 vC;varying float vD,vT;
         void main(){float edge=clamp(1.-abs(v.y*2.-1.),0.,1.),tail=clamp(v.x,0.,1.);
           float taper=smoothstep(0.,.16,tail)*pow(tail,1.35),core=pow(edge,5.5),soft=pow(edge,.72);
-          float flow=.76+.24*sin(vP.z*.62-uT*17.+v.y*9.);float filament=pow(max(0.,sin(vP.z*.31-uT*10.+v.y*21.)),18.)*edge;
-          vec3 c=mix(uC,vec3(1.,.97,.88),core*.92);c*=soft*.42+core*.95+filament*.72;
-          c*=taper*flow*uI*smoothstep(3.,11.,vD);gl_FragColor=vec4(c,1.);${OUT}}` }));
-    this.o.frustumCulled = false; this.o.renderOrder = 6;
+          float flow=.76+.24*sin(vP.z*.62-vT*17.+v.y*9.);float filament=pow(max(0.,sin(vP.z*.31-vT*10.+v.y*21.)),18.)*edge;
+          vec3 c=mix(vC.rgb,vec3(1.,.97,.88),core*.92);c*=soft*.42+core*.95+filament*.72;
+          c*=taper*flow*vC.a*smoothstep(3.,11.,vD);gl_FragColor=vec4(c,1.);${OUT}}` });
+    this.o = new THREE.Mesh(g, mat); this.o.layers.set(1); const g1 = (this.g1 = new THREE.BufferGeometry()); for (const q of ['position', 'k', 'id']) g1.setAttribute(q, g.attributes[q]); g1.setIndex(g.index); g1.setDrawRange(0, 0); this.one = new THREE.Mesh(g1, mat); this.one.layers.set(3); for (const m of [this.o, this.one]) { m.frustumCulled = false; m.renderOrder = 6; m.visible = false; }
   }
-  reset() { this.pts.length = 0; }
-  push(p, r, w) {
-    const P = this.pts; if (P.length && P[0].p.distanceTo(p) > 80) P.length = 0; const add = P.length < 2 || P[1].p.distanceTo(p) > 1.7, q = !add ? P.shift() : P.length >= this.n ? P.pop() : { p: new V(), r: new V() }; q.p.copy(p); q.r.copy(r); q.w = w; P.unshift(q); // points are spaced by distance, so the ribbon is as long at 30 frames a second as at 144
-    for (let i = 0; i < this.n; i++) { const e = P[Math.min(i, P.length - 1)], f = 1 - i / (this.n - 1), h = e.w * (0.3 + 0.7 * f); this.a.set([e.p.x - e.r.x * h, e.p.y - e.r.y * h, e.p.z - e.r.z * h, e.p.x + e.r.x * h, e.p.y + e.r.y * h, e.p.z + e.r.z * h], i * 6); this.k.set([f, 0, f, 1], i * 4); }
-    this.u.uT.value += 0.045;
-    this.g.attributes.position.needsUpdate = this.g.attributes.k.needsUpdate = true;
+  take(color) {
+    const s = this.free.pop() ?? CAP - 1, n = this.n, P = [], a = this.a, at = s * n * 6, all = this;
+    const h = (this.slot[s] = { pts: P, u: { uC: { value: new THREE.Color(color) }, uI: { value: 0 } }, on: true, mine: false, t: 0, reset() { P.length = 0; },
+      push(p, r, w) {
+        if (P.length && P[0].p.distanceTo(p) > 80) P.length = 0; const add = P.length < 2 || P[1].p.distanceTo(p) > 1.7, q = !add ? P.shift() : P.length >= n ? P.pop() : { p: new V(), r: new V() }; q.p.copy(p); q.r.copy(r); q.w = w; P.unshift(q); // points are spaced by distance, so the ribbon is as long at 30 frames a second as at 144
+        for (let i = 0, j = at; i < n; i++) { const e = P[Math.min(i, P.length - 1)], x = e.p, y = e.r, k = e.w * (0.3 + 0.7 * (1 - i / (n - 1))); a[j++] = x.x - y.x * k; a[j++] = x.y - y.y * k; a[j++] = x.z - y.z * k; a[j++] = x.x + y.x * k; a[j++] = x.y + y.y * k; a[j++] = x.z + y.z * k; }
+        h.t += 0.045; all.dirty = true;
+      },
+      dispose() { if (all.slot[s] === h) { all.slot[s] = null; all.free.push(s); } } }); return h;
   }
-  dispose() { this.g.dispose(); this.o.material.dispose(); this.o.removeFromParent(); }
+  lay() {
+    let hi = -1, me = -1; for (let s = 0; s < CAP; s++) { const h = this.slot[s], c = this.u.uC.value[s]; if (!h || !h.on || h.pts.length < 2 || h.u.uI.value <= 0) { c.w = 0; continue; } const q = h.u.uC.value; c.set(q.r, q.g, q.b, h.u.uI.value); this.u.uT.value[s] = h.t; hi = s; if (h.mine) me = s; }
+    this.o.visible = hi >= 0; this.g.setDrawRange(0, (hi + 1) * this.per); this.one.visible = me >= 0; if (me >= 0) this.g1.setDrawRange(me * this.per, this.per);
+    if (this.dirty && hi >= 0) { this.dirty = false; this.pa.clearUpdateRanges(); this.pa.addUpdateRange(0, (hi + 1) * this.n * 6); this.pa.needsUpdate = true; }
+  }
 }
 
 export class FX {
   constructor() {
-    this.o = new THREE.Group(); this.sparks = new Sparks(2400); this.dust = new Particles(1500, false); this.o.add(this.sparks.o, this.dust.o); this.dust.o.layers.set(1);
+    this.o = new THREE.Group(); this.sparks = new Sparks(2400); this.dust = new Particles(1500, false); this.trails = new Trails(); this.wakes = new Wakes(); this.o.add(this.sparks.o, this.dust.o, this.trails.o, this.trails.one, this.wakes.o); this.dust.o.layers.set(1);
     this.col = new THREE.Color(); this.v = new V(); this.t = 0; this.floor = null; this.floorH = -1;
     // wreckage: a pool of torn plates that tumble, bounce and go dark
     const n0 = 44; this.sh = Array.from({ length: n0 }, () => ({ t: 9, p: new V(), v: new V(), ax: new V(), up: new V(0, 1, 0), h: 0, a: 0, s: 1 })); this.shi = 0; const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, -0.4, 0.6, 0.12, -0.1, 0.1, 0, 0.55, -0.5, 0, -0.4, 0.1, 0, 0.55, -0.35, 0.18, 0.2], 3)); sg.computeVertexNormals();
@@ -211,7 +225,7 @@ export class FX {
     for (const r of this.rings) if (r.m.visible) { r.t += dt; const k = r.t / r.life; if (k >= 1) { r.m.visible = false; continue; } const e = 1 - (1 - k) * (1 - k); r.m.scale.setScalar(r.r0 + (r.r1 - r.r0) * e); r.m.material.uniforms.uK.value = k; }
     if (this.flT < 1) { this.flT += dt / 0.24; const k = Math.min(1, this.flT); this.flash.material.uniforms.uK.value = k; this.flash.scale.setScalar(3 + 5 * Math.sqrt(k)); this.flash.quaternion.copy(cam.quaternion); if (k >= 1) this.flash.visible = false; }
     if (this.shards.visible) { let any = false; const m = this.shM; this.sh.forEach((q, i) => { if (q.t > 2.2) { this.shards.setMatrixAt(i, m.makeScale(0, 0, 0)); return; } any = true; q.t += dt; q.v.addScaledVector(q.up, -26 * dt).multiplyScalar(1 - 0.35 * dt); q.p.addScaledVector(q.v, dt); const vu = q.v.dot(q.up); q.h += vu * dt; if (q.h < 0.1 && vu < 0) { q.v.addScaledVector(q.up, -1.45 * vu); q.p.addScaledVector(q.up, 0.1 - q.h); q.h = 0.1; q.a *= 0.7; } m.compose(q.p, this.shQ.setFromAxisAngle(q.ax, q.t * q.a), this.v.setScalar(q.p.distanceToSquared(cam.position) < 64 ? 0 : q.s * Math.min(1, (2.2 - q.t) * 2))); this.shards.setMatrixAt(i, m); }); this.shards.instanceMatrix.needsUpdate = true; if (!any) this.shards.visible = false; }
-    this.ov.position.copy(cam.position); this.ov.quaternion.copy(cam.quaternion);
+    this.trails.lay(); this.wakes.lay(); this.ov.position.copy(cam.position); this.ov.quaternion.copy(cam.quaternion);
     const k = Math.max(0, Math.min(1, (s.speed - 45) / 95)), L = this.lu; this.lines.visible = k > 0.02 && !(s.hyper > 0.5) && !(s.warp > 0.5);
     if (this.lines.visible) { L.uCam.value.copy(cam.position); if (s.dir) L.uDir.value.copy(s.dir); L.uLen.value = 0.6 + s.speed * (0.018 + 0.03 * k * k); L.uO.value = k * (s.mobile ? 0.5 : 0.75); if (s.color) L.uC.value.set(s.color); this.lines.geometry.setDrawRange(0, ((s.q > 1 ? 260 : s.q > 0 ? 150 : 90) * (s.mobile ? 0.7 : 1) | 0) * 6); }
     this.wu.uT.value = this.t; this.wu.uO.value = s.warp || 0; this.worm.visible = (s.warp || 0) > 0.01;

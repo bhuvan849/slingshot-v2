@@ -31,6 +31,8 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
   the picture along its edges; heavy moments are drawn smaller still, so the race stays smooth. The speed test there shows how a device keeps up.
 - So is a phone's on Medium and up, unless the speed test finds the plain way quicker there. Whatever may appear in a race is drawn once beforehand, tiny and off
   screen (`rehearse` in js/post.js), because phones stop for a moment the first time anything new is drawn.
+  A phone also draws the road's reflections for every second picture only and moves the last ones along in between (`carry` in js/world/world.js).
+- All trails are one mesh and all spray is another (js/fx.js): every separate thing drawn costs time in the game's own code, above all on phones.
 - On a computer the picture is gathered over several frames from few pixels (js/taa.js), then enlarged along its edges. Skies, planets and moons are
   painted once per world, when it is made, and then only looked at (js/world/sky.js); `band`, `neb`, `nebc`, `cloud` and `skySeed` in js/world/looks.js shape
   them, and an optional `grade: { k, v, dark, lite }` there sets a world's contrast and colours. In shaders, a picture read inside an `if` must use

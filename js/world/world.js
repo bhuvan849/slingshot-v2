@@ -20,13 +20,16 @@ let pmrem = null, blank = null; const sky = (gl) => (pmrem ||= new THREE.PMREMGe
 // before a sky is ready its world is given an empty one of the same kind, so that its shaders can be compiled at once
 const noSky = () => { if (!blank) { blank = new THREE.WebGLRenderTarget(768, 1024, { type: THREE.HalfFloatType, depthBuffer: false }); blank.texture.mapping = THREE.CubeUVReflectionMapping; blank.texture.name = 'PMREM.cubeUv'; } return blank.texture; };
 // The sky map once more as the small table that most surfaces read (see SKY in kit.js).
-let foldM = null, foldQ = null; const fold = () => (foldM ||= new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false, defines: { ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: '(1./768.)', CUBEUV_TEXEL_HEIGHT: '(1./1024.)', CUBEUV_MAX_MIP: '8.' }, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader: `uniform sampler2D t;\n#include <common>\n#include <cube_uv_reflection_fragment>\nvoid main(){float i=floor(gl_FragCoord.x/${kit.SKY_N}.),r=${kit.SKY_R.slice(0, -1).map((v, i) => `i<${i}.5?${v.toFixed(6)}:`).join('')}${kit.SKY_R[kit.SKY_T - 1].toFixed(6)};vec2 q=(vec2(gl_FragCoord.x-i*${kit.SKY_N}.,gl_FragCoord.y)-.5)/${kit.SKY_N - 1}.*2.-1.;float y=1.-abs(q.x)-abs(q.y);vec3 n=vec3(q.x,y,q.y);if(y<0.)n.xz=(1.-abs(q.yx))*vec2(q.x>=0.?1.:-1.,q.y>=0.?1.:-1.);gl_FragColor=vec4(textureCubeUV(t,normalize(n),r).rgb,1.);}` }));
-function foldSky(gl, map) { const rt = new THREE.WebGLRenderTarget(kit.SKY_N * kit.SKY_T, kit.SKY_N, { type: THREE.HalfFloatType, depthBuffer: false }), was = gl.getRenderTarget(); foldQ ||= new FullScreenQuad(); foldQ.material = fold(); foldM.uniforms.t.value = map; gl.setRenderTarget(rt); foldQ.render(gl); gl.setRenderTarget(was); return rt; }
+let foldM = null, foldQ = null; const fold = () => (foldM ||= new THREE.ShaderMaterial({ uniforms: { t: { value: null }, uP: { value: new THREE.Vector4() } }, depthTest: false, depthWrite: false, toneMapped: false, defines: { ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: '(1./768.)', CUBEUV_TEXEL_HEIGHT: '(1./1024.)', CUBEUV_MAX_MIP: '8.' }, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `uniform sampler2D t;uniform vec4 uP;\n#include <common>\n#include <cube_uv_reflection_fragment>\nvoid main(){float i=floor(gl_FragCoord.x/${kit.SKY_N}.),r=${kit.SKY_R.slice(0, -1).map((v, i) => `i<${i}.5?${v.toFixed(6)}:`).join('')}${kit.SKY_R[kit.SKY_T - 1].toFixed(6)};vec2 q=(vec2(gl_FragCoord.x-i*${kit.SKY_N}.,gl_FragCoord.y)-.5)/${kit.SKY_N - 1}.*2.-1.;if(uP.x>0.){q=(gl_FragCoord.xy-uP.yz-.5)/(uP.x-1.)*2.-1.;r=uP.w;}float y=1.-abs(q.x)-abs(q.y);vec3 n=vec3(q.x,y,q.y);if(y<0.)n.xz=(1.-abs(q.yx))*vec2(q.x>=0.?1.:-1.,q.y>=0.?1.:-1.);gl_FragColor=vec4(textureCubeUV(t,normalize(n),r).rgb,1.);}` }));
+const drawSky = (gl, rt, at) => { const was = gl.getRenderTarget(), au = gl.autoClear; foldQ ||= new FullScreenQuad(); foldQ.material = fold(); gl.autoClear = false; at(rt); gl.setRenderTarget(was); gl.autoClear = au; return rt; };
+function foldSky(gl, map) { return drawSky(gl, new THREE.WebGLRenderTarget(kit.SKY_N * kit.SKY_T, kit.SKY_N, { type: THREE.HalfFloatType, depthBuffer: false }), (rt) => { foldM.uniforms.t.value = map; foldM.uniforms.uP.value.set(0, 0, 0, 0); gl.setRenderTarget(rt); foldQ.render(gl); }); }
+// the sharper squares, for polished things
+function foldPolish(gl, map) { return drawSky(gl, kit.lean.of(new THREE.WebGLRenderTarget(kit.POL_W, kit.POL_H, { type: THREE.HalfFloatType, depthBuffer: false })), (rt) => { foldM.uniforms.t.value = map; for (const [n, x, y, m] of kit.POL) { foldM.uniforms.uP.value.set(n, x, y, 2 ** (-m / 2) / 1.16); rt.viewport.set(x, y, n, n); rt.scissor.set(x, y, n, n); rt.scissorTest = true; gl.setRenderTarget(rt); foldQ.render(gl); } }); }
 // have the blur shader compiled in the background, with the rest
 export function warmSky(gl) { const p = sky(gl); p._setSize(256); p._allocateTargets().dispose(); p._compileMaterial(p._blurMaterial); const was = gl.getRenderTarget(), m = fold(), rt = (warmSky.rt ||= new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })); gl.setRenderTarget(rt); gl.compile(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), new THREE.PerspectiveCamera()); gl.setRenderTarget(was); return [p._blurMaterial, m]; }
 
-const V = THREE.Vector3, P0 = new V();
+const V = THREE.Vector3, P0 = new V(), MA = new THREE.Matrix4(), MB = new THREE.Matrix4();
 const mods = new Map(); // location modules, loaded on demand
 export async function loadLocation(id) { if (!mods.has(id)) mods.set(id, await import(`./loc/${id}.js`)); return mods.get(id); }
 export const lookOf = (id) => LOOKS[id];
@@ -43,7 +46,7 @@ export class World {
     // bounded meshes, so rejecting a whole chunk is much cheaper than visiting its
     // instances in the renderer.
     this.viewProj = new THREE.Matrix4(); this.frustum = new THREE.Frustum(); this.bounds = new THREE.Sphere();
-    this.u = { uT: { value: 0 }, uNight: { value: 0 }, tSky: { value: null }, uHue: { value: new THREE.Color(1, 1, 1) }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uAirK: { value: l.airK ?? 1 }, uAirD: { value: new V(...l.sunDir).normalize() }, uAirG: { value: kit.C(l.sun).multiplyScalar(Math.min(1.1, (l.haze ?? 0.25) * 1.5) * Math.min(1, (l.fog || 0) * 6000)) }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
+    this.u = { uT: { value: 0 }, uNight: { value: 0 }, tSky: { value: null }, tSkyP: { value: null }, uMir: { value: 0 }, uHue: { value: new THREE.Color(1, 1, 1) }, uFogY: { value: l.fogY ?? 0 }, uFogH: { value: l.fogH ?? 0.004 }, uPx: { value: 1 }, uAirK: { value: l.airK ?? 1 }, uAirD: { value: new V(...l.sunDir).normalize() }, uAirG: { value: kit.C(l.sun).multiplyScalar(Math.min(1.1, (l.haze ?? 0.25) * 1.5) * Math.min(1, (l.fog || 0) * 6000)) }, uRimL: { value: kit.C(l.hor) } }; { const c = this.u.uRimL.value; let m = Math.max(c.r, c.g, c.b, 1e-3); if (m < 0.05) { c.setRGB(0.6, 0.66, 0.8); m = 2.2; } // against a black sky the edge light is faint and nearly white
       c.lerp(new THREE.Color(0.35 * m, 0.55 * m, m), 0.5).multiplyScalar(0.075 / m); } // the thin light along every silhouette takes the colour of this world's horizon
     this.lampU = kit.lampSet(); // passing lights near the road (kit.js, LAMPS)
     this.fr = { R: new V(), T: new V(), U: new V() }; this.m4 = new THREE.Matrix4(); this.focus = new V();
@@ -97,7 +100,7 @@ export class World {
   bake(gl) {
     if (this.road) this.road.u.tRoad.value = roadTile(gl, this.road.kind, this.q); paintTiles(gl, this); while (this.paint?.next(gl)); // (whatever is still to be painted of the sky)
     const out = this.scene.children.filter((o) => o !== this.far && !o.isLight && o.visible), sh = gl.shadowMap.needsUpdate; for (const o of out) o.visible = false; gl.shadowMap.needsUpdate = false; this.scene.matrixWorldAutoUpdate = true;
-    this.far.position.set(0, 0, 0); this.env = sky(gl).fromScene(this.scene, 0.02, 1, 12000); for (const o of out) o.visible = true; gl.shadowMap.needsUpdate = sh; this.scene.environment = this.env.texture; this.table = foldSky(gl, this.env.texture); this.u.tSky.value = this.table.texture;
+    this.far.position.set(0, 0, 0); this.env = sky(gl).fromScene(this.scene, 0.02, 1, 12000); for (const o of out) o.visible = true; gl.shadowMap.needsUpdate = sh; this.scene.environment = this.env.texture; this.table = foldSky(gl, this.env.texture); this.u.tSky.value = this.table.texture; this.polish = foldPolish(gl, this.env.texture); this.u.tSkyP.value = this.polish.texture;
   }
   // t: race clock. cam: the camera. f: what the camera's ship is doing { s, x, gateDist } (or null in menus).
   update(t, cam, f) {
@@ -135,6 +138,7 @@ export class World {
   glance(cam) { if (!this.herds) return; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const h of this.herds) h.look(cam, this.frustum, 5, this.q); }
   prerender(gl, cam) {
     this.u.uPx.value = (gl.domElement.height / 720) * (this.pxK || 1); if (this.q < 1 || this.veiled) return; this.frame++;
+    const M = this.deckMirror; if (this.phone && this.q < 2 && M && !(this.frame & 1) && this.carry(M, cam) && !this.mirrors.some((m) => !m.drawn)) return;
     const phone = this.phone && this.q < 2, mid = this.q === 1, far = this.q > 1 ? 750 : phone ? 260 : 360, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) { if (!c.m.visible) continue; const d = c.c.distanceTo(cam.position); if (d - c.b > far || c.b < d * (phone ? 0.05 : mid ? 0.032 : 0.02)) { c.m.visible = false; off.push(c.m); } } // (too far, or too small to make out in a reflection)
     // the rest: single things that are in no list. The small ones far off are not worth drawing twice
     for (const o of (this.odd ||= this.oddOnes())) { if (!o.visible) continue; const g = o.geometry, r = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(), d = P0.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld).distanceTo(cam.position); if (d - r > far || r < d * (this.q > 1 ? 0.025 : phone ? 0.09 : 0.06)) { o.visible = false; off.push(o); } }
@@ -142,9 +146,19 @@ export class World {
     // trackside dressing: near things show in the deck, none of it in the sea
     const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : phone ? 35 : 65);
     const low = (this.low ||= []); low.length = 0; for (const l of this.lods) if (!l.on && l.m.visible && (this.q < 2 || l.c.distanceTo(cam.position) - l.b > 60)) { l.m.geometry = l.lo; low.push(l); } // reflections are small and blurred: the coarse shapes do
-    if (this.deckMirror) this.deckMirror.render(gl, this.scene, cam, this.deckHide, null);
+    if (phone && this.fleet) for (const e of this.fleet.values()) { const o = e.ship?.o; if (!o?.visible || !e.pos || o.parent !== this.scene) continue; const d = e.pos.distanceTo(cam.position); if (d > 75) { o.visible = false; off.push(o); } else if (d > 34 && e.ship.flame.visible) { e.ship.flame.visible = false; off.push(e.ship.flame); } } // (ships well ahead are a smudge in the road, their flames not even that)
+    this.u.uMir.value = 1; if (M && (!phone || this.frame & 1 || !M.at)) { M.render(gl, this.scene, cam, this.deckHide, null); this.hold(M, cam); }
     if (this.mirrors.length) { if (this.trim) for (const c of this.trim) drop(c, -1e9); if (this.herds) for (const h of this.herds) if (h.trim && h.mir) { h.mir.visible = false; off.push(h.mir); } } const n = this.q > 1 ? 2 : 4; this.mirrors.forEach((m, i) => { if ((this.frame + i * 2) % n === (n > 2 ? 1 : 0) || !m.drawn) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
-    for (const m of off) m.visible = true; for (const l of low) l.m.geometry = l.hi;
+    this.u.uMir.value = 0; for (const m of off) m.visible = true; for (const l of low) l.m.geometry = l.hi;
+  }
+  // On a phone the road's mirror is drawn for every second picture. In between, the last one is used again, moved along with the ship you follow: what
+  // is near and matters (the ships) all travels at about your speed, so it stays where it belongs.
+  spot(m) { const f = this.fr; return m.makeBasis(f.R, f.U, f.T).setPosition(this.focus); }
+  hold(M, cam) { if (!M.ok) { M.at = null; return; } M.at = this.spot(M.at || new THREE.Matrix4()); M.was = (M.was || new THREE.Matrix4()).copy(M.m); (M.eye ||= new V()).copy(cam.position).applyMatrix4(MA.copy(M.at).invert()); (M.to ||= new V()).set(0, 0, -1).transformDirection(cam.matrixWorld).transformDirection(MA); M.shot = this.frame; }
+  carry(M, cam) {
+    if (!M.at || !M.ok || M.shot !== this.frame - 1) return false; const inv = MA.copy(this.spot(MB)).invert(); // only while the camera stands where it stood, seen from the ship
+    if (P0.copy(cam.position).applyMatrix4(inv).distanceToSquared(M.eye) > 1.5 || P0.set(0, 0, -1).transformDirection(cam.matrixWorld).transformDirection(inv).dot(M.to) < 0.9985) return false;
+    M.m.copy(M.was).multiply(M.at).multiply(inv); return true;
   }
   // What a phone's small, soft reflection cannot show anyway: tufts, flags, drifting specks, thin see-through things, the road's own underside
   fineOnes() {
@@ -166,7 +180,7 @@ export class World {
   dispose() {
     this.stripU?.value?.dispose(); if (this.road) dropTile(this.road.u.tRoad.value); dropTiles(this);
     for (const l of this.lods) l.lo.dispose(); this.scene.traverse((o) => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); }); });
-    this.gone = true; this.lut?.dispose(); this.paint?.box.dispose(); this.paint?.brush.dispose(); this.paint?.cards.forEach((c) => c.dispose()); this.env?.dispose(); this.table?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
+    this.gone = true; this.lut?.dispose(); this.paint?.box.dispose(); this.paint?.brush.dispose(); this.paint?.cards.forEach((c) => c.dispose()); this.env?.dispose(); this.table?.dispose(); this.polish?.dispose(); this.deckMirror?.dispose(); for (const m of this.mirrors) m.mir.dispose(); this.sun.shadow?.map?.dispose(); this.lods = [];
   }
 }
 export { clamp };
