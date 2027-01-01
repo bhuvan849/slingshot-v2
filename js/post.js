@@ -140,13 +140,8 @@ export class Post {
         float amt=uBlur*.115*smoothstep(.16,.95,r)*keep;vec2 f=d*uCA*.016*smoothstep(.25,1.,r);vec3 c;
         #if TAPS > 1
         // (inside a quarter of the height from the centre f is nothing, so one look does for all three colours)
-        #if TAPS < 7
         // (one look per step: the first steps count more for one colour and the last ones for another, which draws the same coloured fringe as three looks each)
         if(amt>.0006){c=vec3(0.);vec3 w=vec3(0.);for(int i=0;i<TAPS+1;i++){float k=(float(i)+j)/float(TAPS+1);vec3 e=vec3(1.35-.7*k,1.,.65+.7*k);c+=min(tx(at-d*amt*k+f*(2.*k-1.)).rgb,vec3(12.))*e;w+=e;}c/=w;}
-        #else
-        if(amt>.0006&&r<=.25){c=vec3(0.);for(int i=0;i<TAPS;i++)c+=min(tx(at-d*amt*(float(i)+j)/float(TAPS)).rgb,vec3(12.));c/=float(TAPS);}
-        else if(amt>.0006){c=vec3(0.);for(int i=0;i<TAPS;i++){float k=(float(i)+j)/float(TAPS);vec2 uv=at-d*amt*k;c+=min(vec3(tx(uv-f).r,tx(uv).g,tx(uv+f).b),vec3(12.));}c/=float(TAPS);}
-        #endif
         else if(r<=.25)c=tx(at).rgb;
         else c=vec3(tx(at-f).r,tx(at).g,tx(at+f).b);
         #else
@@ -236,6 +231,7 @@ export class Post {
     const gl = this.gl, cur = gl.getRenderTarget(); let mats;
     try { gl.setRenderTarget(this.primeTarget()); mats = gl.compile(world.scene, this.cam); for (const m of warmDepths(gl, this.cam, world.scene)) mats.add(m); } catch { mats = new Set(); }
     try { // the first time: also what every world needs, all asked for at once so that it is compiled side by side
+      const bare = new THREE.Scene(); for (const o of world.painters()) { gl.setRenderTarget(this.primeTarget()); for (const m of gl.compile(o, this.cam, bare)) mats.add(m); } // (painted in an empty scene, so made ready for one: with the world's lights it would be another shader)
       for (const o of more) for (const m of gl.compile(o, this.cam, world.scene)) mats.add(m);
       if (!this.warmed) { this.warmed = true; for (const m of warmSky(gl)) mats.add(m); for (const m of [this.first, this.down, this.up, this.rays, this.aoM, this.aoB, this.copy, this.fin, this.big, this.taaM, this.glass]) { if ((m === this.taaM && !this.mem) || (m === this.rays && !this.rayRT) || ((m === this.aoM || m === this.aoB) && !this.aoA)) continue; const q = new THREE.Mesh(this.quad._mesh.geometry, m); if (m === this.fin) { gl.setRenderTarget(null); gl.compile(q, this.cam); } gl.setRenderTarget(m === this.big || m === this.copy ? null : this.primeTarget()); gl.compile(q, this.cam); mats.add(m); } }
     } catch (e) { console.warn('warm: ' + e); }

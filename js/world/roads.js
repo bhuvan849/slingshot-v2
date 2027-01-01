@@ -31,14 +31,15 @@ export const ROADS = {
 };
 
 // Every pattern below repeats after (16, 32) metres. h2, n2, vor take the number of cells after which they repeat.
-export const PARS = `varying vec2 vUv;
+// (uO is always 4, and the loops count with it for the same reason as in sky.js)
+export const PARS = `varying vec2 vUv;uniform int uO;
 float h1(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13);}
 vec2 h2(vec2 p){return vec2(h1(p),h1(p+vec2(17.3,91.7)));}
 float n2(vec2 p,vec2 r){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(mod(i,r)),h1(mod(i+vec2(1,0),r)),f.x),mix(h1(mod(i+vec2(0,1),r)),h1(mod(i+1.,r)),f.x),f.y);}
 float f2(vec2 p,vec2 r){return n2(p,r)*.5+n2(p*2.,r*2.)*.27+n2(p*4.,r*4.)*.15+n2(p*8.,r*8.)*.08;}
 // the nearest point's distance, how far the edge between the two nearest is, and a number for the cell
-vec3 vor(vec2 p,vec2 r){vec2 i=floor(p),f=fract(p),mg,mr;float d=9.,id=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),q=mod(i+g,r),o=h2(q)*.86+.07,v=g+o-f;float e=dot(v,v);if(e<d){d=e;mr=v;mg=g;id=h1(q+5.);}}
-  float b=9.;for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 g=mg+vec2(x,y),v=g+h2(mod(i+g,r))*.86+.07-f;if(dot(mr-v,mr-v)>1e-4)b=min(b,dot(.5*(mr+v),normalize(v-mr)));}return vec3(sqrt(d),b,id);}
+vec3 vor(vec2 p,vec2 r){vec2 i=floor(p),f=fract(p),mg,mr;float d=9.,id=0.;int o1=uO/4,o2=uO/2;for(int y=-1;y<=o1;y++)for(int x=-1;x<=o1;x++){vec2 g=vec2(x,y),q=mod(i+g,r),o=h2(q)*.86+.07,v=g+o-f;float e=dot(v,v);if(e<d){d=e;mr=v;mg=g;id=h1(q+5.);}}
+  float b=9.;for(int y=-2;y<=o2;y++)for(int x=-2;x<=o2;x++){vec2 g=mg+vec2(x,y),v=g+h2(mod(i+g,r))*.86+.07-f;if(dot(mr-v,mr-v)>1e-4)b=min(b,dot(.5*(mr+v),normalize(v-mr)));}return vec3(sqrt(d),b,id);}
 // distance to the edge of a hexagon, and which one it is
 vec3 hexa(vec2 p){const vec2 s=vec2(1.,1.7320508);vec4 c=floor(vec4(p,p-vec2(.5,1.))/s.xyxy)+.5,h=vec4(p-c.xy*s,p-(c.zw+.5)*s);vec2 q=dot(h.xy,h.xy)<dot(h.zw,h.zw)?h.xy:h.zw,id=dot(h.xy,h.xy)<dot(h.zw,h.zw)?c.xy:c.zw+.5;q=abs(q);return vec3(.5-max(dot(q,s*.5),q.x),id);}
 float box2(vec2 q,vec2 b,float r){vec2 d=abs(q)-b+r;return length(max(d,0.))+min(max(d.x,d.y),0.)-r;}
@@ -59,15 +60,19 @@ const KIND = {
   pool: `vec2 c=m/.5,i=floor(c),q=(fract(c)-.5)*.5;float r=h1(mod(i,vec2(32.,64.))),d=-box2(q,vec2(.235),.04);h=smoothstep(.0,.03,d)*.02+(r-.5)*.006;float w=f2(m*.25,vec2(4.,8.));t=clamp(r*.45+smoothstep(.35,.65,w)*.6,0.,1.)*smoothstep(.0,.02,d);vec3 a=vor(m/2.+vec2(n2(m,vec2(16.,32.)),n2(m+5.,vec2(16.,32.)))*.35,vec2(8.,16.));l=pow(1.-smoothstep(0.,.3,a.y),3.);`,
   magma: `vec2 w=m+vec2(n2(m*1.,vec2(16.,32.)),n2(m+9.,vec2(16.,32.)))*.7;vec3 a=vor(w/3.2,vec2(5.,10.)),b=vor(w/1.,vec2(16.,32.));float big=smoothstep(.0,.16,a.y),sm=smoothstep(.0,.12,b.y);h=big*.1+sm*.03*big+n2(m*4.,vec2(64.,128.))*.012;t=clamp(a.z*.6+b.z*.3+.1*n2(m*6.,vec2(96.,192.)),0.,1.)*big;l=pow(1.-smoothstep(0.,.11,a.y),2.)+pow(1.-smoothstep(0.,.05,b.y),2.)*.35*step(.45,a.z);`,
 };
-const made = new Map(); let quad = null;
+const made = new Map(), brushes = new Map(); let quad = null;
+// what paints a tile. Kept from when its shader is asked for (toPaint) until the tile is painted
+export const brushOf = (key, frag) => { let m = brushes.get(key); if (!m) brushes.set(key, (m = new THREE.ShaderMaterial({ uniforms: { uO: { value: 4 } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: frag() }))); return m; };
+export const doneWith = (key) => brushes.delete(key);
+const roadBrush = (kind, n) => brushOf(kind + n, () => `${PARS}void at(vec2 m,out float h,out float t,out float l){h=0.;t=0.;l=0.;${KIND[kind]}}
+      void main(){vec2 m=vUv*vec2(16.,32.),e=vec2(16.,32.)/${n}.*1.2;float h=0.,t=0.,l=0.,hx=0.,hy=0.;for(int k=0;k<uO-1;k++){float a,b,c;at(m+vec2(k==1?e.x:0.,k==2?e.y:0.),a,b,c);if(k==0){h=a;t=b;l=c;}else if(k==1)hx=a;else hy=a;}vec2 g=vec2(h-hx,h-hy)/e;g/=1.+length(g)*1.4;gl_FragColor=vec4(clamp(g*.5+.5,0.,1.),clamp(t,0.,1.),clamp(l,0.,1.));}`);
+const sizeOf = (q) => (q > 0 ? 1024 : 512); export const roadToPaint = (kind, q) => (made.has(kind + q) ? null : roadBrush(kind, sizeOf(q)));
 // one tile, painted when a world is first made ready and kept for every world that has that road
 export function roadTile(gl, kind, q) {
   const key = kind + q; const had = made.get(key); if (had) { had.users++; return had.texture; }
-  const n = q > 0 ? 1024 : 512, rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(q > 1 ? 8 : 4, gl.capabilities.getMaxAnisotropy()) });
-  quad ||= new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; quad.material = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: `${PARS}void at(vec2 m,out float h,out float t,out float l){h=0.;t=0.;l=0.;${KIND[kind]}}
-      void main(){vec2 m=vUv*vec2(16.,32.);float h,t,l,hx,hy,a,b;at(m,h,t,l);vec2 e=vec2(16.,32.)/${n}.*1.2;at(m+vec2(e.x,0.),hx,a,b);at(m+vec2(0.,e.y),hy,a,b);vec2 g=vec2(h-hx,h-hy)/e;g/=1.+length(g)*1.4;gl_FragColor=vec4(clamp(g*.5+.5,0.,1.),clamp(t,0.,1.),clamp(l,0.,1.));}` });
-  const was = gl.getRenderTarget(), tone = gl.toneMapping, auto = gl.autoClear; gl.toneMapping = THREE.NoToneMapping; gl.setRenderTarget(rt); gl.render(quad, new THREE.Camera()); gl.setRenderTarget(was); gl.toneMapping = tone; gl.autoClear = auto; quad.material.dispose(); made.set(key, rt); rt.users = 1; return rt.texture;
+  const n = sizeOf(q), rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(q > 1 ? 8 : 4, gl.capabilities.getMaxAnisotropy()) });
+  quad ||= new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; quad.material = roadBrush(kind, n);
+  const was = gl.getRenderTarget(), tone = gl.toneMapping, auto = gl.autoClear; gl.toneMapping = THREE.NoToneMapping; gl.setRenderTarget(rt); gl.render(quad, new THREE.Camera()); gl.setRenderTarget(was); gl.toneMapping = tone; gl.autoClear = auto; quad.material.dispose(); brushes.delete(kind + n); made.set(key, rt); rt.users = 1; return rt.texture;
 }
 // a world that is thrown away gives its tile back; the last one out clears it from memory
 export function dropTile(tex) { for (const [k, rt] of made) if (rt.texture === tex && --rt.users < 1) { made.delete(k); rt.dispose(); } }

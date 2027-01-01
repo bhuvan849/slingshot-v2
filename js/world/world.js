@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import { rng, clamp, smooth } from '../util.js';
 import { lightStrip } from './lights.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { roadTile, dropTile } from './roads.js';
+import { roadTile, roadToPaint, dropTile } from './roads.js';
 import { night } from './night.js';
-import { paintTiles, dropTiles } from './tiles.js';
+import { paintTiles, toPaint, dropTiles } from './tiles.js';
 import * as kit from './kit.js';
 import { LOOKS } from './looks.js';
 import { buildTrack } from './trackmesh.js';
@@ -29,7 +29,7 @@ function foldPolish(gl, map) { return drawSky(gl, kit.lean.of(new THREE.WebGLRen
 // have the blur shader compiled in the background, with the rest
 export function warmSky(gl) { const p = sky(gl); p._setSize(256); p._allocateTargets().dispose(); p._compileMaterial(p._blurMaterial); const was = gl.getRenderTarget(), m = fold(), rt = (warmSky.rt ||= new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })); gl.setRenderTarget(rt); gl.compile(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), new THREE.PerspectiveCamera()); gl.setRenderTarget(was); return [p._blurMaterial, m]; }
 
-const V = THREE.Vector3, P0 = new V(), MA = new THREE.Matrix4(), MB = new THREE.Matrix4();
+const CARD = new THREE.PlaneGeometry(2, 2), V = THREE.Vector3, P0 = new V(), MA = new THREE.Matrix4(), MB = new THREE.Matrix4();
 const mods = new Map(); // location modules, loaded on demand
 export async function loadLocation(id) { if (!mods.has(id)) mods.set(id, await import(`./loc/${id}.js`)); return mods.get(id); }
 export const lookOf = (id) => LOOKS[id];
@@ -138,20 +138,20 @@ export class World {
   glance(cam) { if (!this.herds) return; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const h of this.herds) h.look(cam, this.frustum, 5, this.q); }
   prerender(gl, cam) {
     this.u.uPx.value = (gl.domElement.height / 720) * (this.pxK || 1); if (this.q < 1 || this.veiled) return; this.frame++;
-    const M = this.deckMirror; if (this.phone && this.q < 2 && M && !(this.frame & 1) && this.carry(M, cam) && !this.mirrors.some((m) => !m.drawn)) return;
-    const phone = this.phone && this.q < 2, mid = this.q === 1, far = this.q > 1 ? 750 : phone ? 260 : 360, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) { if (!c.m.visible) continue; const d = c.c.distanceTo(cam.position); if (d - c.b > far || c.b < d * (phone ? 0.05 : mid ? 0.032 : 0.02)) { c.m.visible = false; off.push(c.m); } } // (too far, or too small to make out in a reflection)
+    const M = this.deckMirror, n = this.q > 1 ? 2 : 4, due = (m, i) => !m.drawn || (this.frame + i * 2) % n === (n > 2 ? 2 : 0), kept = !this.finer && M && !(this.frame & 1) && this.carry(M, cam); if (kept && !this.mirrors.some(due)) return; // (the road's turn is the odd pictures, a sea's the even ones)
+    const phone = this.phone && this.q < 2, mid = this.q === 1, far = this.q > 1 ? (this.finer ? 750 : 520) : phone ? 260 : 360, off = (this.hid ||= []); off.length = 0; for (const c of this.cull) { if (!c.m.visible) continue; const d = c.c.distanceTo(cam.position); if (d - c.b > far || c.b < d * (phone ? 0.05 : mid ? 0.032 : this.finer ? 0.02 : 0.028)) { c.m.visible = false; off.push(c.m); } } // (too far, or too small to make out in a reflection)
     // the rest: single things that are in no list. The small ones far off are not worth drawing twice
-    for (const o of (this.odd ||= this.oddOnes())) { if (!o.visible) continue; const g = o.geometry, r = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(), d = P0.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld).distanceTo(cam.position); if (d - r > far || r < d * (this.q > 1 ? 0.025 : phone ? 0.09 : 0.06)) { o.visible = false; off.push(o); } }
-    if (phone || mid) for (const o of (this.fine1 ||= this.fineOnes())) if (o.visible) { o.visible = false; off.push(o); }
+    for (const o of (this.odd ||= this.oddOnes())) { if (!o.visible) continue; const g = o.geometry, r = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(), d = P0.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld).distanceTo(cam.position); if (d - r > far || r < d * (this.q > 1 ? (this.finer ? 0.025 : 0.045) : phone ? 0.09 : 0.06)) { o.visible = false; off.push(o); } }
+    if (!this.finer) for (const o of (this.fine1 ||= this.fineOnes())) if (o.visible) { o.visible = false; off.push(o); }
     // trackside dressing: near things show in the deck, none of it in the sea
-    const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? 170 : phone ? 35 : 65);
+    const drop = (c, d) => { if (c.m.visible && (!c.c || c.c.c.distanceTo(cam.position) - c.c.b > d)) { c.m.visible = false; off.push(c.m); } }; if (this.trim) for (const c of this.trim) drop(c, this.q > 1 ? (this.finer ? 170 : 120) : phone ? 35 : 65);
     const low = (this.low ||= []); low.length = 0; for (const l of this.lods) if (!l.on && l.m.visible && (this.q < 2 || l.c.distanceTo(cam.position) - l.b > 60)) { l.m.geometry = l.lo; low.push(l); } // reflections are small and blurred: the coarse shapes do
     if (phone && this.fleet) for (const e of this.fleet.values()) { const o = e.ship?.o; if (!o?.visible || !e.pos || o.parent !== this.scene) continue; const d = e.pos.distanceTo(cam.position); if (d > 75) { o.visible = false; off.push(o); } else if (d > 34 && e.ship.flame.visible) { e.ship.flame.visible = false; off.push(e.ship.flame); } } // (ships well ahead are a smudge in the road, their flames not even that)
-    this.u.uMir.value = 1; if (M && (!phone || this.frame & 1 || !M.at)) { M.render(gl, this.scene, cam, this.deckHide, null); this.hold(M, cam); }
-    if (this.mirrors.length) { if (this.trim) for (const c of this.trim) drop(c, -1e9); if (this.herds) for (const h of this.herds) if (h.trim && h.mir) { h.mir.visible = false; off.push(h.mir); } } const n = this.q > 1 ? 2 : 4; this.mirrors.forEach((m, i) => { if ((this.frame + i * 2) % n === (n > 2 ? 1 : 0) || !m.drawn) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
+    this.u.uMir.value = 1; if (M && !kept) { M.render(gl, this.scene, cam, this.deckHide, null); this.hold(M, cam); }
+    if (this.mirrors.length) { if (this.trim) for (const c of this.trim) drop(c, -1e9); if (this.herds) for (const h of this.herds) if (h.trim && h.mir) { h.mir.visible = false; off.push(h.mir); } } this.mirrors.forEach((m, i) => { if (due(m, i)) { m.drawn = true; m.mir.render(gl, this.scene, cam, m.hide); } });
     this.u.uMir.value = 0; for (const m of off) m.visible = true; for (const l of low) l.m.geometry = l.hi;
   }
-  // On a phone the road's mirror is drawn for every second picture. In between, the last one is used again, moved along with the ship you follow: what
+  // The road's mirror is drawn for every second picture (every one on Ultra). In between, the last one is used again, moved along with the ship you follow: what
   // is near and matters (the ships) all travels at about your speed, so it stays where it belongs.
   spot(m) { const f = this.fr; return m.makeBasis(f.R, f.U, f.T).setPosition(this.focus); }
   hold(M, cam) { if (!M.ok) { M.at = null; return; } M.at = this.spot(M.at || new THREE.Matrix4()); M.was = (M.was || new THREE.Matrix4()).copy(M.m); (M.eye ||= new V()).copy(cam.position).applyMatrix4(MA.copy(M.at).invert()); (M.to ||= new V()).set(0, 0, -1).transformDirection(cam.matrixWorld).transformDirection(MA); M.shot = this.frame; }
@@ -160,9 +160,11 @@ export class World {
     if (P0.copy(cam.position).applyMatrix4(inv).distanceToSquared(M.eye) > 1.5 || P0.set(0, 0, -1).transformDirection(cam.matrixWorld).transformDirection(inv).dot(M.to) < 0.9985) return false;
     M.m.copy(M.was).multiply(M.at).multiply(inv); return true;
   }
+  // Everything that is painted once for this world, as things to get the shaders of: { o, in the scene it will be painted in }
+  painters() { const out = [...(this.paint?.sitters || []), ...(this.paint?.also || [])]; for (const m of [this.road && roadToPaint(this.road.kind, this.q), ...toPaint(this)]) if (m) out.push(new THREE.Mesh(CARD, m)); return out; }
   // What a phone's small, soft reflection cannot show anyway: tufts, flags, drifting specks, thin see-through things, the road's own underside
   fineOnes() {
-    const out = [], go = (o) => { if (o.userData.keep || o === this.far) return; const m = o.material; if (m && !Array.isArray(m)) { const k = String(m.customProgramCacheKey?.() || ''); if (o.isPoints || o.isSprite || (o.isInstancedMesh && m.transparent) || (m.isShaderMaterial && m.transparent) || (k.length < 40 && /^(fringe|under|kerb|dress-|stone|ev-)/.test(k))) out.push(o); } for (const c of o.children) go(c); }; go(this.scene); return out;
+    const out = [], go = (o) => { if (o.userData.keep || o === this.far) return; const m = o.material; if (m && !Array.isArray(m)) { const k = String(m.customProgramCacheKey?.() || ''); if (o.isPoints || o.isSprite || (o.isInstancedMesh && m.transparent) || (m.isShaderMaterial && m.transparent) || (k.length < 40 && (this.q > 1 ? /^(fringe-(?!rock)|ev-)/ : /^(fringe|under|kerb|dress-|stone|ev-)/).test(k))) out.push(o); } for (const c of o.children) go(c); }; go(this.scene); return out;
   }
   oddOnes() {
     const known = new Set([...this.cull.map((c) => c.m), ...(this.trim || []).map((t) => t.m), ...this.lods.map((l) => l.m), ...(this.deckHide || []), this.far]), out = []; const go = (o) => { if (known.has(o) || o.userData.keep) return; if ((o.isMesh || o.isPoints) && !o.isBatchedMesh && !o.isInstancedMesh && o.geometry?.attributes.position && !o.children.length) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere?.radius > 0) out.push(o); } for (const c of o.children) go(c); }; go(this.scene); return out;
@@ -173,7 +175,7 @@ export class World {
     for (const o of this.scene.children) { if (o.isLight || o.userData.keep) continue; if (on) { o.userData.was = o.visible; o.visible = false; } else if ('was' in o.userData) { o.visible = o.userData.was; delete o.userData.was; } }
   }
   // Ultra: reflections half as sharp again
-  fine(on) { if (this.q < 2) return; const k = on ? 1.5 : 1; this.deckMirror?.rt.setSize(768 * k, 432 * k); this.deckMirror?.soft?.setSize(768 * k, 432 * k); for (const m of this.mirrors) m.mir.rt.setSize(896 * k, 504 * k); }
+  fine(on) { this.finer = on; if (this.q < 2) return; const k = on ? 1.5 : 1; this.deckMirror?.rt.setSize(...(on ? [1152, 648] : [672, 378])); this.deckMirror?.soft?.setSize(...(on ? [1152, 648] : [672, 378])); for (const m of this.mirrors) m.mir.rt.setSize(896 * k, 504 * k); }
   // change quality while running: mirrors and shadows switch on or off
   setQ(q) { this.q = q; this.shadows = q > 0; this.sun.shadow.intensity = q > 0 ? 1 : 0; // (faded out, not switched off: turning a light's shadow off makes every material compile again, a long freeze in mid-race)
     if (q < 1) for (const m of [this.deckMirror, ...this.mirrors.map((x) => x.mir)]) if (m) m.u.uReflOn.value = 0; }

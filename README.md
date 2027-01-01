@@ -11,7 +11,8 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
   other's network addresses.
 - Controls: arrow keys or WASD, Shift to drift, Space to use an item, V to change the camera, C to look back,
   drag on the picture to look around.
-  "How to fly" in the game has the rest. On a phone, use the on-screen controls.
+  The Guide (top of the menu, the race menu and Settings) has every control, move,
+  item and power for a laptop, a phone and a gamepad. It lives in `js/guide.js`.
 - Story: the Long Race, 43 missions in nine chapters, from Earth to the edge of space and back, with choices that are remembered. Races, escapes, chases, runs against
   the clock and eight bosses. Beating a boss wins the ultimate form of its ship. Scenes and radio calls can be skipped.
 - Ships: three from the start, six won in cups and six won only in the story (Magpie, Caravel, Gemini, Lamplighter, Echo, Dawn). The Ship
@@ -31,7 +32,10 @@ from Mercury to Pluto among them), routes that link them at light speed, stretch
   the picture along its edges; heavy moments are drawn smaller still, so the race stays smooth. The speed test there shows how a device keeps up.
 - So is a phone's on Medium and up, unless the speed test finds the plain way quicker there. Whatever may appear in a race is drawn once beforehand, tiny and off
   screen (`rehearse` in js/post.js), because phones stop for a moment the first time anything new is drawn.
-  A phone also draws the road's reflections for every second picture only and moves the last ones along in between (`carry` in js/world/world.js).
+  The road's reflections are drawn for every second picture only, and the last ones moved along in between (`carry` in js/world/world.js). Ultra draws them every time.
+- What is painted once (skies, planets, tiles) is made ready beside everything else (`painters` in js/world/world.js), in an empty scene, because the world's
+  lights would make it another shader. Its loops count with a number from outside (`uO`): a driver that knows the number writes the loop out in full, and then takes seconds.
+- Menus are drawn 30 times a second when nobody has touched them for a few seconds, 15 after two minutes. Graphics has a ten-minute speed test for warm devices.
 - All trails are one mesh and all spray is another (js/fx.js): every separate thing drawn costs time in the game's own code, above all on phones.
 - On a computer the picture is gathered over several frames from few pixels (js/taa.js), then enlarged along its edges. Skies, planets and moons are
   painted once per world, when it is made, and then only looked at (js/world/sky.js); `band`, `neb`, `nebc`, `cloud` and `skySeed` in js/world/looks.js shape

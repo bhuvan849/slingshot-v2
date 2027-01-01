@@ -2,7 +2,7 @@
 // by the graphics chip that repeats without a seam: which way the surface leans (rg), light and dark (b, half is neutral) and
 // height (a). A surface then only looks it up, so it costs the same whatever is painted here.
 import * as THREE from 'three';
-import { PARS } from './roads.js';
+import { PARS, brushOf, doneWith } from './roads.js';
 
 // what the ground is on each world
 const LAND = { mercury: 'dust', moon: 'dust', venus: 'slab', mars: 'sand', earth: 'grass', europa: 'snow', pluto: 'snow', trappist: 'moss', hycean: 'sand', janssen: 'slab' };
@@ -10,9 +10,9 @@ const LAND = { mercury: 'dust', moon: 'dust', venus: 'slab', mars: 'sand', earth
 const MORE = `float rg2(vec2 p,vec2 r){return 1.-abs(n2(p,r)*2.-1.);}
 float rid(vec2 p,vec2 r){return rg2(p,r)*.5+rg2(p*2.+3.,r*2.)*.28+rg2(p*4.+5.,r*4.)*.15+rg2(p*8.+1.,r*8.)*.07;}
 // bowls with a raised rim, one or none to a cell
-float pit(vec2 p,vec2 r,float some){vec2 i=floor(p),f=fract(p);float o=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),c=mod(i+g,r),a=h2(c+7.);float k=h1(c+31.);if(k>some)continue;float R=.16+.3*h1(c+3.);float d=length(g+.2+a*.6-f)/R;o+=R*(d<1.?-1.+1.7*d*d*d:.7*exp(-(d-1.)*4.5));}return o;}
+float pit(vec2 p,vec2 r,float some){vec2 i=floor(p),f=fract(p);float o=0.;int o1=uO/4;for(int y=-1;y<=o1;y++)for(int x=-1;x<=o1;x++){vec2 g=vec2(x,y),c=mod(i+g,r),a=h2(c+7.);float k=h1(c+31.);if(k>some)continue;float R=.16+.3*h1(c+3.);float d=length(g+.2+a*.6-f)/R;o+=R*(d<1.?-1.+1.7*d*d*d:.7*exp(-(d-1.)*4.5));}return o;}
 // stones lying about: round-topped, with a hard edge
-float peb(vec2 p,vec2 r,float some){vec2 i=floor(p),f=fract(p);float o=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),c=mod(i+g,r),a=h2(c+17.);float k=h1(c+41.);if(k>some)continue;float R=.1+.26*h1(c+13.);vec2 v=g+.2+a*.6-f;float an=h1(c+5.)*6.28;v=mat2(cos(an),-sin(an),sin(an),cos(an))*v;v.x*=1.35;float d=length(v)/R*(1.+.07*sin(atan(v.y,v.x)*3.+an)+.05*sin(atan(v.y,v.x)*5.+an*2.));o=max(o,R*sqrt(max(0.,1.-d*d)));}return o;}
+float peb(vec2 p,vec2 r,float some){vec2 i=floor(p),f=fract(p);float o=0.;int o1=uO/4;for(int y=-1;y<=o1;y++)for(int x=-1;x<=o1;x++){vec2 g=vec2(x,y),c=mod(i+g,r),a=h2(c+17.);float k=h1(c+41.);if(k>some)continue;float R=.1+.26*h1(c+13.);vec2 v=g+.2+a*.6-f;float an=h1(c+5.)*6.28;v=mat2(cos(an),-sin(an),sin(an),cos(an))*v;v.x*=1.35;float d=length(v)/R*(1.+.07*sin(atan(v.y,v.x)*3.+an)+.05*sin(atan(v.y,v.x)*5.+an*2.));o=max(o,R*sqrt(max(0.,1.-d*d)));}return o;}
 `;
 const KIND = {
   dust: `h=.5+f2(p,vec2(8.))*.3+pit(p*.5,vec2(4.),.55)*.62+pit(p*1.5+.3,vec2(12.),.5)*.3+pit(p*4.,vec2(32.),.45)*.12+pit(p*9.+.7,vec2(72.),.4)*.05;float s=peb(p*3.,vec2(24.),.2)*.5+peb(p*8.,vec2(64.),.28)*.16;h+=s;t=(n2(p*32.,vec2(256.))-.5)*.16+s*.5;`,
@@ -26,15 +26,19 @@ const KIND = {
     float v=step(.72,r)*step(-box2(q,hs2*.55,.05),0.)*0.+step(.72,r)*smoothstep(.0,.04,-box2(q,hs2*vec2(.55,.5),.06));h-=v*.12*(.5+.5*sin(q.y*50.));float bx=step(r,.2)*smoothstep(0.,.05,-box2(q,hs2*.42,.1));h+=bx*.1;float sc=smoothstep(.72,.9,n2(p*vec2(2.,48.),vec2(16.,384.)));t=(r-.5)*.2+(f2(p,vec2(8.))-.5)*.25-smoothstep(.05,0.,d)*.3+sc*.06-v*.12;`,
 };
 export const _made = new Map(); const made = _made; let quad = null;
+const sizeOf = (kind) => (kind === 'haze' || kind === 'rock' || kind === 'metal' ? 512 : 1024);
+const brush = (kind) => brushOf('t' + kind, () => (kind === 'haze' ? `${PARS}// r: four sizes of soft noise, 16 cells across; g: one size, 34; b: what combs dust along a road (8 and 45 cells across, 8 and 37 along)
+      void main(){vec2 p=vUv*16.;gl_FragColor=vec4(n2(p,vec2(16.))*.5+n2(p*2.+7.,vec2(32.))*.25+n2(p*4.+3.,vec2(64.))*.125+n2(p*8.+1.,vec2(128.))*.0625,n2(vUv*34.,vec2(34.)),(n2(vUv*vec2(8.,8.),vec2(8.))*.55+n2(vUv*vec2(45.,37.)+9.,vec2(45.,37.))*.3)/.85,1.);}` : `${PARS}${MORE}void at(vec2 p,out float h,out float t){h=0.;t=0.;${KIND[kind]}}
+      void main(){vec2 p=vUv*8.;float h=0.,t=0.,x1=0.,y1=0.,s1=0.,e=8./${sizeOf(kind)}.*1.3;for(int k=0;k<uO;k++){float a,b;at(p+(k==0?vec2(0.):k==1?vec2(e,0.):k==2?vec2(0.,e):vec2(e*3.)),a,b);if(k==0){h=a;t=b;}else if(k==1)x1=a;else if(k==2)y1=a;else s1=a;}vec2 g=vec2(h-x1,h-y1)/e*.5;g/=1.+length(g);
+      gl_FragColor=vec4(clamp(g*.5+.5,0.,1.),clamp(.5+t*.7+(h-s1)*.75+(h-.5)*.34,0.,1.),clamp(h,0.,1.));}`));
+// which tiles a world is going to need, and the brushes of those that are not painted yet
+const kinds = (w) => [w.hazeU && 'haze', w.stuff?.land.used && LAND[w.id], w.stuff?.rock.used && 'rock', w.stuff?.metal.used && 'metal'].filter(Boolean);
+export const toPaint = (w) => kinds(w).filter((k) => !made.has(k)).map(brush);
 export function tile(gl, kind, sharp = 4) {
   const had = made.get(kind); if (had) { had.users++; return had.texture; }
-  const haze = kind === 'haze', n = haze || kind === 'rock' || kind === 'metal' ? 512 : 1024, rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: haze ? 1 : Math.min(sharp, gl.capabilities.getMaxAnisotropy()) });
-  quad ||= new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; quad.material = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: haze ? `${PARS}// r: four sizes of soft noise, 16 cells across; g: one size, 34; b: what combs dust along a road (8 and 45 cells across, 8 and 37 along)
-      void main(){vec2 p=vUv*16.;gl_FragColor=vec4(n2(p,vec2(16.))*.5+n2(p*2.+7.,vec2(32.))*.25+n2(p*4.+3.,vec2(64.))*.125+n2(p*8.+1.,vec2(128.))*.0625,n2(vUv*34.,vec2(34.)),(n2(vUv*vec2(8.,8.),vec2(8.))*.55+n2(vUv*vec2(45.,37.)+9.,vec2(45.,37.))*.3)/.85,1.);}` : `${PARS}${MORE}void at(vec2 p,out float h,out float t){h=0.;t=0.;${KIND[kind]}}
-      void main(){vec2 p=vUv*8.;float h,t,a,x1,y1,s1;float e=8./${n}.*1.3;at(p,h,t);at(p+vec2(e,0.),x1,a);at(p+vec2(0.,e),y1,a);at(p+vec2(e,e)*3.,s1,a);vec2 g=vec2(h-x1,h-y1)/e*.5;g/=1.+length(g);
-      gl_FragColor=vec4(clamp(g*.5+.5,0.,1.),clamp(.5+t*.7+(h-s1)*.75+(h-.5)*.34,0.,1.),clamp(h,0.,1.));}` });
-  const was = gl.getRenderTarget(), tone = gl.toneMapping, auto = gl.autoClear; gl.toneMapping = THREE.NoToneMapping; gl.setRenderTarget(rt); gl.render(quad, new THREE.Camera()); gl.setRenderTarget(was); gl.toneMapping = tone; gl.autoClear = auto; quad.material.dispose(); made.set(kind, rt); rt.users = 1; return rt.texture;
+  const haze = kind === 'haze', n = sizeOf(kind), rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: haze ? 1 : Math.min(sharp, gl.capabilities.getMaxAnisotropy()) });
+  quad ||= new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; quad.material = brush(kind);
+  const was = gl.getRenderTarget(), tone = gl.toneMapping, auto = gl.autoClear; gl.toneMapping = THREE.NoToneMapping; gl.setRenderTarget(rt); gl.render(quad, new THREE.Camera()); gl.setRenderTarget(was); gl.toneMapping = tone; gl.autoClear = auto; quad.material.dispose(); doneWith('t' + kind); made.set(kind, rt); rt.users = 1; return rt.texture;
 }
 export const landOf = (id) => LAND[id];
 // painted when a world is made ready (world.js, bake) and given back when it is thrown away

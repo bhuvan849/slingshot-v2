@@ -90,8 +90,6 @@ export function buildLobby(G) {
     const b = el('button', { type: 'button', className: route ? 'card wide' : 'card', onclick: () => G.setSel({ c: i }) }); b.dataset.c = i; b.innerHTML = route ? chain(c.sectors) : poster(c.sectors[0], 104, i);
     b.append(el('span', {}, c.name, ...(route ? [el('small', { textContent: `${c.sectors.length} worlds` })] : [])), el('em')); $(route ? 'routes' : 'worlds').append(b);
   });
-  $('formList').append(...FORMS.map((f, k) => { const li = el('li'); li.innerHTML = formIcon(k); li.firstChild.style.color = f.c; li.append(el('div', {}, el('b', { textContent: `${SHIPS[k].name}: ${f.name}` }), `${f.hint}. ${f.power}: ${f.does[0].toLowerCase()}${f.does.slice(1)}.`)); return li; }));
-  $('itemList').append(...Object.entries(ITEMS).map(([k, v]) => { const li = el('li'); li.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${ICON[k]}</svg>`; li.append(el('div', {}, el('b', { textContent: v.name }), v.hint)); return li; }));
 }
 // The career panel: six cups, and what the one you picked holds
 const misCourse = (G) => COURSES.findIndex((c) => c.id === MISSIONS[G.misSel ?? nextMission(G.career)].at);
@@ -129,7 +127,7 @@ export function drawLobby(G) {
   const c = COURSES[G.sel.c], loc = LOCATIONS[c.sectors[0]], route = c.kind === 'route'; $('fresh').hidden = !G.fresh;
   press('ships', (b, i) => i === G.me.kind); $('ships').style.setProperty('--paint', COLORS[G.me.color] === '#f4efe4' ? '#7d8390' : COLORS[G.me.color]); press('cams', (b) => +b.dataset.v === G.dev.director.view); press('motion', (b) => !!+b.dataset.v === G.calm); press('colors', (b, i) => i === G.me.color); press('bots', (b) => +b.dataset.v === G.sel.b); press('skill', (b) => +b.dataset.v === G.sel.k); press('laps', (b) => +b.dataset.v === G.sel.l);
   for (const b of $('pane-track').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === G.sel.c);
-  $('vGfx').textContent = GFX.find((g) => g[0] === G.pic)?.[1] || 'Auto'; $('helpBtn').hidden = Object.keys(G.best).length > 0; // (once you have flown a lap it is found under Settings)
+  $('vGfx').textContent = GFX.find((g) => g[0] === G.pic)?.[1] || 'Auto';
   if (shown !== G.sel.c) { shown = G.sel.c; centre(G, !G.shownOnce || G.calm); G.shownOnce = true; }
   const peek = G.peek >= 0 && !shipOpen(G.career, G.peek) ? G.peek : -1, hang = (G.hang ||= HANGAR.find((h) => h[2].includes(G.me.kind))[0]); [...$('ships').children].forEach((b, i) => { b.hidden = !HANGAR.find((h) => h[0] === hang)[2].includes(i); if (!b.hidden && !b.dataset.sil && document.getElementById('lobby').dataset.view === 'ship') { b.dataset.sil = 1; b.style.setProperty('--sil', `url(${silhouette(i)})`); } /* (drawn when first looked at) */ b.classList.toggle('shut', !shipOpen(G.career, i)); b.classList.toggle('peek', i === peek); b.setAttribute('aria-label', SHIPS[i].name + (shipOpen(G.career, i) ? '' : ', locked')); });
   press('hangar', (b) => b.dataset.v === hang); [...$('hangar').children].forEach((b, i) => { const l = HANGAR[i][2], n = l.filter((k) => shipOpen(G.career, k)).length; b.lastChild.textContent = `${n} of ${l.length}`; }); $('hangNote').textContent = { start: '', cup: 'Finish a cup in the top three and its ship is yours.', story: 'These cannot be won in a cup. Each belongs to somebody you meet.' }[hang];

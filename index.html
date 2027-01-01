@@ -19,6 +19,7 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
 <link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/guide.js">
 <link rel="modulepreload" href="js/ai.js">
 <link rel="modulepreload" href="js/audio.js">
 <link rel="modulepreload" href="js/bank.js">
@@ -69,7 +70,7 @@
 <div id="boot"><h1>Slingshot</h1><p id="bootMsg">Loading the flight engine</p></div>
 
 <main id="lobby" data-view="home">
-  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">How to fly</button><button id="openGrid" class="ghost" data-open="grid">Friends <span id="nPilots"></span></button><button id="setBtn" class="ghost">Settings</button></div></header>
+  <header id="top"><h1>Slingshot</h1><div class="row"><button id="helpBtn" class="ghost">Guide</button><button id="openGrid" class="ghost" data-open="grid">Friends <span id="nPilots"></span></button><button id="setBtn" class="ghost">Settings</button></div></header>
   <div id="stage" aria-hidden="true"></div>
   <button id="fresh" class="ghost" hidden>New version ready. Load it</button>
   <section id="ctitle"><h2 id="cName"></h2><p id="cPlace"></p><p id="cBest"></p></section>
@@ -153,33 +154,23 @@
 <div id="scene" hidden><div id="scBox"><div id="scPic"></div><div id="scTalk"><h2 id="scName"></h2><p id="scText"></p><div id="scPick" hidden></div><div class="row"><button id="scNext" class="big" type="button">Next</button><button id="scSkip" class="ghost" type="button">Skip</button></div></div></div></div>
 
 <div id="sheet" class="over" hidden><div><h2 id="rTitle">Results</h2><p id="rSub"></p><ul id="rNews" hidden></ul><ol id="results"></ol><div class="row"><button id="again" class="big">Next course</button><button id="replay" class="ghost">Watch replay</button><button id="photo2" class="ghost">Photo mode</button><button id="back" class="ghost">Main menu</button></div></div></div>
-<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="set2" class="ghost">Settings</button><button id="photo" class="ghost">Photo mode</button><button id="leave" class="ghost">Leave race</button></div></div></div>
+<div id="pause" class="over" hidden><div><h2>Race menu</h2><p id="pNote"></p><div class="row"><button id="resume" class="big">Resume</button><button id="set2" class="ghost">Settings</button><button id="help3" class="ghost">Guide</button><button id="photo" class="ghost">Photo mode</button><button id="leave" class="ghost">Leave race</button></div></div></div>
 <div id="set" class="over" hidden><div><h2>Settings</h2>
-  <div class="list"><button id="gfxBtn"><b>Graphics</b><span id="vGfx"></span></button><button id="mute"><b>Sound</b><span id="vSnd"></span></button><button id="full"><b>Full screen</b><span id="vFull"></span></button><button id="help2"><b>How to fly</b><span>Controls and tips</span></button></div>
+  <div class="list"><button id="gfxBtn"><b>Graphics</b><span id="vGfx"></span></button><button id="mute"><b>Sound</b><span id="vSnd"></span></button><button id="full"><b>Full screen</b><span id="vFull"></span></button><button id="help2"><b>Guide</b><span>Controls, moves, powers</span></button></div>
   <p id="fullNote" role="status" hidden>On an iPhone, a web page cannot fill the screen by itself. Tap the Share button in Safari, choose Add to Home Screen, then open Slingshot from there.</p>
   <div class="opt"><h3 id="camLabel">Camera</h3><div class="seg" id="cams" role="group" aria-labelledby="camLabel"></div></div>
   <div class="opt"><h3 id="motLabel">Motion</h3><div class="seg" id="motion" role="group" aria-labelledby="motLabel"></div></div>
   <div class="row"><button id="setX" class="big">Done</button></div></div></div>
-<div id="gfx" class="over" hidden><div><h2 id="gfxH">Graphics</h2><p id="picNote"></p><div id="pic" role="group" aria-labelledby="gfxH"></div><div id="test"><p id="testNote">The speed test flies a short race by itself and tells you how well this device keeps up.</p><p id="testOut" hidden></p><button id="testGo" type="button" class="ghost">Run speed test</button><button id="testCopy" type="button" class="ghost" hidden>Copy result</button></div><div class="row"><button id="gfxX" class="big">Done</button></div></div></div>
+<div id="gfx" class="over" hidden><div><h2 id="gfxH">Graphics</h2><p id="picNote"></p><div id="pic" role="group" aria-labelledby="gfxH"></div><div id="test"><p id="testNote">The speed test flies a short race by itself and tells you how well this device keeps up. The long one shows whether it slows down when it gets warm.</p><p id="testOut" hidden></p><button id="testGo" type="button" class="ghost">Run speed test</button><button id="testLong" type="button" class="ghost">Long test, 10 minutes</button><button id="testCopy" type="button" class="ghost" hidden>Copy result</button></div><div class="row"><button id="gfxX" class="big">Done</button></div></div></div>
 <div id="snd" class="over" hidden><div><h2 id="sndH">Sound</h2>
   <div class="seg" role="group" aria-labelledby="sndH"><button id="sndOn" type="button">On</button><button id="sndOff" type="button">Off</button></div>
   <div class="vols"><label for="v_music">Music</label><input id="v_music" type="range" min="0" max="100"><output></output><label for="v_fx">Effects</label><input id="v_fx" type="range" min="0" max="100"><output></output><label for="v_engine">Engines</label><input id="v_engine" type="range" min="0" max="100"><output></output></div>
   <div class="row"><button id="sndX" class="big">Done</button></div></div></div>
 <div id="help" class="over" hidden><div>
-  <h2>How to fly</h2>
-  <table><tbody>
-    <tr><th>Steer</th><td>Left and Right, or A and D</td></tr><tr><th>Thrust</th><td>Up or W. Press it in the last second of the countdown for a rocket start</td></tr><tr><th>Brake</th><td>Down or S. With Left or Right it opens one air brake: a tight turn that keeps your speed. In the air it dives you back to the deck</td></tr>
-    <tr><th>Drift</th><td>Hold Shift in a bend, release for a boost. Longer drifts pay more. In the air it rolls the ship: land after a full roll for a boost</td></tr><tr><th>Ultimate</th><td>F or E, when the ring beside the speed is full. Again for its power</td></tr><tr><th>Use item</th><td>Space</td></tr><tr><th>Fire</th><td>Hold J or Q, or Space when you carry no item. In battles and some missions. On a phone the lamp fires by itself at what is in front of you</td></tr><tr><th>Camera</th><td>V changes the view. Drag on the picture (mouse or finger) to look around, hold C to look back</td></tr><tr><th>Photo mode</th><td>From the race menu or a replay. Drag to look round, scroll or pinch to move</td></tr><tr><th>Menu, sound</th><td>Esc, M</td></tr></tbody></table>
-  <h3>Physics worth knowing</h3>
-  <p>Your ship has weight. Brake into a bend and the nose digs in and turns harder; ask for too much and it slides. Heavy ships shove light ones, and a tap on the tail turns a rival round. Banked bends and half-pipe walls give you grip: carry speed through them. Skim the deck beside a small moon and its gravity slings you faster, but that side has no rail. Tuck in behind a ship to ride its wake, then pull out beside it and the slingshot throws you past. Land with the nose straight for a small kick, and roll in the air first for a bigger one. Violet rifts open and close on a timer and skip part of the lap.</p>
-  <h3>Open space and light speed</h3>
-  <p>Where the deck ends you are in free flight: follow the line of light, fly through the rings for a boost, dodge the asteroids. Shift does a barrel roll to the side. On a route, each circuit ends at a gate that takes you to the next world at light speed.</p>
-  <h3>Story, cups and medals</h3>
-  <p>Story is the Long Race: 43 missions from Earth to the edge of space and back. Beat a boss to win its ship’s ultimate form. Six missions win a ship you can get nowhere else: look under Ship, Story. A cup is a run of races against the same five rivals. Finish it in the top three to win a ship and open the next cup. Every track has a bronze, a silver and a gold lap time; medals earn new paint. Choose Time trial under Rules to fly alone, with your best lap beside you as a ghost.</p>
-  <h3>Ultimate forms</h3>
-  <p>Drift, draft and pass to fill the ring. When it is full your ship can open into its ultimate form for up to 16 seconds. Every ship has its own. While it is on, press F or E again (or tap the ring) for its power, which comes back after a few seconds. In an ultimate race (under Rules) every ship keeps its form the whole way. Time trials are flown without it, and a lap flown partly in a form wins no medal.</p>
-  <ul id="formList"></ul>
-  <h3>Items</h3><ul id="itemList"></ul>
+  <h2>Guide</h2>
+  <div id="gTabs" class="seg" role="group" aria-label="Pages"></div>
+  <div id="gDev" class="seg" role="group" aria-label="You are playing with"></div>
+  <div id="gBody"></div>
   <div class="row"><button id="helpX" class="big">Got it</button></div>
 </div></div>
 <script type="module" src="js/main.js"></script>

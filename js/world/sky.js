@@ -9,11 +9,14 @@ import { rng } from '../util.js';
 
 const RES = [512, 768, 1024];
 // more detail in the noise than the race's shaders can afford, turned at every step so that no grid shows
+// (uO is always 6. The number of turns is given from outside so that the graphics driver keeps the loops as loops: written out in full, as it does when it
+// knows the number, one planet took a computer four seconds to get ready, for a picture that is drawn once.)
 const FBM = `
+uniform int uO;
 const mat3 TR=mat3(.0,.8,.6,-.8,.36,-.48,-.6,-.48,.64);
-float f3(vec3 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*ns(p);p=TR*p*2.03+3.1;a*=.5;}return s/.875;}
-float f6(vec3 p){float s=0.,a=.5;for(int i=0;i<6;i++){s+=a*ns(p);p=TR*p*2.03+3.1;a*=.52;}return s/.99;}
-float rg6(vec3 p){float s=0.,a=.5,w=1.;for(int i=0;i<6;i++){float r=1.-abs(2.*ns(p)-1.);r*=r*w;w=clamp(r*1.6,0.,1.);s+=a*r;p=TR*p*2.07+1.7;a*=.55;}return s;}`;
+float f3(vec3 p){float s=0.,a=.5;for(int i=0;i*2<uO;i++){s+=a*ns(p);p=TR*p*2.03+3.1;a*=.5;}return s/.875;}
+float f6(vec3 p){float s=0.,a=.5;for(int i=0;i<uO;i++){s+=a*ns(p);p=TR*p*2.03+3.1;a*=.52;}return s/.99;}
+float rg6(vec3 p){float s=0.,a=.5,w=1.;for(int i=0;i<uO;i++){float r=1.-abs(2.*ns(p)-1.);r*=r*w;w=clamp(r*1.6,0.,1.);s+=a*r;p=TR*p*2.07+1.7;a*=.55;}return s;}`;
 
 const PRE = 'uniform vec3 uTop,uMid,uHor,uLow,uSun,uSunC,uNebC,uNebC2,uCloudC,uAurC,uAurC2;uniform float uNeb,uHaze,uCloud,uAur,uBand,uSeed,uDeep;' + FBM;
 
@@ -68,7 +71,7 @@ const SHOW = `
 
 export function paintedSky(w, l, u, kit) {
   const V = THREE.Vector3, n = RES[w.q], box = kit.lean.of(new THREE.WebGLCubeRenderTarget(n, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }));
-  Object.assign(u, { tBox: { value: box.texture }, uTurn: { value: 0 }, uT0: { value: u.uTop.value.clone() }, uM0: { value: u.uMid.value.clone() }, uH0: { value: u.uHor.value.clone() }, uSeed: { value: l.skySeed ?? (w.loop.N % 17) * 1.37 }, uDeep: { value: l.stars ?? 0 } });
+  Object.assign(u, { uO: { value: 6 }, tBox: { value: box.texture }, uTurn: { value: 0 }, uT0: { value: u.uTop.value.clone() }, uM0: { value: u.uMid.value.clone() }, uH0: { value: u.uHor.value.clone() }, uSeed: { value: l.skySeed ?? (w.loop.N % 17) * 1.37 }, uDeep: { value: l.stars ?? 0 } });
   const show = kit.glowMat(w, SHOW, u, { pre: 'uniform samplerCube tBox;uniform vec3 uTop,uMid,uHor,uSun,uSunC,uT0,uM0,uH0;uniform float uTurn,uDisc;', p: { side: THREE.BackSide, depthWrite: false, fog: false } });
   const brush = kit.glowMat(w, paint(l), u, { pre: PRE + (l.cloud ? DENS : ''), p: { side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false } });
   const dome = kit.add(w.far, new THREE.SphereGeometry(7000, 48, 32), show); dome.renderOrder = -10; dome.frustumCulled = false;
@@ -80,7 +83,7 @@ export function paintedSky(w, l, u, kit) {
     cam.up.set(...UP[f]); cam.position.set(0, 0, 0); cam.lookAt(new V(...LOOK[f])); cam.updateMatrixWorld(); box.scissor.set(i * s, j * s, s, s); box.scissorTest = true; gl.autoClear = false; gl.setRenderTarget(box, f);
     ball.visible = true; gl.render(sc, cam); for (const o of w.paint.also) { ball.visible = false; sc.add(o); gl.render(sc, cam); sc.remove(o); } gl.setRenderTarget(was); gl.autoClear = a;
     if (k >= 6 * cut * cut) { brush.dispose(); for (const o of w.paint.also) { o.geometry.dispose(); o.material.dispose(); } w.paint.also.length = 0; } return true;
-  }, also: [], jobs: [], cards: [] };
+  }, also: [], jobs: [], cards: [], sitters: [ball] }; // sitters: what is painted, for getting its shaders ready beforehand
   w.skyU = u; return dome;
 }
 
@@ -102,7 +105,7 @@ function stars(w, l, u, kit) {
 // Painted the same way: each one once, on a card of its own that hangs where the planet is. So a moon can have thousands
 // of craters that throw shadows, and a gas giant its storms, for the price of a photograph.
 const CRATERS = `
-float crat(vec3 p){vec3 b=floor(p);float s=0.;for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){vec3 c=b+vec3(x,y,z);float r=hs(c+3.1);if(r<.42)continue;vec3 o=c+.5+(vec3(hs(c),hs(c+7.7),hs(c+13.3))-.5)*.8;float R=.16+.36*r*r,d=length(p-o)/R;if(d>1.7)continue;s+=(d<1.?(d*d-1.)*.85*smoothstep(0.,.5,1.35-d)+.12*smoothstep(.22,.0,d)*step(.8,r):0.)*R+.34*R*exp(-(d-1.)*(d-1.)*(d<1.?60.:12.));}return s;}`;
+float crat(vec3 p){vec3 b=floor(p);float s=0.;int o1=uO/6;for(int x=-1;x<=o1;x++)for(int y=-1;y<=o1;y++)for(int z=-1;z<=o1;z++){vec3 c=b+vec3(x,y,z);float r=hs(c+3.1);if(r<.42)continue;vec3 o=c+.5+(vec3(hs(c),hs(c+7.7),hs(c+13.3))-.5)*.8;float R=.16+.36*r*r,d=length(p-o)/R;if(d>1.7)continue;s+=(d<1.?(d*d-1.)*.85*smoothstep(0.,.5,1.35-d)+.12*smoothstep(.22,.0,d)*step(.8,r):0.)*R+.34*R*exp(-(d-1.)*(d-1.)*(d<1.?60.:12.));}return s;}`;
 const HI = {
   rock: 'f6(n*2.4+uS)*.5+crat(n*1.7+uS)*.9+crat(n*4.3+uS)*.55+crat(n*10.+uS)*.35+crat(n*23.)*.2+.05*f6(n*22.)',
   ice: 'f6(n*2.2+uS)*.35+crat(n*6.+uS)*.25+crat(n*15.)*.15-.22*pow(rg6(n*1.7+f3(n*2.)*.8+uS),3.)+.04*f6(n*30.)',
@@ -124,7 +127,7 @@ const BUMP = { rock: 1.5, ice: 1, earth: 1.1, gas: 0.45, ocean: 0.6 };
 // g: the planet's group, in place. Returns false if this world's sky is not a painted one.
 export function paintedBody(w, b, kind, g, uni, kit) {
   if (!w.paint) return false; const D2 = THREE.DoubleSide, add = kit.add, glowMat = kit.glowMat; g.updateMatrixWorld(true);
-  const U = { ...uni, uS: { value: b.seed ?? ((b.r * 7.3 + b.dir[0] * 31) % 19) + 1 }, uRot: { value: new THREE.Matrix3().setFromMatrix4(g.matrixWorld) }, uR0: { value: b.r } }, pre = `uniform vec3 uC,uC2,uL,uHor,uMid;uniform float uHz,uS;uniform mat3 uRot;${FBM}${CRATERS}\nfloat hi(vec3 n){return ${HI[kind]};}`, haze = 'c=mix(c,uHor,smoothstep(.25,-.05,normalize(vW-cameraPosition).y)*uHz);';
+  const U = { ...uni, uO: { value: 6 }, uS: { value: b.seed ?? ((b.r * 7.3 + b.dir[0] * 31) % 19) + 1 }, uRot: { value: new THREE.Matrix3().setFromMatrix4(g.matrixWorld) }, uR0: { value: b.r } }, pre = `uniform vec3 uC,uC2,uL,uHor,uMid;uniform float uHz,uS;uniform mat3 uRot;${FBM}${CRATERS}\nfloat hi(vec3 n){return ${HI[kind]};}`, haze = 'c=mix(c,uHor,smoothstep(.25,-.05,normalize(vW-cameraPosition).y)*uHz);';
   const ball = add(g, new THREE.SphereGeometry(b.r, 96, 64), glowMat(w, `vec3 n=normalize(vO);${FACE[kind]}
     vec3 t=normalize(cross(n,vec3(.31,.9,.2))),u=cross(n,t);float e=.0035,h=hi(n);vec3 wn=normalize(uRot*normalize(n-${BUMP[kind].toFixed(1)}*(t*(hi(normalize(n+t*e))-h)+u*(hi(normalize(n+u*e))-h))/e*.16)),sn=normalize(vN),v=normalize(cameraPosition-vW);
     float day=smoothstep(-.03,.42,dot(wn,uL))*smoothstep(-.2,.1,dot(sn,uL)),mu=max(dot(sn,v),0.);vec3 warm=mix(vec3(1.),vec3(1.25,.72,.45),air*smoothstep(.45,.0,dot(sn,uL))*smoothstep(-.25,.05,dot(sn,uL)));
@@ -138,6 +141,6 @@ export function paintedBody(w, b, kind, g, uni, kit) {
   const wide = b.r * (b.ring ? b.ring[1] * 1.04 : 1.09), dist = g.position.length(), px = Math.max(64, Math.min([384, 768, 1280][w.q], Math.round((2 * wide / dist) * [600, 1100, 1700][w.q]))), rt = new THREE.WebGLRenderTarget(px, px, { type: THREE.HalfFloatType, samples: 4 });
   const cam = new THREE.PerspectiveCamera((2 * Math.asin(Math.min(0.97, wide / dist)) * 180) / Math.PI, 1, dist - wide * 1.3, dist + wide * 1.3); cam.lookAt(g.position); cam.updateMatrixWorld();
   const half = Math.tan((cam.fov * Math.PI) / 360) * dist, card = add(w.far, new THREE.PlaneGeometry(half * 2, half * 2), new THREE.ShaderMaterial({ uniforms: { t: { value: rt.texture } }, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform sampler2D t;varying vec2 vUv;void main(){vec4 c=texture2D(t,vUv);if(c.a<.003&&c.r+c.g+c.b<.003)discard;gl_FragColor=c;}', blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, toneMapped: false, side: D2 }));
-  card.position.copy(g.position); card.quaternion.copy(cam.quaternion); card.renderOrder = -8; w.paint.jobs.push((gl) => { const sc = new THREE.Scene(), was = gl.getRenderTarget(), c = gl.getClearColor(new THREE.Color()), al = gl.getClearAlpha(), a = gl.autoClear; const kids = [...g.children]; g.removeFromParent(); sc.add(g); gl.setClearColor(0, 0); gl.autoClear = true; gl.setRenderTarget(rt); gl.clear(); gl.render(sc, cam); gl.setRenderTarget(was); gl.setClearColor(c, al); gl.autoClear = a; for (const o of kids) { o.geometry.dispose(); o.material.dispose(); } }); w.paint.cards.push(rt);
+  card.position.copy(g.position); card.quaternion.copy(cam.quaternion); card.renderOrder = -8; w.paint.jobs.push((gl) => { const sc = new THREE.Scene(), was = gl.getRenderTarget(), c = gl.getClearColor(new THREE.Color()), al = gl.getClearAlpha(), a = gl.autoClear; const kids = [...g.children]; g.removeFromParent(); sc.add(g); gl.setClearColor(0, 0); gl.autoClear = true; gl.setRenderTarget(rt); gl.clear(); gl.render(sc, cam); gl.setRenderTarget(was); gl.setClearColor(c, al); gl.autoClear = a; for (const o of kids) { o.geometry.dispose(); o.material.dispose(); } }); w.paint.cards.push(rt); g.removeFromParent(); w.paint.sitters.push(g);
   return true;
 }

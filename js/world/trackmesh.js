@@ -45,7 +45,7 @@ export function buildTrack(w, opt) {
   const flat = (m) => { w.deckHide.push(m); m.frustumCulled = false; return m; };
 
   // ---------------------------------------------------------------- deck
-  w.deckMirror = w.q > 0 ? new Mirror(...(w.q > 1 ? [768, 432] : [512, 288]), true) : null;
+  w.deckMirror = w.q > 0 ? new Mirror(...(w.q > 1 ? [672, 378] : [512, 288]), true) : null;
   const noMirror = { uReflB: { value: new THREE.Vector4(0, 0, 1, 1) }, tRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflP: { value: new V() }, uReflN: { value: new V(0, 1, 0) }, uReflOn: { value: 0 } };
   // what lies on the road here: standing water, and dust blown over it (how much of each, and the dust's colour)
   const [pud, dst, dstC] = { titan: [1, 0], hycean: [0.85, 0.2, '#e9d9b0'], trappist: [0.75, 0.35, '#3a2a20'], neptune: [0.5, 0.25, '#dff2ff'], europa: [0.3, 0.55, '#dcecf4'], mars: [0, 0.95, '#a8542f'], moon: [0, 0.6, '#8d8a86'], mercury: [0, 0.6, '#8a7a68'], janssen: [0, 0.75, '#171113'], belt: [0, 0.35, '#77706a'], rings: [0.25, 0.3, '#cfdbe8'], horizon: [0.3, 0.2, '#40304a'], nebula: [0.35, 0], pulsar: [0.3, 0.15, '#6a5a80'], sun: [0, 0.5, '#2a1a14'], venus: [0.2, 0.85, '#a8743a'], earth: [0.45, 0.25, '#8a8064'], jupiter: [0.35, 0.35, '#c89468'], uranus: [0.4, 0.2, '#d4fff6'], pluto: [0.2, 0.55, '#e6d8e0'] }[w.id] || [0, 0.2];
